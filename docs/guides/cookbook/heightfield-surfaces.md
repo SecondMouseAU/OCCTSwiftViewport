@@ -187,6 +187,67 @@ gauge.renderLayer = .overlay         // drawn over everything, like a widget; no
 
 ---
 
+## A solid block: walls and a base
+
+A heightfield is a sheet: seen from the side or from below it has no thickness. For stock, terrain
+cut from a block or a model on a plinth, give it a **skirt**: walls from each edge down to a base
+height, and a base, so it reads as the top of a solid.
+
+```swift
+// At creation, or later on any field.
+let field = try Heightfield(
+    width: 2000, height: 2000, initialHeight: 20,
+    skirt: HeightfieldSkirt(baseHeight: 0))
+
+field.skirt = HeightfieldSkirt(
+    baseHeight: -5, drawsBase: true, color: SIMD4(0.45, 0.3, 0.2, 1))   // sides and base in brown
+field.skirt = HeightfieldSkirt(baseHeight: 0, drawsBase: false)         // an open block, on something
+field.skirt = nil                                                        // the sheet alone again
+```
+
+The walls hang from the **same height texture as the sheet**, so everything you already do keeps
+working with no extra step. `replace(region:...)` cutting the edge cells moves the wall on the next
+frame (the body's `generation` does not change and nothing is rebuilt), a coarser level of detail
+meets its wall exactly with no gap, and changing `baseHeight` or `color` uploads nothing. Keep
+`baseHeight` below the field's heights: where an edge cell is at or below it the wall has no height
+there.
+
+It is part of the surface and goes where the surface goes: it is shaded with the body's material
+(or `color`, with the body's opacity), casts shadows, is clipped by section planes (which is how a
+cut through the block shows its inside), is drawn translucent in `.xray` and with `color.w < 1`, is
+outlined when selected, and is **not** drawn in `.wireframe`, which draws a lattice and no surface.
+The lattice in `.shadedWithEdges` is on the top only.
+
+A tap on a wall or the base is an ordinary pick of the body; `PickResult.heightfield` says which part:
+
+```swift
+controller.onPick = { result in
+    guard let hit = result?.heightfield else { return }
+    switch hit.part {
+    case .top:  print("top of cell \(hit.cell), height \(hit.height)")
+    case .wall: print("side of the block, edge cell \(hit.cell)")
+    case .base: print("underside, below cell \(hit.cell)")
+    }
+}
+```
+
+`refinePick` and tap-to-measure hit the walls and base too, at full resolution, when the tap landed on
+one, and so does the dynamic orbit pivot. A region pick returns a wall or base cell as a `.face`
+primitive with `heightfield.part` set, ordered by distance like any other, and taking `.face` out of
+`controller.pickableKinds` makes the walls and base pick as a miss, as the sheet does. The field's `localBounds` reaches down to the base, so fitting the camera to the scene
+frames the whole block.
+
+Edit a **band** of edge rows when you cut the edge of a block: a coarse level of detail draws the
+minimum over its window, so a single row raised above its neighbours shows at full detail only
+(lowering it shows at every level).
+
+On an M4 a 2000 x 2000 field costs about **0.5 ms of GPU more with a skirt** at the default settings
+(18% of the sheet's 2.8 ms): about a quarter of that is the walls, the rest the base, which `drawsBase:
+false` drops. Measured with and without the skirt frame by frame; nothing is measured on an iPad or an
+iPhone. See [Cost of the skirt](../../reference/Heightfield.md#cost-of-the-skirt).
+
+---
+
 ## Wireframe: a lattice on the surface
 
 `.wireframe` draws a heightfield as a **lattice** of lines on its displaced surface, in the body's colour

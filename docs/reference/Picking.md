@@ -134,7 +134,7 @@ Zero-based index of the body in draw order. Corresponds to `objectIndex` (the R 
 
 #### `let heightfield: HeightfieldHit?`
 
-For a pick of a [`ViewportBody.heightfield`](Heightfield.md) body: the cell hit and its height, attribute and id, read when the pick was decoded; `nil` for every other pick. `triangleIndex` of such a result is the cell index (`y * width + x`) and `kind` is `.face`. The GPU pick hits the heightfield as drawn, which at a coarse level of detail can be cells from the true one; `ViewportController.refinePick(_:ndc:bodies:)` makes it exact, and `MetalViewportView` applies it to every tap. See [Heightfield](Heightfield.md#pickresultheightfield).
+For a pick of a [`ViewportBody.heightfield`](Heightfield.md) body: the cell hit and its height, attribute and id, read when the pick was decoded; `nil` for every other pick. `triangleIndex` of such a result is the cell index (`y * width + x`) and `kind` is `.face`; with a [skirt](Heightfield.md#heightfieldskirt) `HeightfieldHit.part` says whether the pick landed on the top, a wall or the base. The GPU pick hits the heightfield as drawn, which at a coarse level of detail can be cells from the true one; `ViewportController.refinePick(_:ndc:bodies:)` makes it exact, and `MetalViewportView` applies it to every tap. See [Heightfield](Heightfield.md#pickresultheightfield).
 
 #### `let triangleIndex: Int`
 
@@ -246,7 +246,7 @@ config.pickingConfiguration = PickingConfiguration(isEnabled: true, followsDispl
 | Edges and arcs of a body with a mesh | when the mode shows edges | in every mode |
 | Edges and arcs of an edge-only body | every mode | every mode |
 | Vertices | every mode | every mode |
-| A heightfield's surface | when the mode shows surfaces | in every mode |
+| A heightfield's surface, and its [skirt](Heightfield.md#the-skirt)'s walls and base | when the mode shows surfaces | in every mode |
 | A heightfield's [lattice lines](Heightfield.md#the-wireframe-lattice) | in `.wireframe` only; in `.shadedWithEdges` they are drawn over the surface but not stamped, since the surface is and gives the same cell under a line | never: the surface covers them |
 
 Kinds each mode picks, from the same box with `edgeIndices` and `vertices` set:
@@ -283,7 +283,7 @@ The rules that follow are decided in one place, `PickStampRules`, which the live
 - **`pickRadius`** chooses only among the kinds in the set: a vertex over an edge over a face, restricted to them. With `[.face, .edge]` a vertex within the radius is never returned. The pass never writes a kind outside the set, so this matters only for a pick read from a texture drawn before the set changed, which is a pick taken between a [live change](#changing-the-pick-settings-while-the-viewport-runs) of the set and the next frame.
 - **`selectionFilter` is unchanged.** It still decides per result (body IDs, layers, any predicate) after the pick, and a result it rejects is a miss. The set covers kinds only: use the set to choose the kind and the filter to choose the bodies.
 - **Widget-layer bodies ignore the set**, as they bypass `selectionFilter`: a manipulator (`PickLayer.widget`) keeps its edges and vertices when the app picks faces only.
-- **Heightfields:** a heightfield's surface, and the lattice lines that stand for it in `.wireframe`, are faces. With `.face` outside the set a heightfield is not picked, although in `.shaded` its surface still hides what is behind it.
+- **Heightfields:** a heightfield's surface, the walls and base of its [skirt](Heightfield.md#the-skirt), and the lattice lines that stand for it in `.wireframe`, are faces. With `.face` outside the set a heightfield is not picked, although in `.shaded` its surface and skirt still hide what is behind them.
 - **An empty set** writes nothing for user geometry; widget-layer bodies are still picked.
 - **Live.** The set can change while the viewport runs: see [Changing the pick settings while the viewport runs](#changing-the-pick-settings-while-the-viewport-runs).
 
@@ -400,7 +400,7 @@ The headless forms are `OffscreenPickMap.pickRegion(_:around:)` and `OffscreenRe
 | `ViewportController.selectionFilter` | `OffscreenRenderOptions.selectionFilter` (widget-layer hits bypass it, as live) |
 | `PickingConfiguration.isEnabled` | not needed: the pass runs when asked |
 
-A heightfield body is picked offscreen too: its `PickResult.heightfield` carries the cell, height, attribute and id, and `OffscreenPickMap` holds the handles it reads them from. A heightfield draws no surface in `.wireframe`, so by default its surface is not picked there; its [lattice lines](Heightfield.md#the-wireframe-lattice) are, as a mesh in `.wireframe` is picked at its edges and not its faces: a pixel on a line returns the cell under it (`PickResult.heightfield` set, `refinePick` applies), a pixel between lines returns `nil`. In `.shadedWithEdges` the lattice is drawn over the surface, and the surface is picked as in `.shaded`: a pixel on a line and one between lines both return the cell under them as a `.face` (`PickResult.heightfield` set), the same result the line's own stamp would give. With `followsDisplayMode` (`pickFollowsDisplayMode`) off, the surface is picked in `.wireframe` too, between the lines as well.
+A heightfield body is picked offscreen too: its `PickResult.heightfield` carries the cell, height, attribute and id (and, with a [skirt](Heightfield.md#the-skirt), the part hit), and `OffscreenPickMap` holds the handles it reads them from. A heightfield draws no surface in `.wireframe`, so by default its surface is not picked there; its [lattice lines](Heightfield.md#the-wireframe-lattice) are, as a mesh in `.wireframe` is picked at its edges and not its faces: a pixel on a line returns the cell under it (`PickResult.heightfield` set, `refinePick` applies), a pixel between lines returns `nil`. In `.shadedWithEdges` the lattice is drawn over the surface, and the surface is picked as in `.shaded`: a pixel on a line and one between lines both return the cell under them as a `.face` (`PickResult.heightfield` set), the same result the line's own stamp would give. With `followsDisplayMode` (`pickFollowsDisplayMode`) off, the surface is picked in `.wireframe` too, between the lines as well.
 
 The offscreen calls are synchronous (the live ones complete asynchronously, after a GPU readback). Coordinates are render pixels, origin top left. Clip planes, `displayMode`, `isVisible`, `isPickable`, render layers, each body's `transform` and the `renderingQuality` surface path are applied as live. The full API is in [Rendering: GPU picking](Rendering.md#gpu-picking).
 

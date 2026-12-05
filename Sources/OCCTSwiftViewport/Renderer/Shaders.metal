@@ -3299,8 +3299,8 @@ struct HeightfieldParams {
     float2 cellSize;
     float2 origin;     // body-local XY of the corner of cell (0, 0)
     uint   rampMode;   // vertex colour mode word for ramp-coloured cells (2, plus 4 if linear)
-    uint   _pad0;
-    uint   _pad1;
+    uint   part;       // 0 for the sheet. A skirt draw: 1 to 4 a wall (-X +X -Y +Y), 5 the base
+    float  baseHeight; // the skirt's base height; read by the skirt draws only
     uint   _pad2;
 };
 
@@ -3822,5 +3822,193 @@ fragment WireframeFragmentOut heightfield_lattice_surface_fragment(
     float edgeAlpha = mix(1.0, minAlpha, linearDepth) * saturate(edgeIntensity);
     WireframeFragmentOut out;
     out.color = float4(edgeColor, edgeAlpha * coverage);
+    return out;
+}
+
+// MARK: Heightfield skirt (#277)
+
+// A skirt is the walls and the base of the block a heightfield stands for. It is part of the
+// surface: it is drawn and picked wherever the sheet is, and in no other display mode.
+//
+// A wall hangs from one edge of the field, down to the skirt's base height. Its top vertices are the
+// sheet's own edge vertices: `hfSkirtDisplace` asks `hfDisplace` for the sheet vertex at that
+// position of the tile, so a wall's top is the same function of the same height texture as the sheet
+// beside it, at every level of detail and across every seam, and it follows an edit with no rebuild.
+// Its bottom vertices are those top vertices dropped to the base height. The base is one quad over
+// the footprint of the sheet, at the base height.
+//
+// Both are entry points of their own (the skirt vertex functions, and the shaded and pick fragments
+// below), not branches in the sheet's, so that the sheet compiles as it did: a branch in the lattice
+// functions moved their pixels by a rounding (#273), and a field with no skirt must draw as it did.
+// The skirt's shadow, depth and selection-mask draws reuse the sheet's fragment functions, as the
+// sheet's passes do.
+//
+// `HeightfieldParams.part` says which part a draw is (1 to 4 the walls on the -X, +X, -Y and +Y edges
+// of the field, 5 the base) and `baseHeight` how low the walls reach.
+
+#define HF_PART_BASE 5u
+
+// The part of a pick: the cell index takes the low 28 bits of the primitive (a field has at most
+// 16,321 x 16,321 cells, under 2^28), and the part the two above. Must stay in sync with
+// `PickEncoding.heightfieldCellBits`.
+#define HF_PICK_PART_SHIFT 28u
+
+// The outward normal (body-local) of a skirt part.
+inline float3 hfSkirtNormal(uint part) {
+    switch (part) {
+        case 1u: return float3(-1.0, 0.0, 0.0);
+        case 2u: return float3(1.0, 0.0, 0.0);
+        case 3u: return float3(0.0, -1.0, 0.0);
+        case 4u: return float3(0.0, 1.0, 0.0);
+        default: return float3(0.0, 0.0, -1.0);
+    }
+}
+
+// Vertex `vid` of a skirt draw. A wall draw has `2 * (quads + 1)` vertices per tile, a top and a
+// bottom at each of the tile edge's `quads + 1` positions, taken along the edge so that the outside
+// is on the left seen from outside (the -X and +Y edges run the other way): every wall is wound
+// counter-clockwise seen from outside by the one index pattern. The base draw has 6 vertices, the
+// sheet's two triangles reversed, so it is counter-clockwise seen from below.
+inline HeightfieldVertex hfSkirtDisplace(
+    uint vid, uint iid, const device HeightfieldTile *tiles, constant HeightfieldParams &p,
+    texture2d<float> heights
+) {
+    HeightfieldVertex v;
+    if (p.part == HF_PART_BASE) {
+        uint2 corner;
+        switch (vid) {
+            case 0u: corner = uint2(0u, 0u); break;
+            case 1u: corner = uint2(1u, 1u); break;
+            case 2u: corner = uint2(1u, 0u); break;
+            case 3u: corner = uint2(0u, 0u); break;
+            case 4u: corner = uint2(0u, 1u); break;
+            default: corner = uint2(1u, 1u); break;
+        }
+        v.gridPos = float2(corner * (p.size - 1u));
+        v.position = float3(p.origin + (v.gridPos + 0.5) * p.cellSize, p.baseHeight);
+        return v;
+    }
+    uint n = p.quads;
+    uint edge = p.part - 1u;
+    uint along = (edge == 0u || edge == 3u) ? n - (vid >> 1) : (vid >> 1);
+    uint2 ij = edge == 0u ? uint2(0u, along)
+        : (edge == 1u ? uint2(n, along) : (edge == 2u ? uint2(along, 0u) : uint2(along, n)));
+    v = hfDisplace(ij.y * (n + 1u) + ij.x, iid, tiles, p, heights);
+    // A cell at or below the base has no wall: the wall collapses to a line rather than turning
+    // inside out.
+    if ((vid & 1u) != 0u) v.position.z = min(p.baseHeight, v.position.z);
+    return v;
+}
+
+vertex HeightfieldShadedOut heightfield_skirt_vertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    const device HeightfieldTile *tiles [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    texture2d<float> heights [[texture(0)]]
+) {
+    HeightfieldVertex v = hfSkirtDisplace(vid, iid, tiles, params, heights);
+    HeightfieldShadedOut out;
+    float4 worldPos = uniforms.modelMatrix * float4(v.position, 1.0);
+    out.clipPosition = uniforms.viewProjectionMatrix * worldPos;
+    out.clipPositionCopy = out.clipPosition;
+    out.worldPosition = worldPos.xyz;
+    out.gridPos = v.gridPos;
+    return out;
+}
+
+// The skirt is shaded as the body's material (its colour is the skirt's own where the host set one,
+// which the caller puts in the body uniforms), lit with its flat outward normal, and takes no ramp
+// colour: the ramp is the sheet's.
+fragment ShadedFragmentOut heightfield_skirt_fragment(
+    HeightfieldShadedOut in [[stage_in]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    constant BodyUniforms &bodyUniforms [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    texture2d<float> matcapTexture [[texture(0)]],
+    depth2d<float> shadowMap [[texture(1)]],
+    texturecube<float> iblSpecular [[texture(2)]],
+    texturecube<float> iblDiffuse [[texture(3)]],
+    texture2d<float> brdfLUT [[texture(4)]]
+) {
+    ShadedVertexOut sv;
+    sv.clipPosition = in.clipPosition;
+    sv.worldNormal = normalize(uniforms.normalMatrix * hfSkirtNormal(params.part));
+    sv.worldPosition = in.worldPosition;
+    sv.viewNormal = normalize((uniforms.viewMatrix * float4(sv.worldNormal, 0.0)).xyz);
+    sv.clipPositionCopy = in.clipPositionCopy;
+    sv.vertexColor = float3(1.0);
+    sv.vertexColorMode = 0u;
+    return shadedFragmentBody(
+        sv, uniforms, bodyUniforms, matcapTexture, shadowMap, iblSpecular, iblDiffuse, brdfLUT);
+}
+
+vertex HeightfieldPickOut heightfield_skirt_pick_vertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    const device HeightfieldTile *tiles [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    texture2d<float> heights [[texture(0)]]
+) {
+    HeightfieldVertex v = hfSkirtDisplace(vid, iid, tiles, params, heights);
+    HeightfieldPickOut out;
+    float4 worldPos = uniforms.modelMatrix * float4(v.position, 1.0);
+    out.clipPosition = uniforms.viewProjectionMatrix * worldPos;
+    out.worldPosition = worldPos.xyz;
+    out.gridPos = v.gridPos;
+    return out;
+}
+
+// Skirt pick: a face pick whose primitive is the cell index of the sheet's pick with the part in the
+// two bits above it (1 a wall, 2 the base). A wall stamps the edge cell beside it, and the base the
+// cell above it, both from the interpolated grid position, which along a wall is the position along
+// the edge and across the base the position over the footprint.
+fragment PickFragmentOut heightfield_skirt_pick_fragment(
+    HeightfieldPickOut in [[stage_in]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    constant BodyUniforms &bodyUniforms [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]]
+) {
+    if (isClippedBySectionPlanes(in.worldPosition, uniforms)) discard_fragment();
+    int2 cell = clamp(int2(floor(in.gridPos + 0.5)), int2(0), int2(params.size) - 1);
+    uint part = params.part == HF_PART_BASE ? 2u : 1u;
+    PickFragmentOut out;
+    out.pickID = packPickID(
+        bodyUniforms.objectIndex,
+        (part << HF_PICK_PART_SHIFT) | (uint(cell.y) * params.size.x + uint(cell.x)), 0u);
+    return out;
+}
+
+vertex ShadowVertexOut heightfield_skirt_shadow_vertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant ShadowUniforms &uniforms [[buffer(1)]],
+    const device HeightfieldTile *tiles [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    texture2d<float> heights [[texture(0)]]
+) {
+    HeightfieldVertex v = hfSkirtDisplace(vid, iid, tiles, params, heights);
+    ShadowVertexOut out;
+    float4 worldPos = uniforms.modelMatrix * float4(v.position, 1.0);
+    out.clipPosition = uniforms.lightViewProjectionMatrix * worldPos;
+    out.worldPosition = worldPos.xyz;
+    return out;
+}
+
+vertex PickVertexOut heightfield_skirt_depth_vertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    const device HeightfieldTile *tiles [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    texture2d<float> heights [[texture(0)]]
+) {
+    HeightfieldVertex v = hfSkirtDisplace(vid, iid, tiles, params, heights);
+    PickVertexOut out;
+    float4 worldPos = uniforms.modelMatrix * float4(v.position, 1.0);
+    out.clipPosition = uniforms.viewProjectionMatrix * worldPos;
+    out.worldPosition = worldPos.xyz;
     return out;
 }

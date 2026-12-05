@@ -1521,11 +1521,17 @@ public final class OffscreenRenderer: Sendable {
                     )
                     bodyUniforms.color.w = displayMode.surfaceOpacity(
                         forMaterialOpacity: bodyUniforms.color.w, xrayOpacity: xrayOpacity)
-                    mainEncoder.setCullMode(.none)
                     mainEncoder.setDepthStencilState(transparentDepthState)
-                    entry.draw.encodeShaded(
-                        encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
-                        uniforms: &uniforms, bodyUniforms: &bodyUniforms)
+                    // A sheet needs no cull order; with a skirt the field is a closed block, whose
+                    // far-facing parts are drawn first, as a mesh's are.
+                    for culled in HeightfieldDrawSet.translucentCullModes(
+                        hasSkirt: entry.draw.hasSkirt, transform: entry.body.transform)
+                    {
+                        mainEncoder.setCullMode(culled)
+                        entry.draw.encodeShaded(
+                            encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
+                            uniforms: &uniforms, bodyUniforms: &bodyUniforms)
+                    }
                     continue
                 }
                 guard case .mesh(let meshBody, let meshBuffers, _) = surface else { continue }

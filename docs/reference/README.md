@@ -54,7 +54,7 @@ parent: API Reference
 | [Display & Lighting](Display-Lighting.md) | `DisplayMode`, `LightingConfiguration`, `LightSettings` |
 | [Materials](Materials.md) | `PBRMaterial`, `MaterialLibrary`, `NamedMaterial`, `HDRLoader` |
 | [Picking & Selection](Picking.md) | `PickResult`, `RegionPickHit`, `PrimitiveKind`, `PickLayer`, `PickResultFilter`, `SceneRaycast`, `RaycastHit`, `Ray`, `ProjectionUtility` |
-| [Heightfield](Heightfield.md) | `Heightfield`, `HeightfieldRegion`, `HeightfieldHit`, `HeightfieldPrecision`, `HeightfieldError`, `ViewportBody.heightfield`, `PickResult.heightfield`, `ViewportController.refinePick` |
+| [Heightfield](Heightfield.md) | `Heightfield`, `HeightfieldRegion`, `HeightfieldHit`, `HeightfieldPrecision`, `HeightfieldSkirt`, `HeightfieldPart`, `HeightfieldError`, `ViewportBody.heightfield`, `PickResult.heightfield`, `ViewportController.refinePick` |
 | [Rendering](Rendering.md) | `ViewportRenderer`, `OffscreenRenderer`, `OffscreenRenderOptions`, `OffscreenRenderError`, `OffscreenPickMap`, `OrthoBounds` |
 | [ViewCube](ViewCube.md) | `NavigationCube`, `NavigationCubeView`, `ViewCubeView`, `ViewCubeRegion`, `ViewCubeFace`, `ViewCubePosition` |
 | [Measurements](Measurements.md) | `ViewportMeasurement`, `MeasurementMode`, `DistanceMeasurement`, `AngleMeasurement`, `RadiusMeasurement` |

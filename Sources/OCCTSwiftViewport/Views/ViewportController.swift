@@ -619,6 +619,10 @@ public final class ViewportController: ObservableObject {
     /// ``PickResult/triangleIndex`` set to the cell the ray really enters. A result that is not a
     /// heightfield pick, or whose ray misses the field, is returned unchanged.
     ///
+    /// With a ``Heightfield/skirt`` a pick that landed on a wall or the base is refined against the
+    /// sheet, the walls and the base, and keeps the part it hit; a pick that landed on the sheet is
+    /// refined on the sheet alone, as the skirt is picked only in the display modes that draw it.
+    ///
     /// `MetalViewportView` applies this to every tap before ``handlePick(result:ndc:)``. Call it
     /// yourself on a pick from ``ViewportRenderer/performPick(at:completion:)`` that you route
     /// elsewhere. A region pick has no single ray and stays at the drawn surface's cell.
@@ -638,7 +642,11 @@ public final class ViewportController: ObservableObject {
             ndc: ndc, cameraState: cameraState, aspectRatio: lastAspectRatio,
             sceneBounds: cameraState.isOrthographic
                 ? orthographicEyeBounds(of: bodies, cameraState: cameraState) : nil)
-        guard let (_, refined) = body.heightfieldHit(ray: ray) else { return result }
+        // The skirt only where the pick landed on it: it is stamped, like the sheet's surface, only
+        // in the display modes that draw it, and a pick on the sheet stays on the sheet.
+        let onSkirt = result.heightfield?.part != .top
+        guard let (_, refined) = body.heightfieldHit(ray: ray, includesSkirt: onSkirt)
+        else { return result }
         return result.refiningHeightfield(to: refined)
     }
 
@@ -860,9 +868,11 @@ public final class ViewportController: ObservableObject {
             ndc: ndc, cameraState: cameraState, aspectRatio: aspectRatio,
             sceneBounds: Self.worldBounds(of: body))
         // A heightfield has no triangles: its point is where the ray meets the field itself.
+        // On a skirt only where the pick landed on it, as `refinePick` does.
+        let onSkirt = result.heightfield.map { $0.part != .top } ?? false
         let point =
             body.heightfield != nil
-            ? body.heightfieldHit(ray: ray)?.point
+            ? body.heightfieldHit(ray: ray, includesSkirt: onSkirt)?.point
             : body.worldHitPoint(ray: ray, triangleIndex: result.triangleIndex)
         guard let point else { return }
         addMeasurementPoint(point)

@@ -23,7 +23,7 @@ struct HeightfieldPassTests {
 
     /// Draws `body` through the shaded, shadow and depth-only heightfield pipelines under the same
     /// view-projection and returns the depth each left, as `Float`s.
-    private func depths(
+    func depths(
         of body: ViewportBody, size: Int, forcedLevel: Int? = nil
     ) throws -> [String: [Float]] {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -107,7 +107,7 @@ struct HeightfieldPassTests {
                 commandBuffer.makeRenderCommandEncoder(
                     descriptor: pass(depth: shadedDepth, color: color)))
             enc.setDepthStencilState(depthState)
-            enc.setRenderPipelineState(shadedPipelines.shaded)
+            enc.setRenderPipelineState(shadedPipelines.shaded.sheet)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
             enc.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
             enc.setFragmentBytes(&bodyUniforms, length: MemoryLayout<BodyUniforms>.size, index: 2)

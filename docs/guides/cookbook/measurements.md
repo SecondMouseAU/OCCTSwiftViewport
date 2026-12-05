@@ -280,7 +280,7 @@ The overlay re-renders whenever `controller.measurements` changes (it is driven 
 ## Notes and limitations
 
 - Only **face** picks accumulate measurement points. Tapping an edge, vertex, or empty space is ignored.
-- A heightfield body measures like a mesh: tap its surface and the point lands on the field, not on the coarser surface the GPU drew. Call `body.worldHitPoint(ray:triangleIndex:)` yourself on a heightfield body and it returns `nil`; use `SceneRaycast.cast(ray:bodies:)` for the world-space point instead.
+- A heightfield body measures like a mesh: tap its surface (or, with a [skirt](heightfield-surfaces.md#a-solid-block-walls-and-a-base), a wall or the base) and the point lands on the field, not on the coarser surface the GPU drew. Call `body.worldHitPoint(ray:triangleIndex:)` yourself on a heightfield body and it returns `nil`; use `SceneRaycast.cast(ray:bodies:)` for the world-space point instead.
 - Tap-to-measure and selection are mutually exclusive at the interaction layer: while `measurementMode != .none`, taps route to `handleMeasurementPick` and do not update `controller.pickResult` or `selectedBodyIDs`.
 - Bodies with `isPickable = false` are excluded from the GPU pick buffer and cannot yield measurement points.
 - Rubber-band rendering for the in-progress segment is not drawn by the built-in overlay; expose `pendingMeasurementPoints` to your own canvas layer if you need it.

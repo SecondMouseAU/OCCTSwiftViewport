@@ -52,6 +52,9 @@ public struct HeightfieldRegion: Sendable, Hashable {
 /// A pick that landed on a heightfield: the cell and what it held when the pick was decoded.
 public struct HeightfieldHit: Sendable, Hashable {
     /// The cell, column `x` and row `y`.
+    ///
+    /// For a pick on the sheet the cell under it. For a pick on a ``HeightfieldSkirt`` wall the edge
+    /// cell beside it, and for one on the base the cell above it.
     public let cell: SIMD2<Int>
     /// `y * width + x`, which is also ``PickResult/triangleIndex``.
     public let cellIndex: Int
@@ -61,6 +64,8 @@ public struct HeightfieldHit: Sendable, Hashable {
     public let attribute: UInt8
     /// The cell's id when the field ``Heightfield/tracksIDs``, else `nil`.
     public let id: UInt32?
+    /// Which part of the field was hit: the sheet, or a wall or the base of its ``Heightfield/skirt``.
+    public internal(set) var part: HeightfieldPart = .top
 }
 
 /// Why a ``Heightfield`` could not be created.
@@ -166,31 +171,36 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         var ramp: [SIMD4<Float>]
         var rampSpace: AuthoredColorSpace = .sRGB
         var rampVersion: UInt64 = 1
+        var skirt: HeightfieldSkirt?
     }
 
     private let state: OSAllocatedUnfairLock<State>
 
     /// Creates a field with every cell at `initialHeight`, attribute 0 and id 0.
     ///
+    /// `skirt` gives the field side walls and a base, so it reads as the top of a solid block; `nil`
+    /// (the default) draws the sheet alone. It can be set later with ``skirt``.
+    ///
     /// - Throws: ``HeightfieldError`` when a side is under 2 or over ``maximumDimension`` cells,
     ///   or the cell size is not finite and positive.
     public convenience init(
         width: Int, height: Int, origin: SIMD2<Float> = .zero,
         cellSize: SIMD2<Float> = SIMD2(1, 1), initialHeight: Float = 0,
-        precision: HeightfieldPrecision = .float32, tracksIDs: Bool = false
+        precision: HeightfieldPrecision = .float32, tracksIDs: Bool = false,
+        skirt: HeightfieldSkirt? = nil
     ) throws {
         // Validate before allocating `width * height` values for a size that cannot be drawn.
         try Self.validate(width: width, height: height, cellSize: cellSize)
         try self.init(
             width: width, height: height, origin: origin, cellSize: cellSize,
             heights: [Float](repeating: initialHeight, count: width * height),
-            precision: precision, tracksIDs: tracksIDs)
+            precision: precision, tracksIDs: tracksIDs, skirt: skirt)
     }
 
     /// Creates a field from row-major `heights` (`width * height` values, row 0 first).
     ///
     /// `attributes` and `ids` are the same shape and default to 0. Passing `ids` implies
-    /// `tracksIDs`.
+    /// `tracksIDs`. `skirt` is as for the other initializer.
     ///
     /// - Throws: ``HeightfieldError`` for a size outside `2...maximumDimension`, a cell size that
     ///   is not finite and positive, or an array that does not hold `width * height` values.
@@ -198,7 +208,8 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         width: Int, height: Int, origin: SIMD2<Float> = .zero,
         cellSize: SIMD2<Float> = SIMD2(1, 1), heights: [Float],
         attributes: [UInt8]? = nil, ids: [UInt32]? = nil,
-        precision: HeightfieldPrecision = .float32, tracksIDs: Bool = false
+        precision: HeightfieldPrecision = .float32, tracksIDs: Bool = false,
+        skirt: HeightfieldSkirt? = nil
     ) throws {
         try Self.validate(width: width, height: height, cellSize: cellSize)
         let count = width * height
@@ -235,7 +246,7 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 heights: heights,
                 attributes: attributes ?? [UInt8](repeating: 0, count: count),
                 ids: tracks ? (ids ?? [UInt32](repeating: 0, count: count)) : [],
-                minHeight: lo, maxHeight: hi, ramp: ramp))
+                minHeight: lo, maxHeight: hi, ramp: ramp, skirt: skirt))
     }
 
     private static func validate(width: Int, height: Int, cellSize: SIMD2<Float>) throws {
@@ -253,7 +264,8 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
 
     // MARK: - Reading
 
-    /// Incremented by every ``replace(region:heights:attributes:ids:)`` and ramp change.
+    /// Incremented by every ``replace(region:heights:attributes:ids:)``, ramp change and ``skirt``
+    /// change.
     public var version: UInt64 { state.withLock { $0.version } }
 
     /// The lowest and highest height the field has held since it was created or
@@ -267,17 +279,41 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         state.withLock { $0.minHeight...$0.maxHeight }
     }
 
-    /// Bumped whenever ``heightRange`` changes, so a cached bounding box is stale when it changes.
+    /// Bumped whenever ``localBounds`` changes, so a cached bounding box is stale when it changes.
+    ///
+    /// That is when ``heightRange`` changes, and when a ``skirt`` is added, removed or given a new
+    /// ``HeightfieldSkirt/baseHeight``.
     public var boundsVersion: UInt64 { state.withLock { $0.boundsVersion } }
 
     /// The body-local box of the surface: the field's footprint by ``heightRange``.
+    ///
+    /// With a ``skirt`` the box reaches down to its base height.
     public var localBounds: BoundingBox {
-        let range = heightRange
+        let (range, skirt) = state.withLock { ($0.minHeight...$0.maxHeight, $0.skirt) }
+        let lower = skirt.map { min(range.lowerBound, $0.baseHeight) } ?? range.lowerBound
+        let upper = skirt.map { max(range.upperBound, $0.baseHeight) } ?? range.upperBound
         return BoundingBox(
-            min: SIMD3(origin.x, origin.y, range.lowerBound),
+            min: SIMD3(origin.x, origin.y, lower),
             max: SIMD3(
                 origin.x + Float(width) * cellSize.x, origin.y + Float(height) * cellSize.y,
-                range.upperBound))
+                upper))
+    }
+
+    /// The side walls and base drawn around the field, or `nil` for the sheet alone (the default).
+    ///
+    /// Settable at any time, from any thread. A change redraws and re-measures the bounds
+    /// (``boundsVersion`` changes when the base height does) but uploads nothing and takes no
+    /// rebuild of the body: ``ViewportBody/generation`` is unchanged.
+    public var skirt: HeightfieldSkirt? {
+        get { state.withLock { $0.skirt } }
+        set {
+            state.withLock { s in
+                guard s.skirt != newValue else { return }
+                if s.skirt?.baseHeight != newValue?.baseHeight { s.boundsVersion &+= 1 }
+                s.skirt = newValue
+                s.version &+= 1
+            }
+        }
     }
 
     /// The cell at `(x, y)`: its height, its attribute, and its id when ``tracksIDs``.
@@ -289,15 +325,16 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         }
     }
 
-    /// The pick payload for cell index `cellIndex` (`y * width + x`), or `nil` outside the field.
-    func hit(cellIndex: Int) -> HeightfieldHit? {
+    /// The pick payload for cell index `cellIndex` (`y * width + x`) of `part`, or `nil` outside the
+    /// field.
+    func hit(cellIndex: Int, part: HeightfieldPart = .top) -> HeightfieldHit? {
         guard cellIndex >= 0, cellIndex < width * height else { return nil }
         let x = cellIndex % width
         let y = cellIndex / width
         guard let cell = sample(x: x, y: y) else { return nil }
         return HeightfieldHit(
             cell: SIMD2(x, y), cellIndex: cellIndex, height: cell.height, attribute: cell.attribute,
-            id: cell.id)
+            id: cell.id, part: part)
     }
 
     /// The cell containing the body-local point `(x, y)`, or `nil` outside the field.
