@@ -75,6 +75,70 @@ The pick pass is rewritten by each frame, so a change to the set or to `pickFoll
 
 ---
 
+## Picking under a fingertip
+
+A finger covers about 44 points, so a touch app does not ask what is under one pixel: it lists every face, edge or vertex in a fingertip-sized square and lets the person step through them, the one nearest the tap first. `performRegionPick(pixelRect:around:completion:)` does that in one GPU readback. It returns each primitive once, occlusion-aware, ordered by the distance from the tap to the primitive's nearest visible pixel, with that pixel:
+
+```swift
+@MainActor
+final class TouchPicker: ObservableObject {
+    let controller: ViewportController
+    @Published private(set) var candidates: [RegionPickHit] = []
+    @Published private(set) var current = 0
+
+    init(controller: ViewportController) { self.controller = controller }
+
+    /// `point` is the tap in the viewport view's points.
+    func tap(at point: CGPoint, in viewSize: CGSize) {
+        // The pick texture is in drawable pixels, so scale from points.
+        let scale = controller.drawablePixelSize.width / viewSize.width
+        let tap = SIMD2(Int((point.x * scale).rounded(.down)), Int((point.y * scale).rounded(.down)))
+        let half = Int((22 * scale).rounded())  // a 44 pt square
+        let square = CGRect(x: tap.x - half, y: tap.y - half, width: 2 * half + 1, height: 2 * half + 1)
+
+        controller.performRegionPick(pixelRect: square, around: tap) { [weak self] hits in
+            Task { @MainActor in
+                self?.candidates = hits.filter { $0.result.kind == .face }
+                self?.current = 0
+            }
+        }
+    }
+
+    func next() {
+        guard !candidates.isEmpty else { return }
+        current = (current + 1) % candidates.count
+    }
+
+    /// The BREP face of the candidate being shown, through `faceIndices`.
+    func face(of bodies: [ViewportBody]) -> Int? {
+        guard candidates.indices.contains(current) else { return nil }
+        let result = candidates[current].result
+        guard let body = bodies.first(where: { $0.id == result.bodyID }),
+            body.faceIndices.indices.contains(result.triangleIndex)
+        else { return nil }
+        return Int(body.faceIndices[result.triangleIndex])
+    }
+}
+```
+
+Each `RegionPickHit` holds the `PickResult` (`bodyID`, `kind`, `triangleIndex`, mapped through `faceIndices`, `edgeIndices` or `vertexIndices` as for a tap), the `pixel` where the primitive was nearest the tap (for a marker at the spot) and its `distance` in pixels. `faceIndices` is empty on a body without BREP face data, so the sketch returns `nil` there.
+
+What to expect from the order:
+
+- A tap that lands on a primitive puts it first, at distance 0, at the tapped pixel.
+- Nearest is measured to the pixel where the primitive is **visible**: a face half hidden behind another reports its nearest uncovered pixel, and a face hidden everywhere in the square is not listed.
+- Equal distances go to the pixel nearer the top, then nearer the left, so two devices give the same list.
+- A tap near the screen edge clamps the square to the drawable, and the tap does not move: the primitives that fit are listed nearest the tap.
+- It is the same set `performRegionPick(pixelRect:completion:)` returns for the square, and `selectionFilter` applies as for a tap.
+
+To list one kind (every face under the finger, say), set `pickableKinds: [.face]` in the `PickingConfiguration` and `followsDisplayMode: false` (see [Picking a kind in every display mode](#picking-a-kind-in-every-display-mode)), instead of filtering `hits` afterwards. A hit on an edge's pick band or a vertex's square then reads as the face under it, where the unmasked pick shows the edge there, so a thin face wholly covered by edge bands is found only with the mask. Filtering `hits` by `kind`, as above, is enough when the kinds you drop do not hide the ones you keep.
+
+An app that did this with four readbacks (the exact pixel, then three growing squares, keeping the first sighting of each primitive) gets the same primitives from one. The old procedure orders by square and lists what a square adds in scan order, so within a square it is not nearest first and a primitive at a square's corner counts as near; the new order is by Euclidean distance throughout. See [Picking: nearest first](../../reference/Picking.md#nearest-first).
+
+The headless pick returns the same hits: `OffscreenPickMap.pickRegion(_:around:)` and `OffscreenRenderer.performRegionPick(bodies:rect:around:options:)` take the tap and the rectangle in render pixels.
+
+---
+
 ## Picking without a view
 
 The same pick pass runs headlessly. `OffscreenRenderer` stamps the same RG32Uint texture and

@@ -3593,6 +3593,68 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     public func performRegionPick(
         rect: CGRect, completion: @escaping @Sendable ([PickResult]) -> Void
     ) {
+        readRegion(
+            rect: rect,
+            decode: {
+                Self.decodeRegionPickResults(
+                    $0.texels, indexMap: $0.indexMap, layerMap: $0.layerMap,
+                    heightfields: $0.heightfields)
+            }, completion: completion)
+    }
+
+    /// As `performRegionPick(rect:completion:)`, ordered by nearness to `around` and carrying
+    /// each primitive's nearest pixel (issue #275): the whole nearest-first result of a touch in
+    /// one readback.
+    ///
+    /// Returns exactly the primitives `performRegionPick(rect:completion:)` does for `rect`, one
+    /// `RegionPickHit` each, nearest first. The pick settings apply as they do there: the pass
+    /// writes only the kinds the display mode, `followsDisplayMode` and `pickableKinds` allow,
+    /// and, as there, no `selectionFilter` is applied here (the controller applies it). See
+    /// `RegionPickHit` for the metric, the tie-break and what "nearest" means where a primitive
+    /// is partly hidden.
+    ///
+    /// - Parameters:
+    ///   - rect: The rectangle to sample, in drawable **pixel** coordinates, clamped to the pick
+    ///     texture as for `performRegionPick(rect:completion:)`; one that misses it completes with
+    ///     `[]`.
+    ///   - around: The pixel to measure from, in the same coordinates. It may lie outside `rect`
+    ///     or the drawable: it is never clamped, so the distances are measured to where it is.
+    ///   - completion: Called once with the hits, nearest first. Background pixels are excluded.
+    public func performRegionPick(
+        rect: CGRect, around: SIMD2<Int>,
+        completion: @escaping @Sendable ([RegionPickHit]) -> Void
+    ) {
+        readRegion(
+            rect: rect,
+            decode: {
+                RegionPickHit.nearestFirst(
+                    $0.texels, width: $0.region.width,
+                    origin: SIMD2($0.region.x, $0.region.y), around: around,
+                    indexMap: $0.indexMap, layerMap: $0.layerMap, heightfields: $0.heightfields)
+            }, completion: completion)
+    }
+
+    /// What one region readback hands to a decoder: the clamped region's texels and the maps
+    /// that name them, snapshotted when the readback was requested.
+    private struct RegionReadback: Sendable {
+        let texels: [UInt64]
+        let region: (x: Int, y: Int, width: Int, height: Int)
+        let indexMap: [Int: String]
+        let layerMap: [String: PickLayer]
+        let heightfields: [String: Heightfield]
+    }
+
+    /// The one region readback behind every `performRegionPick` form: clamps `rect`, blits it from
+    /// the pick texture in one command buffer, de-strides it and hands it to `decode` on Metal's
+    /// completion queue, then calls `completion` on the main actor.
+    ///
+    /// `completion` gets `[]` when no frame has drawn, `rect` misses the texture, or the buffer
+    /// or command buffer cannot be made.
+    private func readRegion<Output: Sendable>(
+        rect: CGRect,
+        decode: @escaping @Sendable (RegionReadback) -> [Output],
+        completion: @escaping @Sendable ([Output]) -> Void
+    ) {
         guard let pickTexture = pickTextureManager.texture else {
             completion([])
             return
@@ -3657,8 +3719,10 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             let pickValues = PickEncoding.texels(
                 from: readbackBuffer.contents(), bytesPerRow: bytesPerRow, width: w, height: h)
             pool.release(readbackBuffer)
-            let results = Self.decodeRegionPickResults(
-                pickValues, indexMap: indexMap, layerMap: layerMap, heightfields: heightfields)
+            let results = decode(
+                RegionReadback(
+                    texels: pickValues, region: region, indexMap: indexMap,
+                    layerMap: layerMap, heightfields: heightfields))
             Task { @MainActor in
                 completion(results)
             }

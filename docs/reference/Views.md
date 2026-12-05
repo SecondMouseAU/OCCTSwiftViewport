@@ -676,6 +676,31 @@ public func handlePick(result: PickResult?, ndc: SIMD2<Float>)
 
 As `handlePick(result:)`, additionally recording `ndc` in `lastPickNDC`.
 
+#### `performRegionPick(pixelRect:completion:)`
+
+```swift
+public func performRegionPick(
+    pixelRect: CGRect, completion: @escaping @Sendable ([PickResult]) -> Void)
+```
+
+Reads a rectangle of the pick texture in one GPU round trip and completes with every distinct primitive that shows in it, in scan order of first appearance. `pixelRect` is in drawable pixels (see `drawablePixelSize`) and is clamped to the texture. Applies `selectionFilter` (a widget-layer result bypasses it) and does not update `pickResult` or fire `onPick`. See [Picking a region](Picking.md#picking-a-region).
+
+#### `performRegionPick(pixelRect:around:completion:)`
+
+```swift
+public func performRegionPick(
+    pixelRect: CGRect, around: SIMD2<Int>,
+    completion: @escaping @Sendable ([RegionPickHit]) -> Void)
+```
+
+The same primitives, nearest first (#275): ordered by the distance from the `around` pixel to the pixel of the rectangle where each shows nearest, each as a [`RegionPickHit`](Picking.md#regionpickhit) carrying that pixel. For a touch, pass a fingertip-sized square centred on the tap as `pixelRect` and the tap as `around`: one readback replaces the exact pixel and three growing squares. Applies `selectionFilter` as the plain form does. The metric, the tie-break and what "nearest" means are under [Nearest first](Picking.md#nearest-first).
+
+```swift
+controller.performRegionPick(pixelRect: square, around: tap) { hits in
+    let faces = hits.filter { $0.result.kind == .face }  // nearest the tap first
+}
+```
+
 #### `selectBody(_:toggle:)`
 
 ```swift

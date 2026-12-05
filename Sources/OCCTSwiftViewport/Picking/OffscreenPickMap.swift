@@ -83,6 +83,32 @@ public struct OffscreenPickMap: Sendable {
         return ViewportController.applySelectionFilter(results, filter: selectionFilter)
     }
 
+    /// As `pickRegion(_:)`, ordered nearest first to `pixel`, each primitive with the pixel it is
+    /// nearest at (issue #275).
+    ///
+    /// The headless `ViewportRenderer.performRegionPick(rect:around:completion:)`: the same
+    /// primitives `pickRegion(_:)` returns for `rect`, filtered by `selectionFilter` the same
+    /// way, in the order `RegionPickHit` defines (Euclidean distance in render pixels from the
+    /// `pixel` to each primitive's nearest visible pixel in the rectangle; ties to the top, then
+    /// the left). `pixel` need not lie inside `rect`, or the render, and is never clamped.
+    ///
+    /// ```swift
+    /// let map = renderer.renderPickMap(bodies: bodies, options: options)
+    /// let tap = SIMD2(412, 233)
+    /// let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 44, height: 44)
+    /// let nearestFirst = map?.pickRegion(square, around: tap) ?? []
+    /// ```
+    public func pickRegion(_ rect: CGRect, around pixel: SIMD2<Int>) -> [RegionPickHit] {
+        guard
+            let region = ViewportRenderer.clampRegionPickRect(
+                rect, textureWidth: width, textureHeight: height)
+        else { return [] }
+        let hits = RegionPickHit.nearestFirst(
+            texels(in: region), width: region.width, origin: SIMD2(region.x, region.y),
+            around: pixel, indexMap: indexMap, layerMap: layerMap, heightfields: heightfields)
+        return RegionPickHit.filtered(hits, by: selectionFilter)
+    }
+
     // MARK: - Private
 
     private func exactPick(at pixel: SIMD2<Int>) -> PickResult? {

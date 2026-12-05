@@ -11,7 +11,7 @@ OCCTSwiftViewport provides two complementary picking paths. The **GPU pick path*
 
 ## Topics
 
-- [PrimitiveKind](#primitivekind) · [PickLayer](#picklayer) · [PickResult](#pickresult) · [Display mode and pick content](#display-mode-and-pick-content) · [Picking without a view](#picking-without-a-view) · [PickResultFilter](#pickresultfilter) · [RaycastHit](#raycasthit) · [SceneRaycast](#sceneraycast) · [Ray](#ray) · [ProjectionUtility](#projectionutility)
+- [PrimitiveKind](#primitivekind) · [PickLayer](#picklayer) · [PickResult](#pickresult) · [Display mode and pick content](#display-mode-and-pick-content) · [Picking a region](#picking-a-region) · [RegionPickHit](#regionpickhit) · [Picking without a view](#picking-without-a-view) · [PickResultFilter](#pickresultfilter) · [RaycastHit](#raycasthit) · [SceneRaycast](#sceneraycast) · [Ray](#ray) · [ProjectionUtility](#projectionutility)
 
 ---
 
@@ -313,6 +313,76 @@ A controller that never changes them picks exactly as one did before they were l
 
 ---
 
+## Picking a region
+
+A tap on a phone covers a fingertip, not a pixel. `ViewportController.performRegionPick` reads a rectangle of the pick texture in one GPU round trip and returns every primitive that shows in it, occlusion-aware and pixel-accurate (a face is returned only where nothing is in front of it), each once.
+
+```swift
+public func performRegionPick(
+    pixelRect: CGRect, completion: @escaping @Sendable ([PickResult]) -> Void)
+```
+
+`pixelRect` is in drawable pixels (see `drawablePixelSize` to convert from view points) and is clamped to the pick texture; a rectangle that misses it completes with `[]`. The results are in scan order of first appearance, which says nothing about nearness to the tap. `selectionFilter` applies, a widget-layer result bypassing it, as for a tap. The pass writes only what the display mode, [`followsDisplayMode`](#picking-independent-of-the-display-mode) and [`pickableKinds`](#picking-one-kind) allow, so those settings decide what a region can contain, here as for a tap; `pickRadius` does not apply to a region.
+
+### Nearest first
+
+```swift
+public func performRegionPick(
+    pixelRect: CGRect, around: SIMD2<Int>,
+    completion: @escaping @Sendable ([RegionPickHit]) -> Void)
+```
+
+The same primitives, ordered by the distance from `around` to the nearest pixel where each shows, each with that pixel ([`RegionPickHit`](#regionpickhit)). It is the touch-picking call: a fingertip-sized square centred on the tap as `pixelRect`, the tap's pixel as `around`, and the person steps through the hits from the front. One readback gives what an app otherwise builds from four (the exact pixel, then three growing squares, keeping the first sighting of each primitive).
+
+```swift
+// A 44 pt tap target, whatever the screen scale.
+let scale = controller.drawablePixelSize.width / viewSize.width
+let tap = SIMD2(Int(point.x * scale), Int(point.y * scale))  // drawable pixels
+let half = Int(22 * scale)
+let square = CGRect(x: tap.x - half, y: tap.y - half, width: 2 * half, height: 2 * half)
+
+controller.performRegionPick(pixelRect: square, around: tap) { hits in
+    // Every face under the finger, the one nearest the tap first.
+    let faces = hits.filter { $0.result.kind == .face }
+    candidates = faces.map(\.result)  // step through these
+}
+```
+
+**What the order is**
+
+| Question | Answer |
+|---|---|
+| Metric | Euclidean, in pixels, from the centre of the `around` pixel to the centre of the primitive's nearest pixel. Both are whole pixels, so `RegionPickHit.distanceSquared` is an exact integer and the order never depends on a rounded square root. |
+| Nearest pixel | The nearest pixel **of the rectangle where the primitive shows**. A primitive hidden at every pixel of the rectangle is not returned. One hidden at the pixel nearest `around` reports the nearest pixel where it is visible: a face half covered by a nearer face sits at its uncovered edge. |
+| Tie | Equal distances order the pixel nearer the top first, then nearer the left. Two primitives never share a pixel, so the order is total and the same on every device. The same rule picks `pixel` when one primitive is equally near at several pixels. |
+| `around` outside the rectangle | Allowed, and never clamped: distances are measured to where it is, so a tap beside the rectangle still orders by distance from the tap. It may lie outside the drawable too. |
+| A rectangle clamped at the drawable's edge | Only the part of the rectangle inside the texture is read. `around` does not move, and `pixel` is in the texture's own coordinates, not relative to the rectangle. A tap at the screen edge with a 44 pt square gets the primitives that fit, nearest first. |
+| De-duplication and occlusion | Unchanged: the same primitives `performRegionPick(pixelRect:completion:)` returns for the rectangle, once each; only the order and the extra fields are new. |
+| Settings | `pickableKinds`, `followsDisplayMode`, layers and `selectionFilter` are honoured exactly as for the plain region pick. Filtering removes hits and does not reorder the rest. |
+
+**Against the four-readback procedure.** The procedure orders by square (the exact pixel, then the 3-, 9- and 22-pixel squares, say) and lists what a square adds in scan order. The nearest-first order is finer in two ways, and only these: within one square it is by distance (the procedure's scan order is not), and across squares the metric is Euclidean (a primitive whose nearest pixel is at the corner of a small square is farther than one at the middle of the side of a slightly larger one; the procedure puts it first). Both return the same primitives; the exact-pixel hit is first in both; and where each square adds one primitive and the squares are ordered as the distances are, the two lists are the same. `RegionPickFourReadbackTests` pins each case.
+
+**Cost.** One blit and one pass over the rectangle's texels, no new GPU pass. The pass keeps one entry per distinct primitive (a dictionary of the primitives in the rectangle, not of its pixels), sorts those, and decodes them. Measured on an Apple Silicon Mac in a release build, on a 1170 x 2532 drawable and a 133 x 133 pixel square (44 pt at 3x) over 102 distinct primitives, averaged over 300 calls: the nearest-first call takes 0.37 ms and the four-readback procedure (the exact pixel, then squares of 19, 55 and 133 pixels) 1.31 ms, since it waits on four GPU round trips in turn. The decode alone is 0.11 ms for the nearest-first order and 0.25 ms for the scan-order decode of `performRegionPick(pixelRect:completion:)`, which hashes every texel; over a whole 1170 x 2532 frame (3,226 distinct primitives) the two are about 7 ms. Not measured on an iPhone or iPad.
+
+### RegionPickHit
+
+```swift
+public struct RegionPickHit: Sendable, Equatable
+```
+
+| Property | Type | Meaning |
+|---|---|---|
+| `result` | `PickResult` | The primitive: exactly the `PickResult` the plain region pick returns for it. |
+| `pixel` | `SIMD2<Int>` | The pixel where it shows and is nearest `around`, in the pick texture's coordinates (drawable pixels live, render pixels offscreen, origin top left). |
+| `distanceSquared` | `Int` | The squared distance in pixels from `around` to `pixel`. Exact. |
+| `distance` | `Float` | Its square root, for display. |
+
+`pixel` and `distanceSquared` let a caller re-sort (by kind first, say, then distance) or draw a marker where a candidate was found, so the result is the primitive and where it was found, and a sorted `[PickResult]` is `hits.map(\.result)`.
+
+The headless forms are `OffscreenPickMap.pickRegion(_:around:)` and `OffscreenRenderer.performRegionPick(bodies:rect:around:options:)`, which return the same hits as the live call for the same scene and camera (`PickParityRig.compare` checks every body kind and pick setting).
+
+---
+
 ## Picking without a view
 
 `OffscreenRenderer` runs this same pick pass on request, with no `MTKView` and no live `ViewportRenderer`. It stamps the pick texture through the code the live renderer uses (`RendererSharedSetup.encodePickPass`) and decodes it through the same `PickEncoding`, `PickResult(pickValue:indexMap:layerMap:)`, neighbourhood and region functions, so for the same scene and camera an offscreen pick equals the live `performPick(at:completion:)` or `performRegionPick(rect:completion:)`: same `bodyID`, `bodyIndex`, `triangleIndex`, `kind`, `pickValue` and `pickLayer`.
@@ -321,7 +391,8 @@ A controller that never changes them picks exactly as one did before they were l
 |---|---|
 | `performPick(at:completion:)` | `OffscreenRenderer.performPick(bodies:at:options:) -> PickResult?` |
 | `performRegionPick(rect:completion:)` | `OffscreenRenderer.performRegionPick(bodies:rect:options:) -> [PickResult]` |
-| the pick texture, held by the renderer | `OffscreenRenderer.renderPickMap(bodies:options:) -> OffscreenPickMap?`, then `pick(at:)` and `pickRegion(_:)` |
+| `performRegionPick(rect:around:completion:)` | `OffscreenRenderer.performRegionPick(bodies:rect:around:options:) -> [RegionPickHit]` |
+| the pick texture, held by the renderer | `OffscreenRenderer.renderPickMap(bodies:options:) -> OffscreenPickMap?`, then `pick(at:)`, `pickRegion(_:)` and `pickRegion(_:around:)` |
 | `ViewportController.pickRadius` (from `PickingConfiguration.pickRadius`) | `OffscreenRenderOptions.pickRadius` |
 | `ViewportController.pickFollowsDisplayMode` (from `PickingConfiguration.followsDisplayMode`) | `OffscreenRenderOptions.pickFollowsDisplayMode` |
 | `ViewportController.pickableKinds` (from `PickingConfiguration.pickableKinds`) | `OffscreenRenderOptions.pickableKinds` |

@@ -2042,6 +2042,18 @@ public final class OffscreenRenderer: Sendable {
         renderPickMap(bodies: bodies, options: options)?.pickRegion(rect) ?? []
     }
 
+    /// The nearest-first form of `performRegionPick(bodies:rect:options:)` (issue #275): the same
+    /// primitives, ordered by distance from `around`, each with the pixel it is nearest at.
+    ///
+    /// The offscreen counterpart of `ViewportRenderer.performRegionPick(rect:around:completion:)`;
+    /// `RegionPickHit` defines the order. Synchronous; see `performPick(bodies:at:options:)`.
+    public func performRegionPick(
+        bodies: [ViewportBody], rect: CGRect, around: SIMD2<Int>,
+        options: OffscreenRenderOptions = .init()
+    ) -> [RegionPickHit] {
+        renderPickMap(bodies: bodies, options: options)?.pickRegion(rect, around: around) ?? []
+    }
+
     // MARK: - Private
 
     /// Single-sample colour + depth targets for the SSAO / silhouette composite, or `nil` if they

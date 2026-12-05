@@ -721,6 +721,46 @@ public final class ViewportController: ObservableObject {
         }
     }
 
+    /// The nearest-first form of `performRegionPick(pixelRect:completion:)` (issue #275): the
+    /// primitives under the rectangle ordered by their distance from `around`, each with the
+    /// pixel it is nearest at, in one readback.
+    ///
+    /// For a touch: pass a fingertip-sized square centred on the tap as `pixelRect` and the tap's
+    /// pixel as `around`, and step through `hits` from the front. It returns exactly the
+    /// primitives the plain form returns for `pixelRect`, de-duplicated and occlusion-aware, with
+    /// `selectionFilter` applied the same way, so only the order and the extra fields differ.
+    /// `RegionPickHit` defines the metric, the tie-break and what "nearest" means.
+    ///
+    /// ```swift
+    /// let scale = controller.drawablePixelSize.width / viewSize.width
+    /// let tap = SIMD2(Int(point.x * scale), Int(point.y * scale))  // drawable pixels
+    /// let half = Int(22 * scale)  // a 44 pt square
+    /// let square = CGRect(x: tap.x - half, y: tap.y - half, width: 2 * half, height: 2 * half)
+    /// controller.performRegionPick(pixelRect: square, around: tap) { hits in
+    ///     let faces = hits.filter { $0.result.kind == .face }  // nearest the tap first
+    /// }
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - pixelRect: The rectangle to sample, in drawable pixels, clamped to the pick texture.
+    ///   - around: The pixel to measure from, in drawable pixels. It need not lie inside
+    ///     `pixelRect`, and a rectangle clamped at the drawable's edge does not move it.
+    ///   - completion: Called once with the hits, nearest first. `[]` if no renderer is attached
+    ///     yet, the rectangle misses the pick texture, or every primitive was filtered out.
+    public func performRegionPick(
+        pixelRect: CGRect, around: SIMD2<Int>,
+        completion: @escaping @Sendable ([RegionPickHit]) -> Void
+    ) {
+        guard let attachedRenderer else {
+            completion([])
+            return
+        }
+        let filter = selectionFilter
+        attachedRenderer.performRegionPick(rect: pixelRect, around: around) { hits in
+            completion(RegionPickHit.filtered(hits, by: filter))
+        }
+    }
+
     /// Applies the widget-bypass semantics of `selectionFilter` to a batch of region-pick
     /// results.
     ///
