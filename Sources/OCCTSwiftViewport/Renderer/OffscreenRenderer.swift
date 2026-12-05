@@ -2047,6 +2047,17 @@ public final class OffscreenRenderer: Sendable {
     ///
     /// The offscreen counterpart of `ViewportRenderer.performRegionPick(rect:around:completion:)`;
     /// `RegionPickHit` defines the order. Synchronous; see `performPick(bodies:at:options:)`.
+    ///
+    /// - Parameters:
+    ///   - bodies: The bodies to render the pick pass of.
+    ///   - rect: The rectangle to read, in render pixels, clamped to the render.
+    ///   - around: The pixel to measure from, in render pixels. It may lie outside `rect` or the
+    ///     render and is never clamped. Any point is accepted: a coordinate beyond ±2^30 is
+    ///     treated as exactly ±2^30, which orders the same as the real point for any drawable
+    ///     Metal can make.
+    ///   - options: The render options; `width` and `height` size the pick texture.
+    /// - Returns: One hit per distinct primitive under `rect`, nearest `around` first; `[]` for a
+    ///   rectangle that misses the render, covers only background, or a failed render.
     public func performRegionPick(
         bodies: [ViewportBody], rect: CGRect, around: SIMD2<Int>,
         options: OffscreenRenderOptions = .init()

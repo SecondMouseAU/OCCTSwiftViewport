@@ -433,7 +433,7 @@ The same primitives, nearest first (#275): ordered by the distance from `around`
 ```swift
 let map = renderer.renderPickMap(bodies: bodies, options: options)
 let tap = SIMD2(412, 233)
-let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 44, height: 44)
+let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 2 * 22 + 1, height: 2 * 22 + 1)
 let candidates = map?.pickRegion(square, around: tap) ?? []  // nearest the tap first
 ```
 

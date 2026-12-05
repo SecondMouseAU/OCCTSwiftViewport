@@ -735,7 +735,8 @@ public final class ViewportController: ObservableObject {
     /// let scale = controller.drawablePixelSize.width / viewSize.width
     /// let tap = SIMD2(Int(point.x * scale), Int(point.y * scale))  // drawable pixels
     /// let half = Int(22 * scale)  // a 44 pt square
-    /// let square = CGRect(x: tap.x - half, y: tap.y - half, width: 2 * half, height: 2 * half)
+    /// let side = 2 * half + 1  // the tap pixel is the centre
+    /// let square = CGRect(x: tap.x - half, y: tap.y - half, width: side, height: side)
     /// controller.performRegionPick(pixelRect: square, around: tap) { hits in
     ///     let faces = hits.filter { $0.result.kind == .face }  // nearest the tap first
     /// }
@@ -744,7 +745,9 @@ public final class ViewportController: ObservableObject {
     /// - Parameters:
     ///   - pixelRect: The rectangle to sample, in drawable pixels, clamped to the pick texture.
     ///   - around: The pixel to measure from, in drawable pixels. It need not lie inside
-    ///     `pixelRect`, and a rectangle clamped at the drawable's edge does not move it.
+    ///     `pixelRect`, and a rectangle clamped at the drawable's edge does not move it. Any
+    ///     point is accepted: a coordinate beyond ±2^30 is treated as exactly ±2^30, which orders
+    ///     the same as the real point for any drawable Metal can make.
     ///   - completion: Called once with the hits, nearest first. `[]` if no renderer is attached
     ///     yet, the rectangle misses the pick texture, or every primitive was filtered out.
     public func performRegionPick(

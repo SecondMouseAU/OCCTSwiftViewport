@@ -260,6 +260,18 @@ struct RegionPickNearestDecodeTests {
         }
         #expect(bodies(field.nearestFirst(around: SIMD2(Int.max, 3))) == ["b", "c", "a"])
         #expect(bodies(field.nearestFirst(around: SIMD2(Int.min, 3))) == ["a", "c", "b"])
+        // Past 2^30 a coordinate counts as exactly 2^30, as documented, and a point a real
+        // drawable can show has the same order from 2^30 as from 2^20.
+        let limit = 1 << 30
+        #expect(
+            field.nearestFirst(around: SIMD2(Int.max, 3))
+                == field.nearestFirst(around: SIMD2(limit, 3)))
+        #expect(
+            field.nearestFirst(around: SIMD2(-(1 << 40), 3))
+                == field.nearestFirst(around: SIMD2(-limit, 3)))
+        #expect(
+            bodies(field.nearestFirst(around: SIMD2(limit, 3)))
+                == bodies(field.nearestFirst(around: SIMD2(1 << 20, 3))))
     }
 
     @Test("Background, an empty field and an unknown body give nothing, or just the known")
@@ -537,6 +549,47 @@ struct RegionPickNearestSceneTests {
             hits.filter { $0.result.bodyID == "widget" }.allSatisfy {
                 $0.result.pickLayer == .widget
             })
+    }
+
+    @Test("A live change of pickableKinds is followed from the next drawn frame, and undone")
+    func liveKindChange() async throws {
+        let rig = try Self.rig()
+        let around = SIMD2(48, 48)
+        let rect = Self.full
+
+        func live() async -> [RegionPickHit] { await rig.liveRegionHits(rect, around: around) }
+        func headless() throws -> [RegionPickHit] {
+            try #require(rig.pickMap(rig.currentOptions())).pickRegion(rect, around: around)
+        }
+
+        let all = await live()
+        let allKinds = Set(all.map(\.result.kind))
+        #expect(allKinds == [.face, .edge, .vertex], "the scene is not vacuous: \(allKinds)")
+        #expect(try headless() == all)
+
+        // No frame since the change: the region pick still reads the previous frame's texture.
+        rig.controller.pickableKinds = [.face]
+        #expect(await live() == all)
+
+        // The next frame writes only faces, so the region pick drops the other kinds, in order.
+        #expect(rig.redraw())
+        let facesOnly = await live()
+        #expect(!facesOnly.isEmpty && facesOnly.allSatisfy { $0.result.kind == .face })
+        #expect(facesOnly.count < all.count)
+        #expect(facesOnly.map(\.distanceSquared) == facesOnly.map(\.distanceSquared).sorted())
+        #expect(try headless() == facesOnly, "the headless pick follows through currentOptions()")
+        let created = try PickParityRig(
+            bodies: Self.scene, displayMode: .shadedWithEdges, pickableKinds: [.face])
+        #expect(await created.liveRegionHits(rect, around: around) == facesOnly)
+        let comparison = await rig.compare(step: 3, options: rig.currentOptions())
+        rig.expectParity(comparison)
+        #expect(comparison.kinds == [.face], "\(comparison.kinds)")
+
+        // Putting the set back restores the original result exactly.
+        rig.controller.pickableKinds = Set(PrimitiveKind.allCases)
+        #expect(rig.redraw())
+        #expect(await live() == all)
+        #expect(try headless() == all)
     }
 }
 

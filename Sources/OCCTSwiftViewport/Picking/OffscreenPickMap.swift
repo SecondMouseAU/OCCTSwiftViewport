@@ -90,14 +90,23 @@ public struct OffscreenPickMap: Sendable {
     /// primitives `pickRegion(_:)` returns for `rect`, filtered by `selectionFilter` the same
     /// way, in the order `RegionPickHit` defines (Euclidean distance in render pixels from the
     /// `pixel` to each primitive's nearest visible pixel in the rectangle; ties to the top, then
-    /// the left). `pixel` need not lie inside `rect`, or the render, and is never clamped.
+    /// the left).
     ///
     /// ```swift
     /// let map = renderer.renderPickMap(bodies: bodies, options: options)
     /// let tap = SIMD2(412, 233)
-    /// let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 44, height: 44)
+    /// let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 2 * 22 + 1, height: 2 * 22 + 1)
     /// let nearestFirst = map?.pickRegion(square, around: tap) ?? []
     /// ```
+    ///
+    /// - Parameters:
+    ///   - rect: The rectangle to read, in render pixels, clamped to the render.
+    ///   - pixel: The pixel to measure from. It may lie outside `rect` or the render and is never
+    ///     clamped, so the distances are measured to where it is. Any point is accepted: a
+    ///     coordinate beyond ±2^30 is treated as exactly ±2^30, which orders the same as the
+    ///     real point for any drawable Metal can make.
+    /// - Returns: One hit per distinct primitive under `rect`, nearest `pixel` first; `[]` for a
+    ///   rectangle that misses the render or covers only background.
     public func pickRegion(_ rect: CGRect, around pixel: SIMD2<Int>) -> [RegionPickHit] {
         guard
             let region = ViewportRenderer.clampRegionPickRect(

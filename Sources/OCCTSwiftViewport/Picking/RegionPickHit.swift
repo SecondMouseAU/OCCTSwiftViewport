@@ -30,6 +30,9 @@ import Foundation
 /// - **Ties.** Equal distances order the nearer-the-top pixel first, then the nearer-the-left.
 ///   Two primitives never share a pixel, so the order is total. The same rule picks `pixel` when
 ///   one primitive is equally near at several pixels.
+/// - **Any point.** `around` may lie outside the rectangle and the texture and is never clamped to
+///   them. It is accepted whatever its value: a coordinate beyond ±2^30 is treated as exactly
+///   ±2^30, which orders the same as the real point for any drawable Metal can make.
 /// - **Same set as the plain region pick.** Each primitive appears once, and exactly the
 ///   primitives `performRegionPick(pixelRect:completion:)` returns for the same rectangle; only
 ///   the order differs.
@@ -37,7 +40,7 @@ import Foundation
 /// ```swift
 /// // The faces under a fingertip, nearest the tap first.
 /// let tap = SIMD2(412, 733)  // drawable pixels
-/// let square = CGRect(x: tap.x - 66, y: tap.y - 66, width: 132, height: 132)
+/// let square = CGRect(x: tap.x - 66, y: tap.y - 66, width: 2 * 66 + 1, height: 2 * 66 + 1)
 /// controller.performRegionPick(pixelRect: square, around: tap) { hits in
 ///     let faces = hits.filter { $0.result.kind == .face }
 ///     print(faces.map { "\($0.result.bodyID)#\($0.result.triangleIndex) at \($0.distance) px" })

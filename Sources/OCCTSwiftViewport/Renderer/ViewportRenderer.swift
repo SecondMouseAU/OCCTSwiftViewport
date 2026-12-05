@@ -3619,6 +3619,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     ///     `[]`.
     ///   - around: The pixel to measure from, in the same coordinates. It may lie outside `rect`
     ///     or the drawable: it is never clamped, so the distances are measured to where it is.
+    ///     Any point is accepted: a coordinate beyond ±2^30 is treated as exactly ±2^30, which
+    ///     orders the same as the real point for any drawable Metal can make.
     ///   - completion: Called once with the hits, nearest first. Background pixels are excluded.
     public func performRegionPick(
         rect: CGRect, around: SIMD2<Int>,

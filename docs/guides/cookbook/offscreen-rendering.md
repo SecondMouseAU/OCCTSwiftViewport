@@ -403,7 +403,7 @@ let inside = map?.pickRegion(CGRect(x: 100, y: 100, width: 300, height: 200))  /
 
 // Nearest the point first, each with the pixel it is nearest at, for a fingertip-sized square:
 let tap = SIMD2(512, 384)
-let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 44, height: 44)
+let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 2 * 22 + 1, height: 2 * 22 + 1)
 let candidates = map?.pickRegion(square, around: tap)
 ```
 

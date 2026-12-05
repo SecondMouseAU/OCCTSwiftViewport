@@ -339,7 +339,8 @@ The same primitives, ordered by the distance from `around` to the nearest pixel 
 let scale = controller.drawablePixelSize.width / viewSize.width
 let tap = SIMD2(Int(point.x * scale), Int(point.y * scale))  // drawable pixels
 let half = Int(22 * scale)
-let square = CGRect(x: tap.x - half, y: tap.y - half, width: 2 * half, height: 2 * half)
+let side = 2 * half + 1  // odd, so the tap pixel is the centre
+let square = CGRect(x: tap.x - half, y: tap.y - half, width: side, height: side)
 
 controller.performRegionPick(pixelRect: square, around: tap) { hits in
     // Every face under the finger, the one nearest the tap first.
@@ -355,10 +356,10 @@ controller.performRegionPick(pixelRect: square, around: tap) { hits in
 | Metric | Euclidean, in pixels, from the centre of the `around` pixel to the centre of the primitive's nearest pixel. Both are whole pixels, so `RegionPickHit.distanceSquared` is an exact integer and the order never depends on a rounded square root. |
 | Nearest pixel | The nearest pixel **of the rectangle where the primitive shows**. A primitive hidden at every pixel of the rectangle is not returned. One hidden at the pixel nearest `around` reports the nearest pixel where it is visible: a face half covered by a nearer face sits at its uncovered edge. |
 | Tie | Equal distances order the pixel nearer the top first, then nearer the left. Two primitives never share a pixel, so the order is total and the same on every device. The same rule picks `pixel` when one primitive is equally near at several pixels. |
-| `around` outside the rectangle | Allowed, and never clamped: distances are measured to where it is, so a tap beside the rectangle still orders by distance from the tap. It may lie outside the drawable too. |
+| `around` outside the rectangle | Allowed, and never clamped: distances are measured to where it is, so a tap beside the rectangle still orders by distance from the tap. It may lie outside the drawable too. Any point is accepted: a coordinate beyond ±2^30 is treated as exactly ±2^30, which orders the same as the real point for any drawable Metal can make (a texture is at most 16,384 pixels across); the limit only keeps the squared distance inside `Int`. |
 | A rectangle clamped at the drawable's edge | Only the part of the rectangle inside the texture is read. `around` does not move, and `pixel` is in the texture's own coordinates, not relative to the rectangle. A tap at the screen edge with a 44 pt square gets the primitives that fit, nearest first. |
 | De-duplication and occlusion | Unchanged: the same primitives `performRegionPick(pixelRect:completion:)` returns for the rectangle, once each; only the order and the extra fields are new. |
-| Settings | `pickableKinds`, `followsDisplayMode`, layers and `selectionFilter` are honoured exactly as for the plain region pick. Filtering removes hits and does not reorder the rest. |
+| Settings | `pickableKinds`, `followsDisplayMode`, layers and `selectionFilter` are honoured exactly as for the plain region pick. Filtering removes hits and does not reorder the rest. `pickableKinds` and `followsDisplayMode` can [change while the viewport runs](#changing-the-pick-settings-while-the-viewport-runs): the pick texture is rewritten by every drawn frame, so a nearest-first region pick taken after the next frame follows the change (a kind taken out of the set is gone from the hits, and putting the set back restores them), and one taken before it reads the previous frame. |
 
 **Against the four-readback procedure.** The procedure orders by square (the exact pixel, then the 3-, 9- and 22-pixel squares, say) and lists what a square adds in scan order. The nearest-first order is finer in two ways, and only these: within one square it is by distance (the procedure's scan order is not), and across squares the metric is Euclidean (a primitive whose nearest pixel is at the corner of a small square is farther than one at the middle of the side of a slightly larger one; the procedure puts it first). Both return the same primitives; the exact-pixel hit is first in both; and where each square adds one primitive and the squares are ordered as the distances are, the two lists are the same. `RegionPickFourReadbackTests` pins each case.
 
