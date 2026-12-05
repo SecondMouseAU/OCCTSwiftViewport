@@ -258,6 +258,93 @@ struct HeightfieldPerformanceTests {
         }
     }
 
+    @Test("A skirt (side walls and base) against the bare sheet (#277), frame by frame")
+    func skirtCost() throws {
+        guard let renderer = OffscreenRenderer() else { return }
+        let field = try HeightfieldScene.terrainField(width: 2000, height: 2000)
+        let body = HeightfieldScene.body(field)
+        struct Variant {
+            var msaa = 4
+            var target: Float = 4
+            /// Shadow map, SSAO and silhouettes, the heavy frame.
+            var allPasses = false
+            var skirt: HeightfieldSkirt?
+        }
+        let skirt = HeightfieldSkirt(baseHeight: -100)
+        let open = HeightfieldSkirt(baseHeight: -100, drawsBase: false)
+        // Each pair is drawn alternately, frame by frame, as `latticeCost` does, so both variants
+        // see the same GPU clocks; the field is the same one, its skirt switched on and off
+        // between frames (no upload: a skirt is not height data).
+        let pairs: [(String, Variant, Variant)] = [
+            ("4 px mesh cell, msaa4: walls and base", Variant(), Variant(skirt: skirt)),
+            ("4 px mesh cell, msaa4: walls only", Variant(), Variant(skirt: open)),
+            (
+                "4 px mesh cell, msaa1: walls and base", Variant(msaa: 1),
+                Variant(msaa: 1, skirt: skirt)
+            ),
+            (
+                "8 px mesh cell, msaa4: walls and base", Variant(target: 8),
+                Variant(target: 8, skirt: skirt)
+            ),
+            (
+                "shadow map + SSAO + silhouettes, 4 px, msaa4: walls and base",
+                Variant(allPasses: true), Variant(allPasses: true, skirt: skirt)
+            ),
+        ]
+        for (name, bare, skirted) in pairs {
+            var gpu = [[Double]](repeating: [], count: 2)
+            var encode = [[Double]](repeating: [], count: 2)
+            var tiles = 0
+            var wallTiles = 0
+            for frame in 0..<240 {
+                let camera = CameraState(
+                    rotation: simd_quatf(angle: Float(frame / 2) * 0.03, axis: SIMD3(0, 0, 1))
+                        * simd_quatf(angle: 0.9, axis: SIMD3(1, 0, 0)),
+                    distance: 2600, pivot: SIMD3(1000, 1000, 0))
+                let variant = frame % 2 == 0 ? bare : skirted
+                field.skirt = variant.skirt
+                var options = HeightfieldScene.options(width: 1668, height: 1194, camera: camera)
+                options.msaaSampleCount = variant.msaa
+                options.heightfieldMeshCellPixels = variant.target
+                if variant.allPasses {
+                    options.lightingConfiguration.shadowsEnabled = true
+                    options.lightingConfiguration.enableSSAO = true
+                    options.enableSilhouettes = true
+                }
+                _ = renderer.render(bodies: [body], options: options)
+                if frame >= 40 {
+                    gpu[frame % 2].append(renderer.lastGPUSeconds * 1e3)
+                    encode[frame % 2].append(renderer.lastEncodeSeconds * 1e3)
+                }
+                if frame == 239, let plan = renderer.heightfieldState(forBodyID: "field")?.lastPlan
+                {
+                    tiles = plan.tileCount
+                    let walls = plan.skirt?.wallRanges ?? []
+                    wallTiles = walls.reduce(0) { $0 + $1.reduce(0) { $0 + $1.count } }
+                }
+            }
+            func spread(_ values: [Double]) -> String {
+                let sorted = values.sorted()
+                guard !sorted.isEmpty else { return "" }
+                return String(
+                    format: "p10 %.2f p90 %.2f", sorted[sorted.count / 10],
+                    sorted[sorted.count * 9 / 10])
+            }
+            let paired = zip(gpu[0], gpu[1]).map { $1 - $0 }
+            print(
+                String(
+                    format:
+                        "SKIRT %@: bare %.2f ms (best %.2f; %@), skirt %.2f ms (best %.2f; %@), "
+                        + "paired difference %.2f ms (%@); encode bare %.2f skirt %.2f ms; "
+                        + "%d sheet tiles, %d wall tiles",
+                    name, Self.median(gpu[0]), gpu[0].min() ?? 0, spread(gpu[0]),
+                    Self.median(gpu[1]), gpu[1].min() ?? 0, spread(gpu[1]), Self.median(paired),
+                    spread(paired), Self.median(encode[0]), Self.median(encode[1]), tiles,
+                    wallTiles))
+        }
+        field.skirt = nil
+    }
+
     @Test("The same surface as an ordinary mesh body, for comparison")
     func meshBaseline() throws {
         guard let renderer = OffscreenRenderer() else { return }
