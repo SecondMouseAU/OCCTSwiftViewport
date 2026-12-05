@@ -4,6 +4,55 @@ All notable changes to OCCTSwiftViewport are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-06
+
+Adds a kind mask for the GPU pick (`PickingConfiguration.pickableKinds`), draws a heightfield's lattice
+over its shaded surface in `.shadedWithEdges`, and fixes two heightfield bugs: a tap-to-measure that was
+dropped, and lattice lines that were half as wide on a tile border. One behaviour change to read about: a
+heightfield in `.shadedWithEdges` now draws lines. Nothing is source-incompatible.
+
+### Changed (read before upgrading)
+- **A heightfield in `.shadedWithEdges` draws its lattice over the shaded surface** (#263, part of #139).
+  In 1.3.3 it drew plain shaded, as in `.shaded`. It now draws the same lattice as `.wireframe`, over the
+  surface and depth tested against it, so a line behind a ridge is hidden, as a mesh's edges are behind
+  its faces. The lines take the contrast colour a mesh's edges get in that mode, the width and dash of
+  `edgeLineConfiguration`, and the spacing of `heightfieldLatticePixels`. The surface is picked as
+  before (a tap on a line gives the surface pick). There is no setting to turn it off: use `.shaded` for
+  the surface alone. It costs about a quarter of a shaded frame on an M4 (2000 x 2000 cells, release
+  build); **not measured on an iPad or an iPhone**. Every other display mode draws as in 1.3.3.
+
+### Added
+- **`PickingConfiguration.pickableKinds`** and **`OffscreenRenderOptions.pickableKinds`** (default every
+  kind; `OffscreenPickMap.pickableKinds` reports the set a headless pick used) (#260). A kind outside the
+  set is never written by the pick pass and never wins the `pickRadius` neighbourhood choice, so with
+  only `.face` in the set a click on an edge's pick band or a vertex's square returns the face under it.
+  `ViewportController.selectionFilter` cannot do that: it runs after the pick has resolved one primitive
+  per pixel, so a rejected kind still takes its pixels and turns the click into a miss. A kind is written
+  when it is in the set and, with `followsDisplayMode` on, the display mode shows it. A face left out of
+  the set still hides the edges and vertices behind it where the mode draws surfaces, but it picks as a
+  miss. `PickLayer.widget` bodies ignore the set, as they ignore `selectionFilter`. An empty set picks
+  nothing outside the widget layer. The default is byte-identical to 1.3.3. `PickingConfiguration.init`
+  and `OffscreenRenderOptions.init` gain a defaulted `pickableKinds:` parameter, and `PrimitiveKind` is
+  now `CaseIterable`. The set is fixed when the controller is created (#274).
+
+### Fixed
+- **Tap-to-measure on a heightfield body** (#261). `handleMeasurementPick` took its point from
+  `worldHitPoint`, which reads triangle corners through `indices`; a heightfield body has none, so the
+  tap was dropped without a message. The tap's ray is now walked over the field's full-resolution heights
+  through the body's `transform`, the step `refinePick` already did. A tap whose ray misses the field adds
+  no point.
+- **A heightfield's `.wireframe` lattice line on a tile border is as wide as any other** (#262). Where
+  neighbouring tiles differ in pitch and the coarser pitch is 128 cells or more, the line on their shared
+  border was drawn by the finer tile alone and was half as wide (1.7 to 2.1 px for a configured 4 px in the
+  measurements); both tiles now draw it (about 4.0 px). The lines picked are the lines drawn. Frames in which no
+  such border occurs are unchanged. The line along the field's own edge (cell 0) is still half as wide,
+  because only one tile draws it and the surface ends there.
+
+### Docs
+- `docs/reference/Picking.md` gains "Picking one kind"; `docs/reference/Heightfield.md` covers the lattice
+  over the shaded surface, its cost, and "Lines on a tile border" (which replaces the far-zoom limit);
+  the cookbook pages for display modes, heightfield surfaces and measurements follow.
+
 ## [1.3.3] - 2026-11-25
 
 Adds a lattice for a heightfield in `.wireframe`, an opt-out that makes the GPU pick independent of the
