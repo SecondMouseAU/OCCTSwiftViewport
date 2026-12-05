@@ -389,7 +389,8 @@ the live viewport (index it through `faceIndices`, `edgeIndices` or `vertexIndic
 `options.selectionFilter` to reject hits as `ViewportController.selectionFilter` does; a
 `.widget`-layer hit bypasses it. Pixel coordinates are render pixels with the origin at the top
 left. `OffscreenRenderOptions(matching: controller, ...)` copies the controller's `pickRadius`,
-`followsDisplayMode`, `pickableKinds` and `selectionFilter`, so a snapshot and a pick can share one options value. Details:
+`pickFollowsDisplayMode`, `pickableKinds` and `selectionFilter`, and its grid spacing, size and subdivisions, as
+they are now: a change made on the live controller is copied, so a snapshot and a pick can share one options value. Details:
 [GPU picking](../../reference/Rendering.md#gpu-picking).
 
 ---

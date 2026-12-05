@@ -109,6 +109,7 @@ Three rotation styles: **arcball** (Ken Shoemake virtual sphere), **turntable** 
 - **Platform branching:** `#if os(iOS)` / `#elseif os(macOS)` within shared files (not separate files per platform). macOS uses a custom `ScrollCaptureMTKView` subclass for scroll/mouse events.
 - **Tests:** Swift Testing framework (`import Testing`, `@Test`, `@Suite`), not XCTest
 - **Configuration presets:** `LightingConfiguration` (`.threePoint`, `.studio`, `.architectural`, `.flat`), `GestureConfiguration` (`.blender`, `.fusion360`, `.default`), `RotationStyle` (`.cadDefault`, `.modelingDefault`)
+- **Live settings:** `ViewportController.configuration` is a `let`, so a setting a host changes at run time is a `@Published` property on the controller, seeded from the configuration in `init`, and the renderers read it from the controller, never from `configuration`: `showGrid`, `displayMode`, `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`, `gridSize`, `gridBaseSpacing`, `gridSubdivisions` and the others. `OffscreenRenderOptions(matching:)` and `GridAxisSettings(controller:)` read the same properties. A new live setting is seeded in `init`, read from the controller at every place the renderers read the field, copied by `matching:`, and tested against a controller created with the value
 - **Clip planes:** `ClipPlane` in `Configuration/` for section views
 - **Measurements:** `Measurement` type + `MeasurementOverlay` SwiftUI view for dimension display
 

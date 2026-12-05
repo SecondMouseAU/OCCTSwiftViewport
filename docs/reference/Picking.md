@@ -259,7 +259,7 @@ Kinds each mode picks, from the same box with `edgeIndices` and `vertices` set:
 
 The setting changes only the pick pass. It draws nothing, and an edge the mode hides stays hidden. It costs what the extra stamps cost: the pick pass also draws the faces the mode hides (or the edges), tessellated and mesh-shader surfaces included, and with picking enabled the arcs the mode hides are sampled each frame for the pick (pickable bodies only). The kinds are depth tested against each other as `.shadedWithEdges` does: the nearest surface wins, and an edge or vertex lying on it wins the tie. So with it off, in `.wireframe` an edge or a vertex behind a face of the same or another body is not pickable where that face is in front, although the wireframe draws it (leave `.face` out of [`pickableKinds`](#picking-one-kind) and nothing hides it). Overlay bodies follow the same rule: with it off their edges and arcs are written in every mode, drawn or not.
 
-To pick one kind, narrow the pass with [`PickingConfiguration.pickableKinds`](#picking-one-kind). `ViewportController.selectionFilter` (`.faces`, `.edges`, `.vertices`) cannot isolate a kind: it runs after the pick resolves one primitive per pixel, so a rejected kind still occupies its pixels and the pick is a miss, not the kind underneath. With `.faces` as the filter and `followsDisplayMode` off in `.shaded`, a click on the band of an edge (as wide as the drawn edge, at least 1 pt) or on a vertex's 8 pt square is a miss, not the face under it, and `pickRadius` does not help, since it chooses among hits before the filter. A mask of `[.face]` returns that face. Clip planes and each body's `transform` apply as for the default. `OffscreenRenderOptions.pickFollowsDisplayMode` is the same switch for the headless pick, and `OffscreenRenderOptions(matching:)` copies it.
+To pick one kind, narrow the pass with [`PickingConfiguration.pickableKinds`](#picking-one-kind). `ViewportController.selectionFilter` (`.faces`, `.edges`, `.vertices`) cannot isolate a kind: it runs after the pick resolves one primitive per pixel, so a rejected kind still occupies its pixels and the pick is a miss, not the kind underneath. With `.faces` as the filter and `followsDisplayMode` off in `.shaded`, a click on the band of an edge (as wide as the drawn edge, at least 1 pt) or on a vertex's 8 pt square is a miss, not the face under it, and `pickRadius` does not help, since it chooses among hits before the filter. A mask of `[.face]` returns that face. Clip planes and each body's `transform` apply as for the default. `OffscreenRenderOptions.pickFollowsDisplayMode` is the same switch for the headless pick, and `OffscreenRenderOptions(matching:)` copies the controller's live `pickFollowsDisplayMode`. It can change while the viewport runs ([live pick settings](#changing-the-pick-settings-while-the-viewport-runs)).
 
 ### Picking one kind
 
@@ -280,14 +280,36 @@ With that, in `.shaded` or `.shadedWithEdges`, a pixel on an edge's pick band or
 The rules that follow are decided in one place, `PickStampRules`, which the live and the headless pick both use, so they agree.
 
 - **A face outside the set still hides what is behind it** where the mode draws surfaces (every mode but `.wireframe`). It is written as a blank occluder: it hides what is behind it and picks as a miss. So `[.vertex]` in `.shaded` does not pick the vertices behind a face, as the drawn model does not show them, while in `.wireframe`, which draws no surface, nothing hides them and they are picked. An edge or a vertex lying on a face still wins the depth tie.
-- **`pickRadius`** chooses only among the kinds in the set: a vertex over an edge over a face, restricted to them. With `[.face, .edge]` a vertex within the radius is never returned. The pass never writes a kind outside the set, so this matters only for a pick read from a texture drawn before the set changed.
+- **`pickRadius`** chooses only among the kinds in the set: a vertex over an edge over a face, restricted to them. With `[.face, .edge]` a vertex within the radius is never returned. The pass never writes a kind outside the set, so this matters only for a pick read from a texture drawn before the set changed, which is a pick taken between a [live change](#changing-the-pick-settings-while-the-viewport-runs) of the set and the next frame.
 - **`selectionFilter` is unchanged.** It still decides per result (body IDs, layers, any predicate) after the pick, and a result it rejects is a miss. The set covers kinds only: use the set to choose the kind and the filter to choose the bodies.
 - **Widget-layer bodies ignore the set**, as they bypass `selectionFilter`: a manipulator (`PickLayer.widget`) keeps its edges and vertices when the app picks faces only.
 - **Heightfields:** a heightfield's surface, and the lattice lines that stand for it in `.wireframe`, are faces. With `.face` outside the set a heightfield is not picked, although in `.shaded` its surface still hides what is behind it.
 - **An empty set** writes nothing for user geometry; widget-layer bodies are still picked.
-- **Fixed with the controller.** `ViewportController.configuration` is set when the controller is created, so the set is too, like `pickRadius` and `followsDisplayMode`. Changing it means building a controller with the new configuration; `selectionFilter` is the setting that can change while the viewport runs.
+- **Live.** The set can change while the viewport runs: see [Changing the pick settings while the viewport runs](#changing-the-pick-settings-while-the-viewport-runs).
 
-`OffscreenRenderOptions.pickableKinds` is the same set for the headless pick, `OffscreenRenderOptions(matching:)` copies it from the controller's configuration, and `OffscreenPickMap.pickableKinds` reports the set a map was rendered with.
+`OffscreenRenderOptions.pickableKinds` is the same set for the headless pick, `OffscreenRenderOptions(matching:)` copies it from the controller's live `pickableKinds`, and `OffscreenPickMap.pickableKinds` reports the set a map was rendered with.
+
+### Changing the pick settings while the viewport runs
+
+An app whose pick kind is chosen by the user at run time (a face / edge / vertex toggle, say) sets the controller's own properties, which start from `ViewportConfiguration.pickingConfiguration` and are read from the controller from then on:
+
+| `ViewportController` | Starts from | Reaches the pick |
+|---|---|---|
+| `pickableKinds` | `pickingConfiguration.pickableKinds` | from the next frame drawn |
+| `pickFollowsDisplayMode` | `pickingConfiguration.followsDisplayMode` | from the next frame drawn, arc sampling included |
+| `pickRadius` | `pickingConfiguration.pickRadius` | at the next pick (clamped to `0...32`) |
+
+```swift
+controller.pickableKinds = [.edge]     // the user chose "edges"
+// ... a click now picks the edge, or a miss where there is none; never the face under its band
+controller.pickableKinds = Set(PrimitiveKind.allCases)   // back to the default
+```
+
+The pick pass writes the pick texture on every frame from the values it reads then, and `performPick` reads that texture. So a change to `pickableKinds` or `pickFollowsDisplayMode` applies to the first pick taken after the next frame is drawn: in a running `MetalViewportView` that is the next display refresh, a few milliseconds, and in a headless use the next `renderHeadlessBGRA`. A pick taken in between reads the previous frame, except that the `pickRadius` neighbourhood choice already filters by the new set, since it runs at the pick. `pickRadius` is not baked into the texture, so it applies at once. A change to `pickFollowsDisplayMode` also decides which arcs the frame samples for the pick, because the arc sampling and the pass share one `PickStampRules`, so there is no frame in which the arcs are sampled one way and stamped the other.
+
+A controller that never changes them picks exactly as one did before they were live, and one created with a value picks as one that was changed to it: the live properties are the creation-time ones, seeded from the configuration. `configuration` keeps the values the controller was created with. `PickingConfiguration.isEnabled` is not live: it decides whether the pass and its texture exist, so a controller made with picking off has none, and one made with it on keeps it. `selectionFilter` has always been a plain property.
+
+`OffscreenRenderOptions(matching:width:height:)` copies the live values, so a snapshot taken after the change picks as the viewport does.
 
 ---
 
@@ -300,9 +322,9 @@ The rules that follow are decided in one place, `PickStampRules`, which the live
 | `performPick(at:completion:)` | `OffscreenRenderer.performPick(bodies:at:options:) -> PickResult?` |
 | `performRegionPick(rect:completion:)` | `OffscreenRenderer.performRegionPick(bodies:rect:options:) -> [PickResult]` |
 | the pick texture, held by the renderer | `OffscreenRenderer.renderPickMap(bodies:options:) -> OffscreenPickMap?`, then `pick(at:)` and `pickRegion(_:)` |
-| `PickingConfiguration.pickRadius` | `OffscreenRenderOptions.pickRadius` |
-| `PickingConfiguration.followsDisplayMode` | `OffscreenRenderOptions.pickFollowsDisplayMode` |
-| `PickingConfiguration.pickableKinds` | `OffscreenRenderOptions.pickableKinds` |
+| `ViewportController.pickRadius` (from `PickingConfiguration.pickRadius`) | `OffscreenRenderOptions.pickRadius` |
+| `ViewportController.pickFollowsDisplayMode` (from `PickingConfiguration.followsDisplayMode`) | `OffscreenRenderOptions.pickFollowsDisplayMode` |
+| `ViewportController.pickableKinds` (from `PickingConfiguration.pickableKinds`) | `OffscreenRenderOptions.pickableKinds` |
 | `ViewportController.selectionFilter` | `OffscreenRenderOptions.selectionFilter` (widget-layer hits bypass it, as live) |
 | `PickingConfiguration.isEnabled` | not needed: the pass runs when asked |
 

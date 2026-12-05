@@ -72,6 +72,26 @@ private func arcBody(_ id: String, at position: SIMD3<Float>) -> ViewportBody {
     return body
 }
 
+/// A box with analytic arcs on its +Z face and no `edgeIndices`, so its arcs are its only edges.
+///
+/// With `followsDisplayMode` on, `.shaded` hides them; with it off, the pick pass samples and
+/// stamps them (`PickStampRules.samplesHiddenArcs`).
+func pickableArcBox(
+    _ id: String, at position: SIMD3<Float> = .zero, size: Float = 1.2
+) -> ViewportBody {
+    var body = ViewportBody.box(id: id, width: size, height: size, depth: size)
+    body.arcs = [
+        .circle(
+            center: SIMD3(0, 0, size / 2), radius: size * 0.35, xAxis: SIMD3(1, 0, 0),
+            yAxis: SIMD3(0, 1, 0)),
+        ViewportArc(
+            center: SIMD3(0, 0, size / 2), radius: size * 0.17, xAxis: SIMD3(1, 0, 0),
+            yAxis: SIMD3(0, 1, 0), startAngle: 0, endAngle: .pi),
+    ]
+    body.transform = translation(position.x, position.y, position.z)
+    return body
+}
+
 /// One line-of-sight summary of a pick, for failure messages.
 private func describe(_ result: PickResult?) -> String {
     guard let result else { return "miss" }
@@ -170,6 +190,23 @@ struct PickParityRig {
         offscreen.renderPickMap(bodies: bodies, options: options ?? self.options)
     }
 
+    /// Draws one more live frame, so the pick pass takes up what changed on `controller` since
+    /// the last one (the pick texture is rewritten by each frame).
+    @discardableResult
+    func redraw() -> Bool {
+        live.renderHeadlessBGRA(
+            width: Self.size, height: Self.size, backgroundColor: SIMD4(0, 0, 0, 1),
+            frameCount: 1) != nil
+    }
+
+    /// Options that reproduce what `controller` shows now, as `options` did when the rig was made.
+    func currentOptions() -> OffscreenRenderOptions {
+        var current = OffscreenRenderOptions(
+            matching: controller, width: Self.size, height: Self.size)
+        current.appearance = .light
+        return current
+    }
+
     /// What sampling every `step`th pixel of both renderers found.
     struct Comparison {
         var checked = 0
@@ -187,9 +224,12 @@ struct PickParityRig {
     }
 
     /// Picks a grid of pixels, and the whole frame and a few rectangles, from both renderers.
-    func compare(step: Int = 3) async -> Comparison {
+    ///
+    /// The offscreen side uses `options`, or the rig's own when nil: pass `currentOptions()` after
+    /// changing a setting on `controller`.
+    func compare(step: Int = 3, options: OffscreenRenderOptions? = nil) async -> Comparison {
         var comparison = Comparison()
-        guard let map = pickMap() else {
+        guard let map = pickMap(options) else {
             comparison.mismatches.append("renderPickMap returned nil")
             return comparison
         }

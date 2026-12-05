@@ -24,6 +24,8 @@ public struct PickingConfiguration: Sendable {
     ///
     /// Default is 0 (exact pixel pick). Values above 32 are clamped to 32 to bound
     /// GPU readback size; a value of 2–4 is recommended for CAD interaction.
+    ///
+    /// The controller's starting value; `ViewportController.pickRadius` changes it live.
     public var pickRadius: Int
 
     /// Whether what the pick pass writes follows the display mode.
@@ -33,6 +35,9 @@ public struct PickingConfiguration: Sendable {
     /// (the 1.3.0 behaviour). `false` writes every kind a body carries in every display mode:
     /// `.wireframe` picks faces and `.shaded` picks edges. Only the pick pass changes; nothing
     /// is drawn differently. See `docs/reference/Picking.md`.
+    ///
+    /// The controller's starting value; `ViewportController.pickFollowsDisplayMode` changes it
+    /// live.
     public var followsDisplayMode: Bool
 
     /// The kinds the pick pass writes, so the app can pick one kind and let the others fall away.
@@ -53,6 +58,8 @@ public struct PickingConfiguration: Sendable {
     ///
     /// Defaults to every kind, which is the pick pass as it was before this setting. See
     /// `docs/reference/Picking.md`.
+    ///
+    /// The controller's starting value; `ViewportController.pickableKinds` changes it live.
     public var pickableKinds: Set<PrimitiveKind>
 
     /// Creates a picking configuration.

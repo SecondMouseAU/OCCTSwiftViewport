@@ -104,7 +104,9 @@ let controller = ViewportController(configuration: .cadHighQuality)
 public let configuration: ViewportConfiguration
 ```
 
-The configuration the controller was created with. Immutable after initialisation.
+The configuration the controller was created with. Immutable after initialisation, and kept as it was: changing a live property does not change it.
+
+A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick and grid settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing) and [`gridSubdivisions`](#gridsubdivisions). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
 
 #### `cameraController`
 
@@ -181,6 +183,38 @@ Whether the world-space axis triad is rendered. Toggled by `toggleAxes()`.
 ```
 
 Whether the ground grid is rendered, in the style `configuration.gridStyle` sets. Toggled by `toggleGrid()`.
+
+#### `gridSize`
+
+```swift
+@Published public var gridSize: Float
+```
+
+Side length, in world units, of the square grid around the origin, adjustable live. Starts at `configuration.gridSize` (100). `0`, a negative value or `.infinity` leaves the grid unbounded; either way the grid only covers a window around the camera pivot. The renderer reads it, `gridBaseSpacing` and `gridSubdivisions` for each frame, so a host can size the grid to a scene it learns of after it makes the controller: a file open, a producer's promote.
+
+#### `gridBaseSpacing`
+
+```swift
+@Published public var gridBaseSpacing: Float
+```
+
+Fundamental grid spacing in world units, adjustable live. Starts at `configuration.gridBaseSpacing` (1). The grid steps in `gridBaseSpacing` times a power of `gridSubdivisions` as the camera zooms, so for a scene held in millimetres, 25.4 puts the lines on whole inches (25.4 mm times a power of ten) and 304.8 on whole feet.
+
+#### `gridSubdivisions`
+
+```swift
+@Published public var gridSubdivisions: Int
+```
+
+The factor between grid spacing levels, adjustable live. Starts at `configuration.gridSubdivisions` (10). In the `.plane` style every `gridSubdivisions`-th line is drawn with more contrast.
+
+```swift
+// A scene opened in inches, held in millimetres:
+controller.gridSize = 0              // unbounded
+controller.gridBaseSpacing = 25.4    // lines on whole inches
+```
+
+The three are one group: set the ones the new scene needs together, on the main actor, and the next frame draws with all of them. `OffscreenRenderOptions(matching:width:height:)` copies the current values. Details: [Configuration: grid](Configuration.md#gridsize).
 
 #### `showOrientationGnomon`
 
@@ -575,6 +609,40 @@ public var selectionFilter: PickResultFilter?
 ```
 
 Optional filter constraining the user-geometry pick stream. A pick that fails the filter is treated as a miss (clearing `pickResult`). Widget-layer picks bypass the filter.
+
+#### `pickableKinds`
+
+```swift
+@Published public var pickableKinds: Set<PrimitiveKind>
+```
+
+The kinds the pick pass writes, adjustable live. Starts at `configuration.pickingConfiguration.pickableKinds` (every kind). Set it from the app's own face / edge / vertex choice, separately from the display mode, and the next pick returns that kind: with `[.face]`, a pixel on an edge's pick band returns the face under it; set back to all three and it returns the edge. The pick texture is rewritten by each frame, so the change is read from the next frame drawn, which in a running view is the next display refresh. A pick taken before that frame reads the last one, except that the `pickRadius` neighbourhood choice already filters by the new set. See [Picking: Picking one kind](Picking.md#picking-one-kind).
+
+#### `pickFollowsDisplayMode`
+
+```swift
+@Published public var pickFollowsDisplayMode: Bool
+```
+
+Whether what the pick pass writes follows the display mode, adjustable live. Starts at `configuration.pickingConfiguration.followsDisplayMode` (`true`). Read for each frame, like `pickableKinds`; it also decides which arcs the frame samples for the pick, so the arcs a mode hides are sampled from the next frame when it turns `false`. See [Picking: Picking independent of the display mode](Picking.md#picking-independent-of-the-display-mode).
+
+#### `pickRadius`
+
+```swift
+@Published public var pickRadius: Int
+```
+
+Pick tolerance in pixels for `performPick(at:completion:)`, adjustable live and clamped to `0...32` on set. Starts at `configuration.pickingConfiguration.pickRadius` (0, the exact pixel). It is read when a pick is taken, so the next pick uses the new value with no frame in between.
+
+```swift
+controller.pickFollowsDisplayMode = false      // pick regardless of how the model is drawn
+controller.pickableKinds = [.edge]             // the user chose "pick edges"
+controller.pickRadius = 4
+// ... later, "pick faces":
+controller.pickableKinds = [.face]
+```
+
+`PickingConfiguration.isEnabled` is not live: a controller made with picking disabled has no pick pass, and one made with it enabled keeps it.
 
 #### `onPick`
 

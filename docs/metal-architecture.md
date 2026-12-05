@@ -636,7 +636,10 @@ A cleaner approach for the sparse face-color lookup is a small buffer of (faceIn
 > **Shipped implementation (issue #136):** the grid lies in the XY plane of the Z-up world and
 > honours `gridStyle` (`.plane` = translucent fill + minor/major lines, `.dots` = instanced dots)
 > and `gridSize`; the axes are unit cylinders scaled per draw by `axisLength` / `axisRadius`, with
-> `axisStyle == .constantScreenWidth` scaling the radius by the visible view height. See
+> `axisStyle == .constantScreenWidth` scaling the radius by the visible view height. The grid's
+> `gridSize`, `gridBaseSpacing` and `gridSubdivisions` are read each frame from the controller
+> (`GridAxisSettings(controller:)`), which starts them from the configuration, so a host can change
+> them on a live controller (#267). See
 > `Renderer/GridAxisGeometry.swift` and `RendererSharedSetup.encodeGrid` / `encodeAxes`. The
 > sketches below are the original design.
 
