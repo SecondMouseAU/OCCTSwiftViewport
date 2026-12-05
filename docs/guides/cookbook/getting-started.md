@@ -161,6 +161,10 @@ controller.showGrid = false
 controller.showOrientationGnomon = true
 controller.showScaleBar = true
 
+// -- Grid, sized to the scene once it is known --
+controller.gridBaseSpacing = 25.4   // lines on whole inches for a scene held in millimetres
+controller.gridSize = 0             // unbounded
+
 // -- Camera: animate to a standard view --
 controller.goToStandardView(.top)                   // .front .back .right .left .bottom
 controller.goToStandardView(.isometricFrontRight)   // isometric diagonal views

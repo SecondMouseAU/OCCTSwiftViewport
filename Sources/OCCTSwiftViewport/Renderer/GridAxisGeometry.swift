@@ -7,7 +7,8 @@
 @preconcurrency import Metal
 import simd
 
-/// Grid and axis settings, gathered from `ViewportConfiguration` or `OffscreenRenderOptions`.
+/// Grid and axis settings, gathered from `ViewportController` and its `ViewportConfiguration`, or
+/// from `OffscreenRenderOptions`.
 ///
 /// Both renderers build one of these per frame and hand it to `RendererSharedSetup.encodeGrid` /
 /// `encodeAxes`, so the live and headless paths read exactly the same fields. `axisLength` is
@@ -44,6 +45,25 @@ struct GridAxisSettings: Sendable, Equatable {
             explicit: configuration.axisRadius, style: configuration.axisStyle,
             axisLength: axisLength)
         axisStyle = configuration.axisStyle
+    }
+
+    /// Settings for the live renderer, with the grid settings the controller publishes.
+    ///
+    /// `configuration` supplies everything the controller has no live property for. `gridSize`,
+    /// `gridBaseSpacing` and `gridSubdivisions` come from the controller, so a host that changes
+    /// them after creating it sees the next frame drawn with the new values.
+    @MainActor
+    init(
+        controller: ViewportController,
+        sceneBounds: BoundingBox? = nil,
+        background: SIMD4<Float>? = nil
+    ) {
+        self.init(
+            configuration: controller.configuration, sceneBounds: sceneBounds,
+            background: background)
+        gridSize = controller.gridSize
+        gridBaseSpacing = controller.gridBaseSpacing
+        gridSubdivisions = controller.gridSubdivisions
     }
 
     /// Settings for the headless renderer.

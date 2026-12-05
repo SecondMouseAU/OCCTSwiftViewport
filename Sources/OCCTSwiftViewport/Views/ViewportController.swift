@@ -182,9 +182,74 @@ public final class ViewportController: ObservableObject {
     /// supersampling. Disabled by default.
     @Published public var enableProgressiveAccumulation: Bool = false
 
+    // MARK: - Pick Settings (runtime-tunable)
+
+    /// The kinds the pick pass writes, adjustable live.
+    ///
+    /// Starts at `configuration.pickingConfiguration.pickableKinds` (every kind by default). The
+    /// renderer reads it for each frame it draws, so a change reaches the pick pass from the next
+    /// frame and the next `performPick` after that frame returns the new answer. In a running
+    /// view that is the next display refresh; with `ViewportRenderer.renderHeadlessBGRA`, the next
+    /// call. A pick taken before that frame reads the texture of the last one, except that the
+    /// `pickRadius` neighbourhood choice already uses the new set. The headless pick follows
+    /// through `OffscreenRenderOptions(matching:width:height:)`. The meaning of the set, and the
+    /// rest of its rules, are in `PickingConfiguration.pickableKinds`.
+    @Published public var pickableKinds: Set<PrimitiveKind>
+
+    /// Whether what the pick pass writes follows the display mode, adjustable live.
+    ///
+    /// Starts at `configuration.pickingConfiguration.followsDisplayMode` (`true`). Taken per
+    /// frame, like `pickableKinds`, and it also decides which arcs the frame samples for the
+    /// pick, so the arcs a mode hides are sampled from the next frame when this turns `false`
+    /// and no longer once it is `true` again. See `PickingConfiguration.followsDisplayMode`.
+    @Published public var pickFollowsDisplayMode: Bool
+
+    /// Pick tolerance in pixels for `ViewportRenderer.performPick(at:completion:)`, adjustable
+    /// live.
+    ///
+    /// Starts at `configuration.pickingConfiguration.pickRadius` (0, the exact pixel) and is
+    /// clamped to `0...32` on set. It is read when a pick is taken, so the next pick uses the new
+    /// value, with no frame in between. See `PickingConfiguration.pickRadius`.
+    @Published public var pickRadius: Int {
+        didSet {
+            let clamped = min(max(0, pickRadius), 32)
+            if clamped != pickRadius { pickRadius = clamped }
+        }
+    }
+
+    // MARK: - Grid Settings (runtime-tunable)
+
+    /// Side length, in world units, of the square grid around the origin, adjustable live.
+    ///
+    /// Starts at `configuration.gridSize` (100). `0`, a negative value or `.infinity` leaves the
+    /// grid unbounded. The renderer reads it, with `gridBaseSpacing` and `gridSubdivisions`, for
+    /// each frame, so a host can size the grid to a scene it learns of after it makes the
+    /// controller. See `ViewportConfiguration.gridSize`.
+    @Published public var gridSize: Float
+
+    /// Fundamental grid spacing in world units, adjustable live.
+    ///
+    /// Starts at `configuration.gridBaseSpacing` (1). The grid steps in powers of
+    /// `gridSubdivisions` times this as the camera zooms, so 25.4 puts the lines on whole inches
+    /// of a scene held in millimetres. See `ViewportConfiguration.gridBaseSpacing`.
+    @Published public var gridBaseSpacing: Float
+
+    /// The factor between grid spacing levels, adjustable live.
+    ///
+    /// Starts at `configuration.gridSubdivisions` (10). See
+    /// `ViewportConfiguration.gridSubdivisions`.
+    @Published public var gridSubdivisions: Int
+
     // MARK: - Configuration
 
-    /// Viewport configuration.
+    /// Viewport configuration, as the controller was created with.
+    ///
+    /// Fixed for the controller's lifetime. A setting the controller publishes (`showGrid`,
+    /// `displayMode`, `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`, `gridSize`,
+    /// `gridBaseSpacing`, `gridSubdivisions` and the others above) starts from the matching field
+    /// of this value and is then read from the controller, so changing it there is what takes
+    /// effect, while this value keeps what the controller started with. A field with no live
+    /// property is read from here for the controller's lifetime.
     public let configuration: ViewportConfiguration
 
     // MARK: - Internal Components
@@ -248,6 +313,13 @@ public final class ViewportController: ObservableObject {
         self.dofMaxBlurRadius = configuration.dofMaxBlurRadius
         self.enableTAA = configuration.enableTAA
         self.taaBlendFactor = configuration.taaBlendFactor
+        let picking = configuration.pickingConfiguration
+        self.pickableKinds = picking.pickableKinds
+        self.pickFollowsDisplayMode = picking.followsDisplayMode
+        self.pickRadius = min(max(0, picking.pickRadius), 32)
+        self.gridSize = configuration.gridSize
+        self.gridBaseSpacing = configuration.gridBaseSpacing
+        self.gridSubdivisions = configuration.gridSubdivisions
 
         self.cameraController = CameraController(
             initialState: configuration.effectiveInitialCameraState)

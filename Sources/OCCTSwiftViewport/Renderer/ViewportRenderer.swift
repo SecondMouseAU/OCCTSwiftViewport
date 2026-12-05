@@ -1292,7 +1292,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             of: bodiesBinding.wrappedValue, localBounds: cachedLocalBounds(of:))
         let clearColor = renderPassDescriptor.colorAttachments[0].clearColor
         let gridAxisSettings = GridAxisSettings(
-            configuration: controller.configuration,
+            controller: controller,
             sceneBounds: modelBounds,
             background: SIMD4<Float>(
                 Float(clearColor.red), Float(clearColor.green), Float(clearColor.blue),
@@ -2118,8 +2118,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         var frameArcDraws: [FrameArcDraw] = []
         let pickStamping = PickStampRules(
             displayMode: displayMode,
-            followsDisplayMode: controller.configuration.pickingConfiguration.followsDisplayMode,
-            pickableKinds: controller.configuration.pickingConfiguration.pickableKinds)
+            followsDisplayMode: controller.pickFollowsDisplayMode,
+            pickableKinds: controller.pickableKinds)
         let arcBodies = frameVisibleBodies.filter { !$0.body.arcs.isEmpty }
         let useQuadArcs = frameEdgeConfig.useQuadExpansion && quadEdgePipeline != nil
         var frameArcQuadBuffer: MTLBuffer?
@@ -3418,10 +3418,9 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             return
         }
 
-        // Get pick radius from configuration (0 = exact pixel, >0 = neighborhood)
-        let pickRadius = controller?.configuration.pickingConfiguration.pickRadius ?? 0
-        // `pickRadius` is a public mutable property, so enforce the documented 32px bound here
-        // as well as in `PickingConfiguration.init`.
+        // The controller's live pick radius (0 = exact pixel, >0 = neighborhood), read per pick.
+        // The controller clamps it on set; the bound is kept here as the documented 32px limit.
+        let pickRadius = controller?.pickRadius ?? 0
         let radius = min(max(0, pickRadius), 32)
 
         if radius == 0 {
@@ -3551,9 +3550,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         let heightfields = currentHeightfields
         let centerX = pixel.x - startX
         let centerY = pixel.y - startY
-        let kinds =
-            controller?.configuration.pickingConfiguration.pickableKinds
-            ?? Set(PrimitiveKind.allCases)
+        let kinds = controller?.pickableKinds ?? Set(PrimitiveKind.allCases)
 
         commandBuffer.addCompletedHandler { @Sendable _ in
             // De-stride into one flat row-major array, as performRegionPick does.

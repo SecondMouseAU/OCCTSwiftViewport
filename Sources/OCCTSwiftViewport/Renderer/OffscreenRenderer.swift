@@ -453,10 +453,12 @@ public struct OffscreenRenderOptions: Sendable {
     /// Options that reproduce what a controller's live viewport currently shows.
     ///
     /// Copies the camera, display mode, lighting, grid and axes, edge intensity, clip planes,
-    /// selection and hover, the pick radius, `pickingConfiguration.followsDisplayMode` and
-    /// `pickableKinds`, the selection filter, and every `ViewportConfiguration`
-    /// field the offscreen path honours. Measurements are not copied; pass resolved ones in
-    /// `measurements` to draw them.
+    /// selection and hover, the pick radius, `pickFollowsDisplayMode` and `pickableKinds`, the
+    /// selection filter, and every `ViewportConfiguration` field the offscreen path honours.
+    /// Where the controller has a live property (`gridSize`, `gridBaseSpacing`,
+    /// `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`) the options
+    /// take its current value, not the one the controller was created with. Measurements are not
+    /// copied; pass resolved ones in `measurements` to draw them.
     ///
     /// With `debugDisableTessellation` on, which switches the live view's tessellation and mesh
     /// shaders off, the options use `.standard`.
@@ -476,10 +478,10 @@ public struct OffscreenRenderOptions: Sendable {
             showGrid: controller.showGrid,
             showAxes: controller.showAxes,
             msaaSampleCount: config.msaaSampleCount,
-            gridBaseSpacing: config.gridBaseSpacing,
-            gridSubdivisions: config.gridSubdivisions,
+            gridBaseSpacing: controller.gridBaseSpacing,
+            gridSubdivisions: controller.gridSubdivisions,
             gridStyle: config.gridStyle,
-            gridSize: config.gridSize,
+            gridSize: controller.gridSize,
             axisLength: config.axisLength,
             axisRadius: config.axisRadius,
             axisStyle: config.axisStyle,
@@ -503,10 +505,10 @@ public struct OffscreenRenderOptions: Sendable {
             tessellationMaxFactor: config.tessellationMaxFactor,
             adaptiveTessellation: config.adaptiveTessellation,
             uniformTessellationFactor: config.uniformTessellationFactor,
-            pickRadius: config.pickingConfiguration.pickRadius,
-            pickFollowsDisplayMode: config.pickingConfiguration.followsDisplayMode,
+            pickRadius: controller.pickRadius,
+            pickFollowsDisplayMode: controller.pickFollowsDisplayMode,
             selectionFilter: controller.selectionFilter,
-            pickableKinds: config.pickingConfiguration.pickableKinds
+            pickableKinds: controller.pickableKinds
         )
         // `debugDisableTessellation` switches the live view's refinement off.
         if controller.debugDisableTessellation { renderingQuality = .standard }

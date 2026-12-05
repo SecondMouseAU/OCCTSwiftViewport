@@ -242,6 +242,8 @@ public var gridSize: Float  // default: 100.0
 
 Side length, in world units, of the square grid centred on the world origin (it spans `±gridSize / 2` on X and Y). Applies to both styles: no line or dot is drawn outside the square. `0`, a negative value or `.infinity` leaves the grid unbounded. Either way the grid only covers a window around the camera pivot (about ±50 spacings for `.plane`, ±15 for `.dots`) at the current spacing level.
 
+This is the controller's starting value. `ViewportController.gridSize` changes it while the viewport runs ([Views: `gridSize`](Views.md#gridsize)), so a host that learns the scene after it makes the controller can size the grid to it.
+
 ---
 
 #### `gridBaseSpacing`
@@ -252,6 +254,8 @@ public var gridBaseSpacing: Float  // default: 1.0
 
 Fundamental grid spacing in world units (both styles). The renderer snaps to this value times a power of `gridSubdivisions` as the camera zooms.
 
+This is the controller's starting value. `ViewportController.gridBaseSpacing` changes it while the viewport runs ([Views: `gridBaseSpacing`](Views.md#gridbasespacing)): a scene held in millimetres that was declared in inches wants 25.4, which puts the lines on whole inches, and one declared in feet wants 304.8.
+
 ---
 
 #### `gridSubdivisions`
@@ -261,6 +265,8 @@ public var gridSubdivisions: Int  // default: 10
 ```
 
 Factor between grid spacing levels (both styles). In the `.plane` style every `gridSubdivisions`-th line is drawn with more contrast, marking where the next-coarser level's lines fall.
+
+This is the controller's starting value. `ViewportController.gridSubdivisions` changes it while the viewport runs ([Views: `gridSubdivisions`](Views.md#gridsubdivisions)). The three grid settings are one group: `OffscreenRenderOptions(matching:width:height:)` copies the live values of all three.
 
 ---
 
@@ -1063,6 +1069,8 @@ config.viewCubePosition = .topTrailing
 
 `PickingConfiguration` controls whether the GPU-accelerated pick-ID texture is allocated and written each frame. When disabled, the second color attachment is not used and no GPU picking results are produced; `ViewportController.pickResult` will never fire.
 
+`isEnabled` is fixed with the controller. `pickRadius`, `followsDisplayMode` and `pickableKinds` are its starting values: the controller's own `pickRadius`, `pickFollowsDisplayMode` and `pickableKinds` start from them and can change while the viewport runs ([Picking: Changing the pick settings while the viewport runs](Picking.md#changing-the-pick-settings-while-the-viewport-runs)).
+
 ---
 
 ### `isEnabled`
@@ -1083,7 +1091,9 @@ public var pickRadius: Int  // default: 0
 
 Pick tolerance in pixels for a point pick. At `0` the pick reads the single pixel under the cursor. Above `0` it reads the `(2 * pickRadius + 1)²` square around it and returns the best hit: a vertex beats an edge, an edge beats a face, and among hits of the same kind the one nearest the cursor wins. Background pixels are ignored, so a click just beside a thin edge still lands on it.
 
-Values are clamped to `0...32`, both in the initializer and when the pick runs, to bound GPU readback size. 2–4 px suits CAD interaction. Region picks (`performRegionPick`) are unaffected.
+Values are clamped to `0...32`, in the initializer, on `ViewportController.pickRadius` and when the pick runs, to bound GPU readback size. 2–4 px suits CAD interaction. Region picks (`performRegionPick`) are unaffected.
+
+This is the controller's starting value; `ViewportController.pickRadius` changes it, and the next pick uses the new value.
 
 ---
 
@@ -1095,7 +1105,7 @@ public var followsDisplayMode: Bool  // default: true
 
 Whether what the pick pass writes follows the display mode. `true` writes faces only when the mode shows surfaces (`DisplayMode.showsSurfaces`) and a mesh body's edges and arcs only when it shows edges (`DisplayMode.drawsEdges(bodyHasMesh:)`), so geometry the user can't see never wins a pick; this is the behaviour since 1.3.0. `false` writes every kind a body carries in every display mode, as before 1.3.0: `.wireframe` picks faces and `.shaded` picks edges. Vertices are written in every mode either way.
 
-Set it to `false` when the pick kind (face, edge, vertex) is chosen separately from how the model is drawn, and narrow to one kind with [`pickableKinds`](#pickablekinds). The setting changes only the pick pass: nothing is drawn differently. `OffscreenRenderOptions.pickFollowsDisplayMode` is the headless counterpart. The full table, the depth rules and the heightfield and overlay cases are in [Picking: Picking independent of the display mode](Picking.md#picking-independent-of-the-display-mode).
+Set it to `false` when the pick kind (face, edge, vertex) is chosen separately from how the model is drawn, and narrow to one kind with [`pickableKinds`](#pickablekinds). The setting changes only the pick pass: nothing is drawn differently. `OffscreenRenderOptions.pickFollowsDisplayMode` is the headless counterpart. This is the controller's starting value; `ViewportController.pickFollowsDisplayMode` changes it while the viewport runs. The full table, the depth rules and the heightfield and overlay cases are in [Picking: Picking independent of the display mode](Picking.md#picking-independent-of-the-display-mode).
 
 ---
 
@@ -1107,7 +1117,7 @@ public var pickableKinds: Set<PrimitiveKind>  // default: [.face, .edge, .vertex
 
 The kinds the pick pass writes. A kind outside the set is never written, so it takes no pixel and the kind underneath is picked: with `[.face]` and `followsDisplayMode` off, a click on an edge's pick band or a vertex's square in `.shaded` returns the face under it. A kind is written when it is in the set and, with `followsDisplayMode` on, the display mode shows it. The `pickRadius` neighbourhood choice (a vertex over an edge over a face) considers only the kinds in the set.
 
-The default is every kind, which is the pick pass as it was. `ViewportController.selectionFilter` is unchanged and still decides per result (body IDs, layers) after the pick; the set covers kinds only. A face outside the set still hides what is behind it where the mode draws surfaces, bodies on `PickLayer.widget` ignore the set as they bypass `selectionFilter`, and an empty set picks nothing outside the widget layer. The controller's `configuration` is fixed when it is created, so the set is fixed with it. `OffscreenRenderOptions.pickableKinds` is the headless counterpart. Details: [Picking: Picking one kind](Picking.md#picking-one-kind).
+The default is every kind, which is the pick pass as it was. `ViewportController.selectionFilter` is unchanged and still decides per result (body IDs, layers) after the pick; the set covers kinds only. A face outside the set still hides what is behind it where the mode draws surfaces, bodies on `PickLayer.widget` ignore the set as they bypass `selectionFilter`, and an empty set picks nothing outside the widget layer. This is the controller's starting value: `ViewportController.pickableKinds` changes the set while the viewport runs, and the next pick after the next frame uses it. `OffscreenRenderOptions.pickableKinds` is the headless counterpart. Details: [Picking: Picking one kind](Picking.md#picking-one-kind).
 
 ---
 

@@ -335,12 +335,18 @@ public struct ViewportConfiguration: Sendable {
     ///
     /// Bounds both styles: no line or dot is drawn outside the square. Zero, negative or
     /// `.infinity` leaves the grid unbounded (it still only covers a window around the pivot).
+    ///
+    /// The controller's starting value; `ViewportController.gridSize` changes it live.
     public var gridSize: Float
 
     /// Fundamental grid unit in world units (both grid styles).
+    ///
+    /// The controller's starting value; `ViewportController.gridBaseSpacing` changes it live.
     public var gridBaseSpacing: Float
 
     /// Subdivision factor between spacing levels (both grid styles).
+    ///
+    /// The controller's starting value; `ViewportController.gridSubdivisions` changes it live.
     public var gridSubdivisions: Int
 
     /// Background color in light appearance (platform-agnostic).
@@ -487,6 +493,10 @@ public struct ViewportConfiguration: Sendable {
     // MARK: - Picking
 
     /// Configuration for GPU-accelerated picking.
+    ///
+    /// `isEnabled` is fixed with the controller. `pickRadius`, `followsDisplayMode` and
+    /// `pickableKinds` are its starting values: `ViewportController.pickRadius`,
+    /// `pickFollowsDisplayMode` and `pickableKinds` change them live.
     public var pickingConfiguration: PickingConfiguration
 
     // MARK: - Depth of Field

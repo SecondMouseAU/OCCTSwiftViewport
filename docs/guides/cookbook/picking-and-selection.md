@@ -35,6 +35,8 @@ config.pickingConfiguration = PickingConfiguration(isEnabled: true, pickRadius: 
 
 Within that `7 x 7` neighbourhood the pick prefers a vertex over an edge over a face, and the nearest hit among equals, so clicking near an edge on top of a face selects the edge. 2–4 px suits most CAD work; the value is clamped to 32.
 
+The configuration gives the controller's starting value. To change it while the viewport runs, set `controller.pickRadius`; the next pick uses it.
+
 ---
 
 ## Picking a kind in every display mode
@@ -50,7 +52,26 @@ let controller = ViewportController(configuration: config)
 controller.displayMode = .wireframe      // faces are still picked
 ```
 
-Every kind in the set is then written in every mode, depth tested against the others as in `.shadedWithEdges`; a kind outside it is never written, so a click on an edge's pick band or a vertex's 8 pt square returns the face under it. Nothing is drawn differently, so an edge the mode hides stays hidden and is still pickable if `.edge` is in the set. The set is fixed with the controller's configuration. `selectionFilter` can change while the viewport runs, but it cannot isolate a kind: it runs after one primitive per pixel is chosen, so `controller.selectionFilter = .faces` is a miss where an edge's band or a vertex's square covers the pixel. Use the set to pick the kind and the filter to pick the bodies. A face outside the set still hides what is behind it where the mode draws surfaces. See [Picking](../../reference/Picking.md#picking-one-kind).
+Every kind in the set is then written in every mode, depth tested against the others as in `.shadedWithEdges`; a kind outside it is never written, so a click on an edge's pick band or a vertex's 8 pt square returns the face under it. Nothing is drawn differently, so an edge the mode hides stays hidden and is still pickable if `.edge` is in the set. `selectionFilter` cannot isolate a kind: it runs after one primitive per pixel is chosen, so `controller.selectionFilter = .faces` is a miss where an edge's band or a vertex's square covers the pixel. Use the set to pick the kind and the filter to pick the bodies. A face outside the set still hides what is behind it where the mode draws surfaces. See [Picking](../../reference/Picking.md#picking-one-kind).
+
+---
+
+## Changing the pick kind while the viewport runs
+
+An app whose user chooses face, edge or vertex picking at run time sets the controller's properties, not the configuration. `pickableKinds`, `pickFollowsDisplayMode` and `pickRadius` start from `pickingConfiguration` and can change on a live controller, so the camera, the selection and the hover state stay:
+
+```swift
+// A toolbar picker for the kind:
+func choose(_ kind: PrimitiveKind) {
+    controller.pickFollowsDisplayMode = false   // pick whatever the model is drawn as
+    controller.pickableKinds = [kind]
+}
+
+choose(.edge)   // a click on an edge's band returns the edge
+choose(.face)   // the same click returns the face under the band
+```
+
+The pick pass is rewritten by each frame, so a change to the set or to `pickFollowsDisplayMode` applies to the first pick after the next frame, which in a running view is the next display refresh; `pickRadius` applies to the very next pick. `PickingConfiguration.isEnabled` is fixed with the controller: create it with picking on. See [Picking](../../reference/Picking.md#changing-the-pick-settings-while-the-viewport-runs).
 
 ---
 
