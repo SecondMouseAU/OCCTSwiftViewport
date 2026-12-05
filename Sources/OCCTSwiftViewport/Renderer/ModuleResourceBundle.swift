@@ -88,7 +88,7 @@ enum ModuleResourceBundle {
             if let override = environment["PACKAGE_RESOURCE_BUNDLE_PATH"]
                 ?? environment["PACKAGE_RESOURCE_BUNDLE_URL"]
             {
-                directories.append(URL(fileURLWithPath: override))
+                directories.append(URL(fileURLWithPath: override, isDirectory: true))
             }
         #endif
         directories.append(main.resourceURL)
