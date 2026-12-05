@@ -191,6 +191,48 @@ struct HeightfieldSkirtPickTests {
         #expect(refined.triangleIndex == 150)
     }
 
+    @Test("Tap-to-measure puts points on the wall and on the base, and measures between them")
+    func measuringTheBlock() async throws {
+        let field = try Scene.block(top: 20, base: 0)
+        let bodies = [Scene.body(field)]
+        // From in front of the -Y wall and below the block, so that one view has the wall and the
+        // base: a tap on the wall, then one on the base.
+        let camera = Scene.camera(tilt: .pi / 2 + 0.6)
+        let wallPoint = SIMD3<Float>(20.5, 0.5, 8)
+        let basePoint = SIMD3<Float>(20.5, 60.5, 0)
+        let rig = try Self.rig(bodies, camera: camera)
+        rig.controller.measurementMode = .distance
+
+        func tap(_ point: SIMD3<Float>) async throws {
+            let at = Self.pixel(point, camera)
+            let raw = try #require(await rig.pick(at), "the GPU pick missed \(point)")
+            let hit = try #require(raw.heightfield)
+            #expect(hit.part != .top, "\(point): \(hit.part)")
+            rig.controller.handleTapPick(
+                result: raw, ndc: Self.ndc(at), bodies: bodies, aspectRatio: 1)
+        }
+        // One pixel is 160 / 512 units; the ray goes through the pixel's centre.
+        let pixel: Float = 160 / 512
+        try await tap(wallPoint)
+        let first = try #require(rig.controller.pendingMeasurementPoints.first)
+        #expect(abs(first.y - 0.5) < 0.01, "the wall's plane: \(first)")
+        #expect(abs(first.x - wallPoint.x) < 2 * pixel, "\(first)")
+        #expect(abs(first.z - wallPoint.z) < 2 * pixel, "\(first)")
+
+        try await tap(basePoint)
+        let measurement = try #require(rig.controller.measurements.first)
+        guard case .distance(let distance) = measurement else {
+            Issue.record("expected a distance measurement")
+            return
+        }
+        #expect(abs(distance.end.z) < 0.01, "the base is at z = 0: \(distance.end)")
+        #expect(abs(distance.end.x - basePoint.x) < 2 * pixel, "\(distance.end)")
+        #expect(abs(distance.end.y - basePoint.y) < 2 * pixel, "\(distance.end)")
+        let expected = simd_length(basePoint - wallPoint)
+        #expect(
+            abs(distance.distance - expected) < 4 * pixel, "\(distance.distance) vs \(expected)")
+    }
+
     // MARK: Headless and live
 
     @Test("A headless pick equals the live pick, on the sheet, a wall and the base")
