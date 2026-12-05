@@ -31,6 +31,15 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        // Not a product: the host `BundleLookupTests` copies away from the resource bundle (#276).
+        .executableTarget(
+            name: "BundleLookupProbe",
+            dependencies: ["OCCTSwiftViewport"],
+            path: "Tests/BundleLookupProbe",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
         .testTarget(
             name: "OCCTSwiftViewportTests",
             dependencies: ["OCCTSwiftViewport"],

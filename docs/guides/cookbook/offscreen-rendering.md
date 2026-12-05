@@ -43,9 +43,10 @@ export workflows, and integration tests that check rendering without a display.
 ```swift
 import OCCTSwiftViewport
 
-// 1. Create the renderer (failable — returns nil if no Metal device).
+// 1. Create the renderer (failable: nil if there is no Metal device, or the
+//    resource bundle is not beside the host; see "Installing a headless host").
 guard let renderer = await MainActor.run(body: { OffscreenRenderer() }) else {
-    fatalError("No Metal device")
+    fatalError("No Metal device, or no resource bundle")
 }
 
 // 2. Geometry.
@@ -66,6 +67,23 @@ if let image = renderer.render(bodies: [body], options: options) {
     // use CGImage …
 }
 ```
+
+### Installing a headless host
+
+`OffscreenRenderer()` also returns `nil` when the module's resource bundle,
+`OCCTSwiftViewport_OCCTSwiftViewport.bundle`, is not beside the host: the shaders
+live in it. A command-line tool run from `.build/release` has it there already. A tool
+copied elsewhere, to `~/.local/bin` for example, needs the bundle copied next to the
+executable:
+
+```bash
+cp -R .build/release/OCCTSwiftViewport_OCCTSwiftViewport.bundle ~/.local/bin/
+```
+
+The renderer logs where it looked when the bundle is missing, and the host keeps running.
+An app built by Xcode needs no step: the bundle is in the app's `Contents/Resources`. The
+lookup is listed under
+[The resource bundle](../../reference/Rendering.md#the-resource-bundle).
 
 ---
 
