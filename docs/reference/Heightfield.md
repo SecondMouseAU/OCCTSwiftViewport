@@ -13,12 +13,13 @@ from a 256-entry ramp, and an integer id per cell that a pick returns.
 Entry points: build a [`Heightfield`](#heightfield-1), attach it with
 [`ViewportBody.heightfield`](#viewportbodyheightfield), change it with
 [`replace(region:heights:attributes:ids:)`](#replaceregionheightsattributesids), and read a pick
-from [`PickResult.heightfield`](#pickresultheightfield).
+from [`PickResult.heightfield`](#pickresultheightfield). To make the surface read as the top of a
+solid block, give it a [`HeightfieldSkirt`](#heightfieldskirt).
 
 ## Topics
-- [Heightfield](#heightfield-1) · [HeightfieldRegion](#heightfieldregion) · [HeightfieldHit](#heightfieldhit) · [HeightfieldPrecision](#heightfieldprecision) · [HeightfieldError](#heightfielderror)
+- [Heightfield](#heightfield-1) · [HeightfieldRegion](#heightfieldregion) · [HeightfieldHit](#heightfieldhit) · [HeightfieldPrecision](#heightfieldprecision) · [HeightfieldSkirt](#heightfieldskirt) · [HeightfieldPart](#heightfieldpart) · [HeightfieldError](#heightfielderror)
 - [ViewportBody.heightfield](#viewportbodyheightfield) · [PickResult.heightfield](#pickresultheightfield) · [heightfieldMeshCellPixels](#heightfieldmeshcellpixels) · [heightfieldLatticePixels](#heightfieldlatticepixels) · [ViewportController.refinePick](#viewportcontrollerrefinepick)
-- [How it is drawn](#how-it-is-drawn) · [The wireframe lattice](#the-wireframe-lattice) · [Trade-offs](#trade-offs) · [Limits](#limits-and-failure) · [What is supported](#what-is-supported) · [Cost](#cost)
+- [How it is drawn](#how-it-is-drawn) · [The skirt](#the-skirt) · [The wireframe lattice](#the-wireframe-lattice) · [Trade-offs](#trade-offs) · [Limits](#limits-and-failure) · [What is supported](#what-is-supported) · [Cost](#cost)
 
 ---
 
@@ -36,12 +37,13 @@ The surface passes through the cell **centres** (one vertex per cell), so the dr
 a cell inside that rectangle on every side. `localBounds` is the full rectangle, so it is half a
 cell loose.
 
-### `init(width:height:origin:cellSize:initialHeight:precision:tracksIDs:) throws`
+### `init(width:height:origin:cellSize:initialHeight:precision:tracksIDs:skirt:) throws`
 
 ```swift
 init(
     width: Int, height: Int, origin: SIMD2<Float> = .zero, cellSize: SIMD2<Float> = SIMD2(1, 1),
-    initialHeight: Float = 0, precision: HeightfieldPrecision = .float32, tracksIDs: Bool = false
+    initialHeight: Float = 0, precision: HeightfieldPrecision = .float32, tracksIDs: Bool = false,
+    skirt: HeightfieldSkirt? = nil
 ) throws
 ```
 
@@ -53,10 +55,10 @@ before allocating anything when a side is under 2 or over
 let field = try Heightfield(width: 2000, height: 2000, cellSize: SIMD2(0.5, 0.5), initialHeight: 20)
 ```
 
-### `init(width:height:origin:cellSize:heights:attributes:ids:precision:tracksIDs:) throws`
+### `init(width:height:origin:cellSize:heights:attributes:ids:precision:tracksIDs:skirt:) throws`
 
 Row-major arrays, row 0 first. `attributes` and `ids` default to 0; passing `ids` implies
-`tracksIDs`. Throws `HeightfieldError.countMismatch` for an array that does not hold
+`tracksIDs`. `skirt` is as above: `nil`, the sheet alone, by default. Throws `HeightfieldError.countMismatch` for an array that does not hold
 `width * height` values, and the same size and cell-size errors as above.
 
 ### Static values
@@ -85,10 +87,11 @@ larger field throws at creation, never at draw time. Memory is the other limit; 
 | `origin`, `cellSize` | Body-local XY of the corner of cell (0, 0), and the size of one cell. |
 | `precision` | GPU storage precision of the heights. The CPU mirror is always 32-bit. |
 | `tracksIDs` | Whether the field keeps an id per cell. |
-| `version` | Incremented by every `replace` and ramp change. |
+| `version` | Incremented by every `replace`, ramp change and change of `skirt`. |
 | `heightRange` | The lowest and highest height held; see [the running range](#heightrange-and-recomputeheightrange). |
-| `boundsVersion` | Bumped whenever `heightRange` changes. |
-| `localBounds` | Footprint by `heightRange`, in body space. |
+| `boundsVersion` | Bumped whenever `localBounds` changes: when `heightRange` does, and when `skirt` is added, removed or given another `baseHeight`. |
+| `localBounds` | Footprint by `heightRange` (and, with a `skirt`, down or up to its `baseHeight`), in body space. |
+| `skirt` | The [side walls and base](#heightfieldskirt) drawn around the field; `nil` (the default) is the sheet alone. Settable at any time. |
 | `ramp` | The 256-entry colour ramp (`SIMD4<Float>`), in `rampColorSpace`. Entry 0 is never used. |
 | `rampColorSpace` | `.sRGB` (default) or `.linear`. |
 
@@ -165,7 +168,9 @@ and tests the two triangles the renderer draws per quad. It is exact at any leve
 step per quad crossed (about 75 microseconds for a grazing ray across 2,000 cells in a debug build),
 and it matches a brute-force test of every quad. `direction` need not be unit length; the distance
 is in its units. `SceneRaycast` uses it for a heightfield body, so the dynamic pivot and
-focus-on-point work on one.
+focus-on-point work on one. It is the sheet alone: for a field with a [skirt](#heightfieldskirt)
+`SceneRaycast`, `refinePick` and tap-to-measure use an internal ray test that also hits the walls and
+the base, so they hit what is drawn; this public method is unchanged.
 
 ---
 
@@ -181,7 +186,9 @@ focus-on-point work on one.
 
 The cell a pick landed on and what it held when the pick was decoded: `cell` (`SIMD2<Int>`),
 `cellIndex` (`y * width + x`, also `PickResult.triangleIndex`), `height`, `attribute` and `id`
-(`UInt32?`, `nil` unless the field tracks ids).
+(`UInt32?`, `nil` unless the field tracks ids), and `part` ([`HeightfieldPart`](#heightfieldpart): the
+sheet, a skirt wall or the skirt's base; `.top` for a field with no skirt). For a wall pick `cell` is
+the edge cell beside the hit, and for a base pick the cell above it.
 
 ## HeightfieldPrecision
 
@@ -189,6 +196,42 @@ The cell a pick landed on and what it held when the pick was decoded: `cell` (`S
 texture) or `.float16` (`r16Float`: half the height memory and upload, 11 bits of mantissa). Where
 the platform cannot write half floats (Intel Macs, which have no `Float16` in Swift) `.float16`
 falls back to `.float32`; `HeightfieldGPU.storageFormat(for:supportsHalf:)` is that decision.
+
+## HeightfieldSkirt
+
+`public struct HeightfieldSkirt: Sendable, Hashable`
+
+The side walls and base that make a field read as the top of a **solid block** (#277): a wall hangs
+from each of the field's four edges, from the edge cells' heights down to `baseHeight`, and the base
+closes the underside. It is off by default, set on the field (`Heightfield.skirt`, or the `skirt:`
+parameter of either `init`), and a field without one draws, shadows and picks exactly as it did
+before the skirt existed.
+
+```swift
+public var baseHeight: Float          // body-local Z the walls reach down to and the base lies at
+public var drawsBase: Bool            // true by default; false leaves the block open underneath
+public var color: SIMD4<Float>?       // the walls' and base's own colour, as `ViewportBody.color`; nil = the body's
+public init(baseHeight: Float, drawsBase: Bool = true, color: SIMD4<Float>? = nil)
+```
+
+```swift
+let field = try Heightfield(width: 2000, height: 2000, initialHeight: 20,
+                            skirt: HeightfieldSkirt(baseHeight: 0))
+
+// Later, with no rebuild and no upload:
+field.skirt = HeightfieldSkirt(baseHeight: -5, color: SIMD4(0.45, 0.3, 0.2, 1))   // a deeper block, brown sides
+field.skirt = nil                                                                  // the sheet alone again
+```
+
+`baseHeight` should lie below the field's heights. Where an edge cell is at or below it that part of the
+wall has no height: the wall collapses to a line, it does not turn inside out. The initializer traps on
+a `baseHeight` that is not finite. `color`'s alpha is ignored: the body's opacity applies to the whole block. See
+[The skirt](#the-skirt) for how it is drawn, picked and measured.
+
+## HeightfieldPart
+
+`public enum HeightfieldPart: Sendable, Hashable`: `.top` (the sheet), `.wall` (a side wall of the
+skirt) or `.base` (its base). `HeightfieldHit.part` says which a pick landed on.
 
 ## HeightfieldError
 
@@ -232,6 +275,11 @@ pick. The result is an ordinary `.face` pick: `triangleIndex` is the cell index.
 and id are read from the CPU mirror when the pick is **decoded**, so they are the values at the pick,
 not at the frame that was drawn. Offscreen picks (`OffscreenRenderer.performPick`,
 `renderPickMap`) carry it too.
+
+With a [skirt](#heightfieldskirt) a tap on a wall or the base is the same `.face` pick of the same body,
+with `PickResult.heightfield` set and `part` `.wall` or `.base`; `cell` is the edge cell beside the wall hit
+or the cell above the base hit, and `triangleIndex` is its index. A consumer that only wants taps on the
+top tests `hit.part == .top`.
 
 The GPU pick hits the surface **as drawn**, which at a coarse level of detail is the min-lowered
 surface, so an oblique pick can land cells from the true one (measured: a median of 1 cell at the
@@ -308,6 +356,9 @@ Re-casts the camera ray through `ndc` against the picked field's full-resolution
 set to the cell the ray really enters. A result that is not a heightfield pick, or whose ray misses
 the field (a pick a few pixels off its silhouette), comes back unchanged.
 
+For a field with a skirt the ray also tests the walls and the base, nearest hit first, and the refined
+result keeps the part it hit.
+
 `MetalViewportView` applies it to every tap before `handlePick(result:ndc:)`, so
 `controller.pickResult?.heightfield` and `onPick` are exact at every level of detail. Call it
 yourself for a pick you take with `ViewportRenderer.performPick` and route elsewhere. A **region
@@ -337,10 +388,109 @@ pick** has no single ray: it reports the cell of the drawn surface under each pi
   the colour boundary are exact within one texel at any level). Attribute 0 shades with the body's
   material; any other value replaces the albedo with the ramp entry. Lighting, shadows, IBL, tone
   mapping and section planes are the mesh path's, through a shared fragment body.
+- **Skirt.** Optional side walls and a base, drawn from the same height texture by entry points of their
+  own after the sheet's tiles; see [The skirt](#the-skirt). A field with none draws nothing of it.
 - **Updates.** Edits are logged. Each renderer, once per frame, coalesces the log into dirty tiles,
   copies those runs from the CPU mirror into a pooled staging buffer and blits them into the private
   textures at the head of the frame's command buffer. The CPU never writes a texture the GPU may be
   reading, whatever the frames in flight, and an edit made before a frame is in that frame.
+
+## The skirt
+
+A [`HeightfieldSkirt`](#heightfieldskirt) turns the sheet into the top of a block: walls down from the
+edge cells to `baseHeight`, and a base (#277). It is off by default.
+
+**How the walls are built.** A wall is not geometry the CPU builds. For each planned tile that lies on
+an edge of the field the renderer draws one instanced strip of `2 (n + 1)` vertices (`n = 64 >> level`
+quads): the top vertices are what `hfDisplace` returns for the sheet's own edge vertices of that tile at
+that level, and the bottom vertices are those same positions dropped to `min(baseHeight, top)`. The
+consequences are the point of the design:
+
+- **No rebuild.** The walls read the sheet's height texture, so `replace(region:...)` moves them with the
+  next frame and `ViewportBody.generation` does not change. Changing `baseHeight` or the colour uploads
+  nothing at all.
+- **No gap at any level of detail.** A wall's top is the sheet's edge, computed by the same function from
+  the same texture at the tile's own level, with the same crack-free snapping at tile corners, so a coarse
+  tile's wall meets its sheet exactly and neighbouring walls meet at shared corners. The tests render a
+  2000 x 2000 field at three levels of detail and look for a hole between the sheet and the wall; they
+  fail if the wall reads another level or a stale height (see [Cost](#cost-of-the-skirt)).
+- **Few vertices.** A tile on an edge of the field adds one wall strip of `2 (n + 1)` vertices to the
+  sheet's `(n + 1)^2`, and the base is 6.
+
+The base is one quad over the sheet's footprint (cell centre to cell centre), at `baseHeight`, wound to
+face down.
+
+**Why separate entry points.** The skirt has its own vertex functions and its own shaded and pick fragment
+functions; the sheet's functions are not branched on a flag. A branch added to the lattice shader moved
+`.wireframe` pixels by a rounding (about 200 pixels of a 1024 x 1024 frame, #273), and a field with no
+skirt must draw as it did, so it does: the frames and pick maps of 38 scenes (every display mode,
+shadows, translucency, selection, a section plane, live and offscreen) hash identically on the commit
+before the skirt and on this one, in the default and the native Swift build, and the skirt's pipelines
+are not compiled until a field has a skirt.
+
+**Where it is drawn.** Wherever the sheet is, in both renderers, through the shared encoders:
+
+| Pass | Skirt |
+|------|-------|
+| Shaded | The body's material with a flat outward normal on each wall and the base, or the skirt's own colour. No ramp colour: the ramp is the sheet's. |
+| Shadows | Walls and base cast shadows. The shaded, shadow and depth draws take their positions from the one function, and a test compares their depths. |
+| SSAO and silhouettes | In the depth prepass: the block is outlined and occludes as a mesh does. |
+| Selection | Tinted, and in the selection mask, so the outline ring goes round the block. |
+| Section planes | Clipped per fragment like the sheet, and the tile cull boxes reach down to the base so a tile whose wall is in view is not culled. |
+| Translucency, `.xray` | The block is closed, so it is drawn as a translucent mesh is: far-facing parts first, then the near ones, so a near wall composites over a far one. A field with no skirt is still the one draw. |
+| Picking | See below. |
+| Overlay layer | As the sheet. |
+
+**Picking.** The GPU pick writes the cell index of what is under the pixel and, in the two bits above
+it, which part: the sheet, a wall or the base (a field has at most 16,321 x 16,321 cells, under 2^28,
+so the cell index never reaches them). The decoded `PickResult` is a `.face` pick of the same body with
+[`HeightfieldHit.part`](#heightfieldpart) set; for a wall `cell` is the edge cell beside the hit and for
+the base the cell above it. [`refinePick`](#viewportcontrollerrefinepick), the dynamic pivot,
+`SceneRaycast` and tap-to-measure test the walls and base as well as the sheet on the CPU, at full
+resolution, so they hit what is drawn.
+
+**Bounds.** `localBounds` reaches down (or up) to `baseHeight`, `boundsVersion` changes when the base
+height or the skirt's presence does, so every cached bounding box (`PivotStrategy`, the controller's
+overlay bounds, the renderers, camera fit and the shadow volume) re-measures. `generation` never changes.
+
+**Display modes.** The skirt belongs to the surface: it is drawn in every mode that draws the surface
+(`.shaded`, `.shadedWithEdges`, `.flat`, `.unlit`, `.xray`) and not in `.wireframe`, which draws a lattice and
+no surface. The lattice, in `.wireframe` and in `.shadedWithEdges`, is the sheet's only: the walls and the
+base carry no lattice lines.
+
+**What a coarse level shows.** The sheet at a coarse level is the minimum over its window, so the wall's top
+is too: raising a single row of edge cells above its neighbours shows at level 0 only, and lowering it
+shows at every level. Edit a band of edge rows (the cut of a tool is one) and the wall follows at any level.
+
+### Decisions
+
+- **Where the configuration lives, and whether the base can move.** On the field, not the body:
+  `Heightfield.skirt`, set at creation or any time later. The field is the handle that already carries
+  everything edited in place (heights, the ramp), and the renderers' per-field state (the uploaded
+  texture, the tile plan, the bounds) is keyed to it, so the skirt is read where those are and a change
+  needs no new body value. The base can move at any time: moving `baseHeight` uploads nothing, and bumps
+  `boundsVersion` so the caches that measure the body re-measure; `generation` never changes.
+  *Rejected:* a property of `ViewportBody`, a value copied around the app, which the renderers would
+  have to compare against their per-field state every frame and whose `boundsKey` would have to carry
+  the base; and an immutable `baseHeight` fixed at creation, which saves the renderers nothing (the base
+  is a uniform) and would make a deeper block a rebuild of the field.
+- **What a wall pick reports.** The same `.face` pick of the body, `PickResult.heightfield` set with
+  `part` `.wall` or `.base`, `cell` the edge cell beside it (the cell above for the base). *Rejected:* new
+  `PrimitiveKind` cases, which are source-breaking for every exhaustive `switch` over the public enum and
+  would make `pickableKinds` and the display-mode stamp rules treat a wall as something other than a face
+  of the body; no pick on a wall, which loses taps on the sides of the block and tap-to-measure on them;
+  and a wall reported as a sheet cell with no flag, which a consumer cannot tell from a tap on the top.
+- **Wireframe, the lattice over the surface, and X-ray.** `.wireframe` draws no skirt (it draws no
+  surface); `.shadedWithEdges` draws the skirt shaded with the lattice on the sheet only; `.xray` draws a
+  translucent block. *Rejected:* lattice lines on the walls, which would need the wall's vertical and
+  along-the-edge pitch and a second lattice draw for a feature the sheet's lattice (lines of constant grid
+  position) does not define on a vertical face; and an outline of the block in `.wireframe`, which would
+  have no edge geometry to come from (a field has none).
+- **Which modes draw the base.** Every mode that draws the surface, `.xray` included, under the one rule
+  `DisplayMode.showsSurfaces`, so the block is closed or open the same way everywhere and
+  `drawsBase = false` is the one switch for an open block. *Rejected:* the base in opaque modes only, so
+  that the X-ray view shows no plane at the bottom of the block; it would make the same field a different
+  shape in two modes.
 
 ## The wireframe lattice
 
@@ -456,6 +606,14 @@ surface drawn from a coarse level is conservative, never an over-estimate.
 **Picks and the min-lowered surface.** See [`PickResult.heightfield`](#pickresultheightfield) and
 [`refinePick`](#viewportcontrollerrefinepick).
 
+**The skirt follows the min-lowered edge.** A wall's top is the sheet's own edge vertex at the level of
+detail drawn, which is the minimum over the window (see above), so the wall is exactly as conservative as
+the sheet. A single row of edge cells raised above its neighbours shows at level 0 only (the sheet's
+edge row is lowered the same way); lowering a row shows at every level. Cutting the edge of a block is
+a band of rows in practice, which every level shows. The alternative, a wall at full height from the
+level-0 texture at every level, would stand above the sheet beside it at a coarse level, so the wall
+and the sheet would not meet: the failure the design avoids.
+
 ## Limits and failure
 
 - A side is at most `Heightfield.maximumDimension` (16,321) cells. This is enforced at creation (a
@@ -482,7 +640,8 @@ surface drawn from a coarse level is conservative, never an over-estimate.
 | Shaded, flat, unlit, x-ray | Drawn. A heightfield has no edge geometry, so `.xray`'s edges add nothing (the lattice is drawn only in `.wireframe` and `.shadedWithEdges`). |
 | `.shadedWithEdges` | The shaded surface with the **lattice drawn over it**, in the contrast colour a mesh's edges get, with the lines behind a ridge hidden by the surface. The surface is picked as in `.shaded`. See [Over the surface](#over-the-surface-shadedwithedges). |
 | `.wireframe` | A **lattice** on the displaced surface, see-through, in the body's colour with the edge configuration's width and dash; the surface itself is not drawn. The lines are picked (the cell under the pixel), the gaps are not, unless `PickingConfiguration.followsDisplayMode` is off, which picks the whole surface. See [the wireframe lattice](#the-wireframe-lattice). |
-| Translucency (`opacity < 1`, `.xray`) | Drawn in the sorted transparent pass with no depth writes, depth-sorted with translucent meshes by world-bounds centre. A single sheet needs no cull order. |
+| Translucency (`opacity < 1`, `.xray`) | Drawn in the sorted transparent pass with no depth writes, depth-sorted with translucent meshes by world-bounds centre. A single sheet needs no cull order; a field with a [skirt](#the-skirt) is drawn far-facing parts first, as a translucent mesh is. |
+| Skirt | Optional side walls and base, drawn, shadowed, clipped, outlined, translucent and picked wherever the sheet is, and not in `.wireframe`. See [The skirt](#the-skirt). |
 | Shadows | Casts shadows. The shadow plan is separate from the camera's: it keeps tiles outside the view whose shadow can fall into it, and culls the rest. |
 | SSAO, silhouettes | The field writes the depth prepass (not when translucent, as for meshes). |
 | Section planes | Clipped per fragment, and tiles wholly behind a plane are culled. |
@@ -513,6 +672,43 @@ the Rendering page).
 CPU encode of a whole frame, plan included, is about 0.13 ms; `replace` x 200 is 2.6 to 4.2 ms on the
 caller's thread. The benchmark is `HeightfieldPerformanceTests`, off by default:
 `VIEWPORT_HEIGHTFIELD_PERF=1 swift test -c release -Xswiftc -enable-testing --filter HeightfieldPerformanceTests`.
+
+### Cost of the skirt
+
+The same field, camera and frame size as above, drawn **alternately with and without a skirt, frame by
+frame** (240 frames, the first 40 discarded, `renderer.lastGPUSeconds`), so that both variants see the
+same GPU clocks, as `latticeCost` does for the lattice. The skirt is `baseHeight` 100 below the terrain,
+base drawn; a frame has 1,017 sheet tiles and 121 wall tiles. The benchmark ran five times: once with
+the GPU in a slow clock state (run A, the first) and four times in the usual one (runs B to E). A cell
+below is the range over the runs of the **median of the paired difference** (skirt minus bare, frame by
+frame).
+
+| Scenario (M4, MacBook Air) | Paired difference, runs B to E | Run A | Bare frame, runs B to E (median; best) |
+|----------------------------|--------------------------------|-------|----------------------------------------|
+| 4 px target (default), MSAA 4, walls and base | +0.50 to +0.52 | +2.03 | 2.75 to 3.12; best 2.49 to 2.55 |
+| 4 px, MSAA 4, walls only | +0.13 to +0.40 | +0.53 | 2.60 to 6.02; best 2.47 to 2.50 |
+| 4 px, MSAA 1, walls and base | +0.29 to +0.64 | +1.16 | 1.39 to 3.06; best 1.26 to 1.29 |
+| 8 px, MSAA 4, walls and base | +0.42 to +1.74 | +1.80 | 1.18 to 4.90; best 1.11 to 1.47 |
+| 4 px, MSAA 4, shadow map + SSAO + silhouettes | +1.04 to +2.07 | +2.80 | 8.76 to 12.47; best 5.01 to 5.22 |
+
+Run A's bare frames were 11.02 ms at the default and 14.53 ms with the extra passes. CPU encode, plan
+included, rose by 0.02 ms in every run (0.27 to 0.29 ms in run C).
+
+What this gives: at the default the skirt adds about **0.5 ms, or 18%**, to the sheet's 2.8 ms; the same
+ratio (18%) held in run A, where the whole frame was four times slower (+2.03 on 11.02), so the cost
+scales with the GPU's clocks. The walls are about a quarter of it (+0.13 to +0.14 ms in the three quietest
+runs, for 121 wall tiles of up to 130 vertices each). The rest is the **base**, one quad over the
+footprint, a roughly fixed 0.4 ms: it is shaded behind the sheet, about one more layer of the sheet's own
+pixels. That is why the relative cost grows at 8 px, where the sheet costs 1.1 ms and the skirt about 0.4
+(best frames 1.11 against 1.52). `drawsBase: false` drops it. That the base is the larger part is read from
+the walls-only and walls-and-base pairs; no GPU capture was taken to say why the hardware does not reject it
+behind the sheet (the section-plane `discard` in the fragment functions is the likely reason).
+
+The numbers are noisy. This Mac was shared with other builds and test runs while they were taken, and its
+GPU moves between clock states, hence run A and the long upper tails (a p90 of 3 to 6 ms on a 2.8 ms median;
+the p10 of the paired difference at the default was +0.19 to +0.28 ms). **Nothing was measured on an iPad
+or an iPhone**, where the cost of a full-footprint layer under 4x MSAA is the thing to check first. The
+benchmark is `HeightfieldPerformanceTests/skirtCost`, run as above.
 
 ### Cost on an iPad
 

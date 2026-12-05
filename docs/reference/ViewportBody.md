@@ -213,7 +213,7 @@ Appearance and placement fields (`color`, `material`, `transform`, `isVisible`, 
 
 #### `heightfield: Heightfield?`
 
-A [`Heightfield`](Heightfield.md) this body draws instead of a mesh; `nil` by default (also an `init` parameter). The field is a shared handle edited in place, so editing it does **not** change `generation`; assigning a different handle does. A heightfield body draws and is bounded by the field alone: `vertexData`, `edges`, `arcs`, `vertices` and the other mesh arrays are ignored.
+A [`Heightfield`](Heightfield.md) this body draws instead of a mesh; `nil` by default (also an `init` parameter). The field is a shared handle edited in place, so editing it does **not** change `generation`; assigning a different handle does. A heightfield body draws and is bounded by the field alone: `vertexData`, `edges`, `arcs`, `vertices` and the other mesh arrays are ignored. The field's optional [`skirt`](Heightfield.md#heightfieldskirt) (side walls and a base) is part of that: it is set on the field, drawn with the body's material, bounded and picked with the body, and changing it does not change `generation`.
 
 #### `vertexData: [Float]`
 
