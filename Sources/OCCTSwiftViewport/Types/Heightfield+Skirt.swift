@@ -15,15 +15,18 @@ extension Heightfield {
     /// edge's polyline of cell heights down to the base height, and the base is the footprint of the
     /// sheet at the base height; the nearest of them all is the hit. For a wall the cell is the edge
     /// cell beside the hit, and for the base the cell above it, which is what the GPU pick stamps.
-    /// Without a skirt this is the sheet's own result.
+    /// Without a skirt this is the sheet's own result, and so it is with `includesSkirt` `false`,
+    /// for a caller that is refining a pick that did not land on the skirt (the pick pass stamps
+    /// the skirt only in the display modes that draw it, and this test knows no display mode).
     func raycastWithSkirt(
-        origin o: SIMD3<Float>, direction d: SIMD3<Float>, maxDistance: Float = .infinity
+        origin o: SIMD3<Float>, direction d: SIMD3<Float>, maxDistance: Float = .infinity,
+        includesSkirt: Bool = true
     ) -> (distance: Float, cell: SIMD2<Int>, part: HeightfieldPart)? {
         let top = raycast(origin: o, direction: d, maxDistance: maxDistance)
         var best: (distance: Float, cell: SIMD2<Int>, part: HeightfieldPart)? = top.map {
             ($0.distance, $0.cell, .top)
         }
-        guard let skirt else { return best }
+        guard includesSkirt, let skirt else { return best }
         let cs = cellSize
         let quads = SIMD2(width - 1, height - 1)
         let lo = SIMD2(origin.x + 0.5 * cs.x, origin.y + 0.5 * cs.y)
@@ -66,7 +69,11 @@ extension Heightfield {
                     let topZ = edgeHeight(q) + (edgeHeight(q + 1) - edgeHeight(q)) * fraction
                     let bottomZ =
                         bottomHeight(q) + (bottomHeight(q + 1) - bottomHeight(q)) * fraction
-                    guard point.z <= topZ + 1e-4, point.z >= bottomZ - 1e-4 else { continue }
+                    // A few units in the last place of the heights involved: the slack scales with
+                    // the model, as a fixed one is a fraction of a small wall and nothing on a tall
+                    // one.
+                    let slack = 16 * Float.ulpOfOne * max(abs(topZ), abs(bottomZ), abs(point.z))
+                    guard point.z <= topZ + slack, point.z >= bottomZ - slack else { continue }
                     let along = cellIndex(point[b], axis: b)
                     consider(t, a == 0 ? SIMD2(edge, along) : SIMD2(along, edge), .wall)
                 }

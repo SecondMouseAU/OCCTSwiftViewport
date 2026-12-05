@@ -53,10 +53,17 @@ extension ViewportBody {
     /// the body has no heightfield, its transform is not invertible, or the ray misses the field.
     /// The shared ray-to-field step of `ViewportController.refinePick(_:ndc:bodies:)` and
     /// `ViewportController.handleMeasurementPick(result:ndc:bodies:aspectRatio:)`.
-    func heightfieldHit(ray: Ray) -> (point: SIMD3<Float>, hit: HeightfieldHit)? {
+    ///
+    /// With `includesSkirt` `false` the walls and base are not tested: a pick that landed on the
+    /// sheet is refined on the sheet, whatever the skirt would be in front of it (the skirt is not
+    /// drawn or picked in every display mode, and this test does not know the mode).
+    func heightfieldHit(
+        ray: Ray, includesSkirt: Bool = true
+    ) -> (point: SIMD3<Float>, hit: HeightfieldHit)? {
         guard let field = heightfield,
             let (local, scale) = SceneRaycast.localRay(ray, transform: transform),
-            let walk = field.raycastWithSkirt(origin: local.origin, direction: local.direction),
+            let walk = field.raycastWithSkirt(
+                origin: local.origin, direction: local.direction, includesSkirt: includesSkirt),
             let hit = field.hit(
                 cellIndex: walk.cell.y * field.width + walk.cell.x, part: walk.part)
         else { return nil }

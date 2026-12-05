@@ -187,17 +187,19 @@ struct HeightfieldSkirtTypeTests {
         for base in [Float(-12), 1.5] {
             let field = try Self.irregularField(base: base)
             let skirt = try #require(field.skirt)
-            var rng = SystemRandomNumberGenerator()
             var parts: [HeightfieldPart: Int] = [:]
             var compared = 0
-            for _ in 0..<1500 {
+            for n in 0..<3000 {
+                // The same rays every run: a hash of the ray's number, so the coverage counts
+                // below are facts about these rays, not a chance.
+                func unit(_ k: Int) -> Float { (HeightfieldScene.noise(n, k) + 1) / 2 }
+                func value(_ k: Int, _ range: ClosedRange<Float>) -> Float {
+                    range.lowerBound + unit(k) * (range.upperBound - range.lowerBound)
+                }
                 let target = SIMD3<Float>(
-                    Float.random(in: 3...42, using: &rng), Float.random(in: -4...10, using: &rng),
-                    Float.random(in: -16...12, using: &rng))
+                    value(1, 3...42), value(2, -4...10), value(3, -16...12))
                 let source = SIMD3<Float>(
-                    Float.random(in: -60...100, using: &rng),
-                    Float.random(in: -60...70, using: &rng),
-                    Float.random(in: -50...60, using: &rng))
+                    value(4, -60...100), value(5, -60...70), value(6, -50...60))
                 let direction = simd_normalize(target - source)
                 let ray = Ray(origin: source, direction: direction)
                 // The nearest of the sheet (as the sheet's own ray test finds it) and the skirt.
@@ -267,6 +269,35 @@ struct HeightfieldSkirtTypeTests {
         #expect(
             field.raycastWithSkirt(
                 origin: SIMD3(10.5, -30, 0), direction: SIMD3(0, 1, 0), maxDistance: 20) == nil)
+    }
+
+    @Test("The slack at a wall's top scales with the model: a tiny wall is not a tenth taller")
+    func raySlackScalesWithTheModel() throws {
+        // A field in millimetres' worth of metres: a wall 1e-3 high.
+        let small = try Heightfield(width: 8, height: 8, cellSize: SIMD2(0.001, 0.001))
+        small.replace(
+            region: HeightfieldRegion(x: 0, y: 0, width: 8, height: 8),
+            heights: [Float](repeating: 0.001, count: 64))
+        small.skirt = HeightfieldSkirt(baseHeight: 0)
+        let along = SIMD3<Float>(0, 1, 0)
+        // 5e-5 above the wall's top is 5% of the wall; a fixed slack of 1e-4 would have hit it.
+        #expect(
+            small.raycastWithSkirt(origin: SIMD3(0.0035, -1, 0.00105), direction: along) == nil)
+        let within = try #require(
+            small.raycastWithSkirt(origin: SIMD3(0.0035, -1, 0.0009), direction: along))
+        #expect(within.part == .wall)
+        #expect(within.cell == SIMD2(3, 0))
+
+        // A tall one: heights near 5000, where a float step is 5e-4 and a fixed 1e-4 is a fifth of
+        // one. The slack there is a few float steps: a ray 5e-3 (ten steps) above the wall's top
+        // hits the wall, and one 0.5 above it does not.
+        let tall = try Heightfield(width: 8, height: 8, initialHeight: 5000)
+        tall.skirt = HeightfieldSkirt(baseHeight: 4000)
+        let grazing = try #require(
+            tall.raycastWithSkirt(origin: SIMD3(3.5, -10, 5000.005), direction: along))
+        #expect(grazing.part == .wall, "\(grazing)")
+        #expect(
+            tall.raycastWithSkirt(origin: SIMD3(3.5, -10, 5000.5), direction: along) == nil)
     }
 
     @Test("SceneRaycast hits a skirted body's wall and base through its transform")

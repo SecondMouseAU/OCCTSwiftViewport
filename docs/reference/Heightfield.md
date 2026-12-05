@@ -168,9 +168,10 @@ and tests the two triangles the renderer draws per quad. It is exact at any leve
 step per quad crossed (about 75 microseconds for a grazing ray across 2,000 cells in a debug build),
 and it matches a brute-force test of every quad. `direction` need not be unit length; the distance
 is in its units. `SceneRaycast` uses it for a heightfield body, so the dynamic pivot and
-focus-on-point work on one. It is the sheet alone: for a field with a [skirt](#heightfieldskirt)
-`SceneRaycast`, `refinePick` and tap-to-measure use an internal ray test that also hits the walls and
-the base, so they hit what is drawn; this public method is unchanged.
+focus-on-point work on one. It is the sheet alone, and unchanged by the skirt. For a field with a
+[skirt](#heightfieldskirt) `SceneRaycast` uses an internal ray test that also hits the walls and the
+base, in every display mode, as it hits a mesh's faces in `.wireframe`; `refinePick` and tap-to-measure
+use it when the pick landed on a wall or the base, and this method when it landed on the sheet.
 
 ---
 
@@ -224,9 +225,9 @@ field.skirt = nil                                                               
 ```
 
 `baseHeight` should lie below the field's heights. Where an edge cell is at or below it that part of the
-wall has no height: the wall collapses to a line, it does not turn inside out. The initializer traps on
-a `baseHeight` that is not finite. `color`'s alpha is ignored: the body's opacity applies to the whole block. See
-[The skirt](#the-skirt) for how it is drawn, picked and measured.
+wall has no height: the wall collapses to a line, it does not turn inside out. Setting a `baseHeight`
+that is not finite, in the initializer or later, traps. `color`'s alpha is ignored: the body's opacity
+applies to the whole block. See [The skirt](#the-skirt) for how it is drawn, picked and measured.
 
 ## HeightfieldPart
 
@@ -356,8 +357,10 @@ Re-casts the camera ray through `ndc` against the picked field's full-resolution
 set to the cell the ray really enters. A result that is not a heightfield pick, or whose ray misses
 the field (a pick a few pixels off its silhouette), comes back unchanged.
 
-For a field with a skirt the ray also tests the walls and the base, nearest hit first, and the refined
-result keeps the part it hit.
+For a field with a skirt, a pick that landed on a wall or the base is refined against the sheet, the walls
+and the base, nearest hit first, and the refined result keeps the part it hit. A pick that landed on the
+sheet is refined on the sheet alone: the skirt is picked only in the display modes that draw it, so in
+`.wireframe` the ray from a camera below the block does not stop at the base, which is not drawn.
 
 `MetalViewportView` applies it to every tap before `handlePick(result:ndc:)`, so
 `controller.pickResult?.heightfield` and `onPick` are exact at every level of detail. Call it
@@ -445,9 +448,12 @@ are not compiled until a field has a skirt.
 it, which part: the sheet, a wall or the base (a field has at most 16,321 x 16,321 cells, under 2^28,
 so the cell index never reaches them). The decoded `PickResult` is a `.face` pick of the same body with
 [`HeightfieldHit.part`](#heightfieldpart) set; for a wall `cell` is the edge cell beside the hit and for
-the base the cell above it. [`refinePick`](#viewportcontrollerrefinepick), the dynamic pivot,
-`SceneRaycast` and tap-to-measure test the walls and base as well as the sheet on the CPU, at full
-resolution, so they hit what is drawn.
+the base the cell above it. On the CPU, at full resolution, the dynamic pivot and `SceneRaycast` test
+the walls and base as well as the sheet, in every display mode (as a mesh's faces are tested in
+`.wireframe`). [`refinePick`](#viewportcontrollerrefinepick) and tap-to-measure test them only when
+the GPU pick landed on a wall or the base; a pick that landed on the sheet is refined on the sheet
+alone, so in `.wireframe`, where no skirt is drawn or picked, a tap on a lattice line is not stolen by
+a wall or the base that is not drawn.
 
 **Bounds.** `localBounds` reaches down (or up) to `baseHeight`, `boundsVersion` changes when the base
 height or the skirt's presence does, so every cached bounding box (`PivotStrategy`, the controller's

@@ -24,7 +24,11 @@ public struct HeightfieldSkirt: Sendable, Hashable {
     ///
     /// Keep it below the field's heights. Where an edge cell is at or below it, that part of the wall
     /// has no height (it does not turn inside out).
-    public var baseHeight: Float
+    ///
+    /// Setting a value that is not finite is a programmer error and traps.
+    public var baseHeight: Float {
+        didSet { precondition(baseHeight.isFinite, "a skirt's baseHeight must be finite") }
+    }
 
     /// Whether the base quad is drawn. `false` leaves the block open underneath, for a field that
     /// stands on something else.
@@ -37,7 +41,7 @@ public struct HeightfieldSkirt: Sendable, Hashable {
 
     /// Creates a skirt reaching down to `baseHeight`.
     ///
-    /// A `baseHeight` that is not finite is a programmer error and traps.
+    /// A `baseHeight` that is not finite is a programmer error and traps, here and when set later.
     public init(baseHeight: Float, drawsBase: Bool = true, color: SIMD4<Float>? = nil) {
         precondition(baseHeight.isFinite, "a skirt's baseHeight must be finite")
         self.baseHeight = baseHeight

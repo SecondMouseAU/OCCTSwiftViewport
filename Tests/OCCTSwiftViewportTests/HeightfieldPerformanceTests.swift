@@ -341,6 +341,8 @@ struct HeightfieldPerformanceTests {
                     Self.median(gpu[1]), gpu[1].min() ?? 0, spread(gpu[1]), Self.median(paired),
                     spread(paired), Self.median(encode[0]), Self.median(encode[1]), tiles,
                     wallTiles))
+            // The figures are for a person to read, but a pair that drew no walls measured nothing.
+            #expect(wallTiles > 0, "\(name): the skirted frame planned no wall tiles")
         }
         field.skirt = nil
     }

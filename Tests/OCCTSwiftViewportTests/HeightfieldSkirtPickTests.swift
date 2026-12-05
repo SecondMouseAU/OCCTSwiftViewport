@@ -191,6 +191,41 @@ struct HeightfieldSkirtPickTests {
         #expect(refined.triangleIndex == 150)
     }
 
+    @Test("A pick that landed on the sheet is refined and measured on the sheet, not on the skirt")
+    func sheetPickStaysOnTheSheet() async throws {
+        // `.wireframe` draws and picks no skirt, and a camera below the block would otherwise have
+        // the invisible base in front of the lattice line it tapped.
+        let field = try Scene.block(top: 20, base: 0)
+        let bodies = [Scene.body(field)]
+        let rig = try HeightfieldPickRig(
+            bodies: bodies, camera: Scene.below, width: Self.size, height: Self.size,
+            sampleCount: 1)
+        rig.controller.displayMode = .wireframe
+        _ = try #require(
+            rig.renderer.renderHeadlessBGRA(
+                width: Self.size, height: Self.size, backgroundColor: HeightfieldScene.background))
+        // The lattice lines are 16 px apart, so one is within a few pixels of any start.
+        var line: (pixel: SIMD2<Int>, result: PickResult)?
+        for x in 250..<270 where line == nil {
+            let pixel = SIMD2(x, Self.size / 2)
+            if let result = await rig.pick(pixel) { line = (pixel, result) }
+        }
+        let tapped = try #require(line, "no lattice line within 20 px")
+        #expect(tapped.result.heightfield?.part == .top)
+
+        let ndc = Self.ndc(tapped.pixel)
+        let refined = try #require(
+            rig.controller.refinePick(tapped.result, ndc: ndc, bodies: bodies))
+        #expect(refined.heightfield?.part == .top, "\(String(describing: refined.heightfield))")
+
+        rig.controller.measurementMode = .distance
+        rig.controller.handleTapPick(
+            result: tapped.result, ndc: ndc, bodies: bodies, aspectRatio: 1)
+        let point = try #require(rig.controller.pendingMeasurementPoints.first)
+        #expect(
+            abs(point.z - 20) < 0.01, "the point is on the sheet, z = 20, not the base: \(point)")
+    }
+
     @Test("Tap-to-measure puts points on the wall and on the base, and measures between them")
     func measuringTheBlock() async throws {
         let field = try Scene.block(top: 20, base: 0)

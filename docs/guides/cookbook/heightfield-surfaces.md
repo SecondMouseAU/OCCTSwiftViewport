@@ -231,8 +231,8 @@ controller.onPick = { result in
 }
 ```
 
-`refinePick`, tap-to-measure and the dynamic orbit pivot hit the walls and base too, at full
-resolution. The field's `localBounds` reaches down to the base, so fitting the camera to the scene
+`refinePick` and tap-to-measure hit the walls and base too, at full resolution, when the tap landed on
+one, and so does the dynamic orbit pivot. The field's `localBounds` reaches down to the base, so fitting the camera to the scene
 frames the whole block.
 
 Edit a **band** of edge rows when you cut the edge of a block: a coarse level of detail draws the
