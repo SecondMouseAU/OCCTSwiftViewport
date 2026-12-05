@@ -455,6 +455,15 @@ the GPU pick landed on a wall or the base; a pick that landed on the sheet is re
 alone, so in `.wireframe`, where no skirt is drawn or picked, a tap on a lattice line is not stolen by
 a wall or the base that is not drawn.
 
+The CPU ray tests the walls and the base from either side, as `SceneRaycast` tests a mesh's triangles
+(it does not tell a front face from a back one), so a ray from inside the block meets the inside of a
+wall, and the dynamic pivot there is on that wall as it would be on a mesh's. A region pick, plain or
+nearest-first (`performRegionPick(pixelRect:)`, `performRegionPick(pixelRect:around:)`), returns each
+wall cell and base cell it covers as a `.face` primitive with `PickResult.heightfield.part` set, ordered
+by distance like any other primitive. `ViewportController.pickableKinds`, changed live, applies to the
+skirt at the next drawn frame: without `.face` the walls and the base pick as a miss and still hide
+whatever is behind them, as the sheet does.
+
 **Bounds.** `localBounds` reaches down (or up) to `baseHeight`, `boundsVersion` changes when the base
 height or the skirt's presence does, so every cached bounding box (`PivotStrategy`, the controller's
 overlay bounds, the renderers, camera fit and the shadow volume) re-measures. `generation` never changes.

@@ -283,7 +283,7 @@ The rules that follow are decided in one place, `PickStampRules`, which the live
 - **`pickRadius`** chooses only among the kinds in the set: a vertex over an edge over a face, restricted to them. With `[.face, .edge]` a vertex within the radius is never returned. The pass never writes a kind outside the set, so this matters only for a pick read from a texture drawn before the set changed, which is a pick taken between a [live change](#changing-the-pick-settings-while-the-viewport-runs) of the set and the next frame.
 - **`selectionFilter` is unchanged.** It still decides per result (body IDs, layers, any predicate) after the pick, and a result it rejects is a miss. The set covers kinds only: use the set to choose the kind and the filter to choose the bodies.
 - **Widget-layer bodies ignore the set**, as they bypass `selectionFilter`: a manipulator (`PickLayer.widget`) keeps its edges and vertices when the app picks faces only.
-- **Heightfields:** a heightfield's surface, and the lattice lines that stand for it in `.wireframe`, are faces. With `.face` outside the set a heightfield is not picked, although in `.shaded` its surface still hides what is behind it.
+- **Heightfields:** a heightfield's surface, the walls and base of its [skirt](Heightfield.md#the-skirt), and the lattice lines that stand for it in `.wireframe`, are faces. With `.face` outside the set a heightfield is not picked, although in `.shaded` its surface and skirt still hide what is behind them.
 - **An empty set** writes nothing for user geometry; widget-layer bodies are still picked.
 - **Live.** The set can change while the viewport runs: see [Changing the pick settings while the viewport runs](#changing-the-pick-settings-while-the-viewport-runs).
 

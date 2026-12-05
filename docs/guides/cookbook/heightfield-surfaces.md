@@ -232,7 +232,9 @@ controller.onPick = { result in
 ```
 
 `refinePick` and tap-to-measure hit the walls and base too, at full resolution, when the tap landed on
-one, and so does the dynamic orbit pivot. The field's `localBounds` reaches down to the base, so fitting the camera to the scene
+one, and so does the dynamic orbit pivot. A region pick returns a wall or base cell as a `.face`
+primitive with `heightfield.part` set, ordered by distance like any other, and taking `.face` out of
+`controller.pickableKinds` makes the walls and base pick as a miss, as the sheet does. The field's `localBounds` reaches down to the base, so fitting the camera to the scene
 frames the whole block.
 
 Edit a **band** of edge rows when you cut the edge of a block: a coarse level of detail draws the
