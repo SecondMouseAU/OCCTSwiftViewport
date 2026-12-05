@@ -4,6 +4,81 @@ All notable changes to OCCTSwiftViewport are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.5] - 2026-12-06
+
+Fixes a host that died when the module's resource bundle was not beside its executable, lets the pick
+and grid settings change on a live controller, adds a nearest-first region pick for touch, and adds an
+optional skirt that makes a heightfield read as a solid block. One behaviour change to read about:
+a host built with SwiftPM's `native` build system and copied away from its build directory no longer
+finds the resource bundle by the build path. Nothing is source-incompatible.
+
+### Changed (read before upgrading)
+- **A `native`-built host copied away on the machine that built it no longer finds the resource bundle
+  through a baked build path** (#276). SwiftPM's `native` build system puts the absolute path of its
+  build directory into the generated `Bundle.module` accessor and tries it last. The module no longer
+  reads `Bundle.module`, so it does not try that path: such a host gets `nil` from the renderer inits
+  (with a log line naming the places searched) until `OCCTSwiftViewport_OCCTSwiftViewport.bundle` is
+  installed beside its executable. An Xcode-built app already carries the bundle in `Contents/Resources`,
+  and a `swiftbuild` host never had the baked path.
+
+### Added
+- **The pick and grid settings change on a live controller** (#274, #267). `ViewportController` publishes
+  `pickableKinds`, `pickFollowsDisplayMode` and `pickRadius` (clamped to `0...32`), and `gridSize`,
+  `gridBaseSpacing` and `gridSubdivisions`, each starting from the matching `ViewportConfiguration`
+  field. An app whose pick kind is chosen at run time sets `controller.pickableKinds = [.edge]` instead
+  of recreating the controller; a host that learns a scene's unit sets `controller.gridBaseSpacing = 25.4`
+  (inches) after opening it. `OffscreenRenderOptions(matching:)` copies the live values. `configuration`
+  keeps the creation-time values, and `PickingConfiguration.isEnabled` stays fixed with the controller.
+  A change to `pickableKinds` or `pickFollowsDisplayMode` reaches the pick from the next frame drawn (the
+  pick texture is rewritten every frame); `pickRadius` applies at the next pick. A controller that never
+  changes them draws and picks as in 1.3.4.
+- **`performRegionPick(pixelRect:around:completion:)` returns a region's primitives nearest a point
+  first** (#275). Each result is a `RegionPickHit` carrying the `PickResult`, the pixel where the
+  primitive is visible and nearest to the point, and its distance (`distanceSquared`, `distance`). A tap
+  on a phone passes a fingertip-sized square and the tap's pixel, which replaces reading the exact pixel
+  and then growing squares: one readback took 0.37 ms against 1.31 ms for four on a Mac (release build,
+  102 primitives in a 133 x 133 square). Distance is Euclidean in pixels, and ties go to the pixel nearer
+  the top, then the left. The primitives are those `performRegionPick(pixelRect:completion:)` returns,
+  which is unchanged; the order is finer than the four-readback procedure's, and the reference page says
+  where they differ. The same on `ViewportRenderer.performRegionPick(rect:around:completion:)`,
+  `OffscreenPickMap.pickRegion(_:around:)` and `OffscreenRenderer.performRegionPick(bodies:rect:around:options:)`,
+  which return what the live call does for the same scene. A region pick taken after the next drawn
+  frame follows a live change of `pickableKinds`.
+- **`HeightfieldSkirt`: optional side walls and a base for a `Heightfield`** (#277). `Heightfield(skirt:)`
+  or `heightfield.skirt = HeightfieldSkirt(baseHeight:drawsBase:color:)` draws a wall from each edge
+  cell's height down to `baseHeight` and, unless `drawsBase` is `false`, a base, so the field reads as the
+  top of a solid block. The walls read the sheet's height texture: an edit with `replace(region:...)` moves
+  them with the next frame (`generation` unchanged), and at a coarser level of detail a wall's top is the
+  sheet's own edge, so there is no gap. The skirt is shaded with the body's material (or its own `color`),
+  casts shadows, is clipped by section planes, is drawn translucent in `.xray` and with `opacity < 1`,
+  is outlined when selected and is picked, in both renderers. It is not drawn in `.wireframe`, and the
+  lattice stays on the sheet. `PickResult.heightfield` gains `part` (`HeightfieldPart`: `.top`, `.wall`,
+  `.base`); a wall or base pick is a `.face` pick, with `cell` the edge cell beside a wall and the cell
+  above the base. The dynamic pivot hits the walls and base, as do `refinePick` and tap-to-measure when
+  the tap landed on one; a ray hits them from either side. `localBounds` reaches the base. A field with no skirt draws, picks and compiles as in 1.3.4
+  (frames and pick maps of 38 scenes are byte-identical). It costs about 0.5 ms of GPU on an M4 for a
+  2000 x 2000 field at the default settings (about 18%, a quarter of it the walls and the rest the base);
+  **not measured on an iPad or an iPhone**.
+
+### Fixed
+- **`OffscreenRenderer()` and `ViewportRenderer.init(controller:bodies:)` no longer end the host process
+  when the module's resource bundle is missing** (#276). Both are `init?`, but SwiftPM's generated
+  `Bundle.module` accessor ends in `fatalError`, so the `nil` path was unreachable and a host copied away
+  from its build directory (a command-line tool installed to `~/.local/bin`) died on its first renderer.
+  The bundle is now looked up without the accessor, in the directories it searches and in the
+  directory that holds the module's own bundle (where the `native` build system puts it beside a test
+  bundle); a miss logs where it looked and returns `nil`, as for a missing Metal device. A host still
+  needs the bundle installed beside its executable to get a renderer. `BundleLookupProbe`, a non-product
+  executable target, lets the tests run a host copied away from the bundle; the published products are
+  unchanged. Not verified on iOS, visionOS, a device or a framework layout.
+
+### Docs
+- `docs/reference/Picking.md` covers the live settings, "Picking a region" and nearest-first picking;
+  `docs/reference/Heightfield.md` covers the skirt, its cost and its picks; `docs/reference/Rendering.md`
+  gains "The resource bundle" and `docs/reference/Views.md` and `Configuration.md` the live settings.
+  The picking, heightfield, offscreen and getting-started cookbook pages follow, including a worked
+  `TouchPicker` for the fingertip case.
+
 ## [1.3.4] - 2026-12-06
 
 Adds a kind mask for the GPU pick (`PickingConfiguration.pickableKinds`), draws a heightfield's lattice
