@@ -703,3 +703,47 @@ struct RegionPickFourReadbackTests {
         #expect(discordantWithinSquare + discordantAcrossSquares > 0)
     }
 }
+
+// MARK: - Heightfield bodies
+
+@MainActor
+@Suite("Nearest-first region pick over a heightfield (#275)")
+struct RegionPickNearestHeightfieldTests {
+
+    @Test("Cells come nearest first, each with its cell data, the same cells as the plain region")
+    func cellsNearestFirst() async throws {
+        let width = 120
+        let heights = [Float](repeating: 0, count: width * width)
+        let ids = (0..<(width * width)).map { UInt32($0) }
+        let field = try Heightfield(width: width, height: width, heights: heights, ids: ids)
+        let camera = CameraState(
+            distance: 400, pivot: SIMD3(60, 60, 0), orthographicScale: 130, isOrthographic: true)
+        let rig = try HeightfieldPickRig(
+            bodies: [HeightfieldScene.body(field)], camera: camera, width: 256, height: 256)
+
+        let around = SIMD2(121, 130)
+        let rect = CGRect(x: 100, y: 100, width: 40, height: 40)
+        let plain = await rig.region(rect)
+        let hits: [RegionPickHit] = await withCheckedContinuation { continuation in
+            rig.controller.performRegionPick(pixelRect: rect, around: around) {
+                continuation.resume(returning: $0)
+            }
+        }
+
+        #expect(plain.count > 300, "\(plain.count) distinct cells")
+        #expect(hits.count == plain.count)
+        #expect(Set(hits.map(\.result.pickValue)) == Set(plain.map(\.pickValue)))
+        // Each hit carries its cell, and the cell's id is its index, as in a plain pick.
+        #expect(hits.allSatisfy { $0.result.heightfield?.id == UInt32($0.result.triangleIndex) })
+        let order = hits.map { [$0.distanceSquared, $0.pixel.y, $0.pixel.x] }
+        #expect(order == order.sorted { $0.lexicographicallyPrecedes($1) })
+        // The tap's own pixel is the first cell, at distance 0.
+        let under = try #require(await rig.pick(around))
+        #expect(hits.first?.result == under)
+        #expect(hits.first?.pixel == around)
+        #expect(hits.first?.distanceSquared == 0)
+        // A cell is about 2 pixels across, so the farthest cell is near a corner of the square.
+        let farthest = try #require(hits.last)
+        #expect(farthest.distanceSquared > 15 * 15)
+    }
+}
