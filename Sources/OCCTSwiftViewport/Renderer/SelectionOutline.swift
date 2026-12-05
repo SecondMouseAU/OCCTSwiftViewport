@@ -88,8 +88,26 @@ extension RendererSharedSetup {
     /// the metallib, every `ViewportRenderer` and `OffscreenRenderer` init returned `nil` in those
     /// builds.
     ///
+    /// Returns `nil`, with a log line, when the module's resource bundle is not beside the host
+    /// (#276). `ModuleResourceBundle` finds the bundle, never `Bundle.module`, whose accessor ends
+    /// the process when the bundle is missing.
+    static func loadLibrary(device: MTLDevice) -> MTLLibrary? {
+        guard let bundle = ModuleResourceBundle.locate() else {
+            NSLog(
+                "[OCCTSwiftViewport] No shader library on %@: resource bundle %@.bundle not found "
+                    + "in %@",
+                device.name, ModuleResourceBundle.name,
+                ModuleResourceBundle.searchedPaths().joined(separator: ", "))
+            return nil
+        }
+        return loadLibrary(device: device, bundle: bundle)
+    }
+
+    /// The shader library of `bundle`: its `default.metallib`, else its `Shaders.metal` compiled
+    /// at run time.
+    ///
     /// `bundle` exists so a test can hand in a bundle that has the source but no metallib.
-    static func loadLibrary(device: MTLDevice, bundle: Bundle = Bundle.module) -> MTLLibrary? {
+    static func loadLibrary(device: MTLDevice, bundle: Bundle) -> MTLLibrary? {
         let metallibError: Error
         do {
             return try device.makeDefaultLibrary(bundle: bundle)

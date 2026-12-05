@@ -291,7 +291,7 @@ The GPU pick pass is reproduced, but on request rather than with every render: s
 public init?()
 ```
 
-Returns `nil` if the system provides no default Metal device or command queue, or if any required pipeline state fails to compile. In practice this succeeds on any device that supports Metal (iOS 18+, macOS 15+, visionOS 1+).
+Returns `nil` if the system provides no default Metal device or command queue, if the module's resource bundle is not found (see [The resource bundle](#the-resource-bundle)), or if any required pipeline state fails to compile. In practice this succeeds on any device that supports Metal (iOS 18+, macOS 15+, visionOS 1+) when the bundle is installed.
 
 **Example:**
 
@@ -300,6 +300,20 @@ guard let renderer = await MainActor.run(body: { OffscreenRenderer() }) else {
     fatalError("Metal not available")
 }
 ```
+
+#### The resource bundle
+
+Both renderers load their shaders from the module's SwiftPM resource bundle, `OCCTSwiftViewport_OCCTSwiftViewport.bundle`: the build-time `default.metallib` when the build system made one (Xcode's, and SwiftPM's `swiftbuild`), else `Shaders.metal`, compiled at run time (SwiftPM's `native` build system, which only copies the source). The renderers look for the bundle in the places SwiftPM's generated `Bundle.module` accessor does, in its order, and in one more:
+
+1. In a debug build, the directory named by the `PACKAGE_RESOURCE_BUNDLE_PATH` environment variable (or the older `PACKAGE_RESOURCE_BUNDLE_URL`).
+2. The main bundle's `resourceURL`: `Contents/Resources` of a macOS app, the `.app` itself on iOS.
+3. The resource directory of the bundle that holds the module: the framework, if the module is linked into one.
+4. The main bundle's `bundleURL`: the directory of a command-line tool's executable. A symbolic link to the executable is followed.
+5. When the module's code is in a bundle other than the main one, the directory that holds that bundle. SwiftPM's `native` build system leaves the resource bundle beside the `.xctest` in the build directory, so a test run finds it there.
+
+When none of them holds the bundle, the init logs `No shader library on <device>: resource bundle OCCTSwiftViewport_OCCTSwiftViewport.bundle not found in <directories>` and returns `nil`, as it does for a missing Metal device. `MetalViewportView` then shows its fallback colour. The lookup is repeated on every init, so a host that installs the bundle after a first `nil` gets a renderer on the next try.
+
+Before #276 the renderers read `Bundle.module`, whose generated accessor ends the process with a `fatalError` when it finds no bundle, so a host copied away from its build directory died on its first renderer and the `nil` could not be reached. Such a host (a command-line tool installed to `~/.local/bin`, say) has to install the bundle beside its executable: copy `.build/release/OCCTSwiftViewport_OCCTSwiftViewport.bundle` next to the binary. An app built by Xcode already carries it in `Contents/Resources`. SwiftPM's `native` build system also bakes the absolute path of its build directory into the accessor and tries it last; the renderers do not, so a host built that way and copied away needs the bundle beside it even on the machine that built it. The shaders are not embedded in the module, because SwiftPM allows one rule per resource file: embedding `Shaders.metal` would replace the precompiled `default.metallib` with a run-time compile, which took 11.5 s on a cold shader cache in one measurement on an M4 (a busy machine, so an upper-end figure).
 
 ### Rendering
 
@@ -453,7 +467,7 @@ In orthographic each frame draws the controller's camera with its eye moved back
 public init?(controller: ViewportController, bodies: Binding<[ViewportBody]>)
 ```
 
-Returns `nil` if Metal device/queue creation fails or any required pipeline state cannot be compiled. `configuration.msaaSampleCount` is first clamped to a count the device supports (the same mapping `OffscreenRenderer` uses), so an unsupported value no longer makes this fail; `MetalViewportView` configures its `MTKView` with the clamped count. Normally called by `MetalViewportView` — you do not need to create `ViewportRenderer` directly.
+Returns `nil` if Metal device/queue creation fails, the module's resource bundle is not found (the same lookup as `OffscreenRenderer`: see [The resource bundle](#the-resource-bundle)), or any required pipeline state cannot be compiled. `configuration.msaaSampleCount` is first clamped to a count the device supports (the same mapping `OffscreenRenderer` uses), so an unsupported value no longer makes this fail; `MetalViewportView` configures its `MTKView` with the clamped count. Normally called by `MetalViewportView`; you do not need to create `ViewportRenderer` directly.
 
 ### Properties
 
