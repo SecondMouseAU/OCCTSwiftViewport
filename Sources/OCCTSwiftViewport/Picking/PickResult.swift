@@ -99,6 +99,10 @@ public struct PickResult: Sendable, Equatable {
     /// `triangleIndex` of such a result is the cell index (`y * width + x`). The GPU pick hits the
     /// surface as drawn, which is coarser than the field away from the camera's full detail;
     /// ``ViewportController/refinePick(_:ndc:bodies:)`` makes the cell exact.
+    ///
+    /// With a ``Heightfield/skirt`` the hit's ``HeightfieldHit/part`` says whether the pick landed
+    /// on the sheet, a wall or the base; the result is a `.face` pick of the same body in every
+    /// case.
     public let heightfield: HeightfieldHit?
 
     /// `true` only for a result decoded from a legacy 32-bit value with `init(rawValue:...)`.

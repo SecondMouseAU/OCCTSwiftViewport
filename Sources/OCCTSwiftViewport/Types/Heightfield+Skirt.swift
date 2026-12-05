@@ -60,8 +60,12 @@ extension Heightfield {
                     func edgeHeight(_ k: Int) -> Float {
                         a == 0 ? heights[k * width + edge] : heights[edge * width + k]
                     }
+                    // The wall's top and bottom are lines between its vertices, a vertex's bottom
+                    // being the base height or its top where that is lower, as the GPU draws it.
+                    func bottomHeight(_ k: Int) -> Float { min(skirt.baseHeight, edgeHeight(k)) }
                     let topZ = edgeHeight(q) + (edgeHeight(q + 1) - edgeHeight(q)) * fraction
-                    let bottomZ = min(skirt.baseHeight, topZ)
+                    let bottomZ =
+                        bottomHeight(q) + (bottomHeight(q + 1) - bottomHeight(q)) * fraction
                     guard point.z <= topZ + 1e-4, point.z >= bottomZ - 1e-4 else { continue }
                     let along = cellIndex(point[b], axis: b)
                     consider(t, a == 0 ? SIMD2(edge, along) : SIMD2(along, edge), .wall)

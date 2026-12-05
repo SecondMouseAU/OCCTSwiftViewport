@@ -92,6 +92,9 @@ final class LazyPipeline {
 
     init(make: @escaping () -> MTLRenderPipelineState?) { self.make = make }
 
+    /// Whether `value` has been asked for, which is when the pipeline is compiled.
+    var isBuilt: Bool { built }
+
     var value: MTLRenderPipelineState? {
         if !built {
             state = make()
