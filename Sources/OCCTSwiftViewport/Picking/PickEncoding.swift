@@ -81,6 +81,50 @@ enum PickEncoding {
         return Decoded(objectIndex: r, primitiveIndex: Int(g & primitiveMask), kind: kind)
     }
 
+    // MARK: - Heightfield primitives
+
+    /// Bits of a heightfield pick's primitive index that carry the cell index (`y * width + x`).
+    ///
+    /// A field has at most `Heightfield.maximumDimension` squared cells, under 2^28, so the two
+    /// bits above them are free to name the part of the field that was hit. Keep in sync with
+    /// `HF_PICK_PART_SHIFT` in Shaders.metal.
+    static let heightfieldCellBits: UInt32 = 28
+
+    /// Mask of the cell index in a heightfield pick's primitive index.
+    static let heightfieldCellMask: UInt32 = (1 << heightfieldCellBits) - 1
+
+    /// The two bits a part takes above the cell index: 0 the sheet, 1 a skirt wall, 2 the skirt's
+    /// base (what `heightfield_skirt_pick_fragment` writes).
+    static func heightfieldPartBits(_ part: HeightfieldPart) -> UInt32 {
+        switch part {
+        case .top: return 0
+        case .wall: return 1
+        case .base: return 2
+        }
+    }
+
+    /// The primitive index of a heightfield pick of `cellIndex` on `part`.
+    static func heightfieldPrimitive(cellIndex: Int, part: HeightfieldPart) -> UInt32 {
+        (UInt32(truncatingIfNeeded: cellIndex) & heightfieldCellMask)
+            | (heightfieldPartBits(part) << heightfieldCellBits)
+    }
+
+    /// The cell index and part a heightfield pick's primitive index names.
+    ///
+    /// The bits above the cell index read as the sheet when they name no part.
+    static func splitHeightfieldPrimitive(_ primitive: Int) -> (
+        cellIndex: Int, part: HeightfieldPart
+    ) {
+        let bits = UInt32(truncatingIfNeeded: primitive)
+        let part: HeightfieldPart
+        switch bits >> heightfieldCellBits {
+        case 1: part = .wall
+        case 2: part = .base
+        default: part = .top
+        }
+        return (Int(bits & heightfieldCellMask), part)
+    }
+
     /// The objectIndex-or-miss test the batch decoders use before building a `PickResult`.
     static func isHit(_ value: UInt64) -> Bool {
         UInt32(truncatingIfNeeded: value) != noObject

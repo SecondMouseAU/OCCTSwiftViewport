@@ -45,8 +45,12 @@ struct HeightfieldDrawParams {
     var cellSize: SIMD2<Float>
     var origin: SIMD2<Float>
     var rampMode: UInt32
-    var pad0: UInt32 = 0
-    var pad1: UInt32 = 0
+    /// Which part of the field a draw is.
+    ///
+    /// 0 for the sheet. A skirt draw: 1 to 4 a wall (-X, +X, -Y, +Y), 5 the base.
+    var part: UInt32 = 0
+    /// The skirt's base height, read by the skirt draws only.
+    var baseHeight: Float = 0
     var pad2: UInt32 = 0
 }
 
@@ -110,12 +114,16 @@ final class HeightfieldShared {
     /// `uint16` triangle indices of an `n x n`-quad tile grid, per level (`n = 64 >> level`).
     let indexBuffers: [MTLBuffer]
     let indexCounts: [Int]
+    /// What the skirt draws share: its pick pipeline and the index buffers of a tile's wall.
+    let skirt: HeightfieldSkirtShared
 
     init?(device: MTLDevice, library: MTLLibrary) {
         guard let function = library.makeFunction(name: "heightfield_build_pyramid"),
-            let pipeline = try? device.makeComputePipelineState(function: function)
+            let pipeline = try? device.makeComputePipelineState(function: function),
+            let skirt = HeightfieldSkirtShared(device: device, library: library)
         else { return nil }
         pyramidPipeline = pipeline
+        self.skirt = skirt
         pickPipeline = LazyPipeline {
             RendererSharedSetup.makePipelineState(
                 device: device, label: "pick_heightfield", library: library,
@@ -163,7 +171,7 @@ final class HeightfieldShared {
 
 /// The render pipelines of the heightfield passes for one sample count.
 struct HeightfieldPipelines {
-    let shaded: MTLRenderPipelineState
+    let shaded: HeightfieldPipeline
     /// The `.wireframe` lattice, built on first use so a renderer that never draws one never
     /// compiles it.
     let lattice: LazyPipeline
@@ -182,7 +190,17 @@ struct HeightfieldPipelines {
                 colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
                 stencilPixelFormat: depthFormat, sampleCount: sampleCount, blending: .sourceOver)
         else { return nil }
-        self.shaded = shaded
+        self.shaded = HeightfieldPipeline(
+            sheet: shaded,
+            skirt: LazyPipeline {
+                RendererSharedSetup.makePipelineState(
+                    device: device, label: "heightfield_skirt_shaded", library: library,
+                    vertexFunction: "heightfield_skirt_vertex",
+                    fragmentFunction: "heightfield_skirt_fragment",
+                    colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
+                    stencilPixelFormat: depthFormat, sampleCount: sampleCount,
+                    blending: .sourceOver)
+            })
         lattice = LazyPipeline {
             RendererSharedSetup.makePipelineState(
                 device: device, label: "heightfield_lattice", library: library,
@@ -222,6 +240,9 @@ struct HeightfieldView {
     /// The on-screen spacing of lattice lines, in pixels; `nil` when no lattice is drawn
     /// (`HeightfieldDrawSet.plansLattice(in:)`), which leaves every tile's lattice pitch at 0.
     var latticePixels: Float?
+    /// The field's skirt as of this frame, which extends the tiles' culling boxes down to its base
+    /// and gives the plan its wall instances; `nil` for a field with none.
+    var skirt: HeightfieldSkirt?
 }
 
 /// The light's view of the scene, for choosing which tiles cast shadows the camera can see.
@@ -243,6 +264,8 @@ struct HeightfieldDrawPlan {
     /// First instance and instance count per level.
     var ranges: [(first: Int, count: Int)]
     var levelHistogram: [Int]
+    /// The skirt's walls and base for this frame; `nil` for a field with no skirt.
+    var skirt: HeightfieldSkirtPlan?
     var tileCount: Int { levelHistogram.reduce(0, +) }
 }
 
@@ -264,6 +287,8 @@ struct HeightfieldTileLevels {
     var worldBoxes: [BoundingBox]
     /// World size of one cell, the larger axis.
     let worldCell: Float
+    /// The skirt the tiles were planned with (`HeightfieldView.skirt`).
+    var skirt: HeightfieldSkirt?
 }
 
 /// Everything the encoders need to draw one planned heightfield, as plain values.
@@ -280,6 +305,7 @@ struct HeightfieldDrawSet {
     let indexCounts: [Int]
     let pickPipeline: LazyPipeline
     let latticePickPipeline: LazyPipeline
+    let skirtShared: HeightfieldSkirtShared
 
     /// Draws every planned tile with the shaded pipeline.
     ///
@@ -287,10 +313,10 @@ struct HeightfieldDrawSet {
     /// slots 0 to 4) and the depth-stencil state; this binds the pipeline, the uniforms, the
     /// field's textures and ramp.
     func encodeShaded(
-        encoder: MTLRenderCommandEncoder, pipeline: MTLRenderPipelineState,
+        encoder: MTLRenderCommandEncoder, pipeline: HeightfieldPipeline,
         uniforms: inout Uniforms, bodyUniforms: inout BodyUniforms
     ) {
-        encoder.setRenderPipelineState(pipeline)
+        encoder.setRenderPipelineState(pipeline.sheet)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
         encoder.setFragmentBytes(&bodyUniforms, length: MemoryLayout<BodyUniforms>.size, index: 2)
@@ -299,6 +325,7 @@ struct HeightfieldDrawSet {
         encoder.setFragmentTexture(attributes, index: 6)
         encoder.setFragmentBuffer(ramp, offset: 0, index: 4)
         encodeDraws(encoder: encoder, setFragmentParams: true)
+        encodeSkirtShaded(encoder: encoder, pipeline: pipeline.skirt, bodyUniforms: bodyUniforms)
     }
 
     /// Stamps every planned tile into the pick target with the pick pipeline.
@@ -314,6 +341,8 @@ struct HeightfieldDrawSet {
         encoder.setFragmentBytes(&bodyUniforms, length: MemoryLayout<BodyUniforms>.size, index: 2)
         encoder.setVertexTexture(heights, index: 0)
         encodeDraws(encoder: encoder, setFragmentParams: true)
+        encodeSkirt(
+            encoder: encoder, pipeline: skirtShared.pickPipeline, setFragmentParams: true)
     }
 
     /// Draws every planned tile into the shadow map with the shadow pipeline.
@@ -321,25 +350,27 @@ struct HeightfieldDrawSet {
     /// The fragment stage reads the scene uniforms at buffer 1, which the caller has bound for the
     /// pass.
     func encodeShadow(
-        encoder: MTLRenderCommandEncoder, pipeline: MTLRenderPipelineState,
+        encoder: MTLRenderCommandEncoder, pipeline: HeightfieldPipeline,
         uniforms: inout ShadowUniformsSwift
     ) {
-        encoder.setRenderPipelineState(pipeline)
+        encoder.setRenderPipelineState(pipeline.sheet)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<ShadowUniformsSwift>.size, index: 1)
         encoder.setVertexTexture(heights, index: 0)
         encodeDraws(encoder: encoder, setFragmentParams: false)
+        encodeSkirt(encoder: encoder, pipeline: pipeline.skirt, setFragmentParams: false)
     }
 
     /// Draws every planned tile into the SSAO and silhouette depth target.
     func encodeDepth(
-        encoder: MTLRenderCommandEncoder, pipeline: MTLRenderPipelineState,
+        encoder: MTLRenderCommandEncoder, pipeline: HeightfieldPipeline,
         uniforms: inout Uniforms
     ) {
-        encoder.setRenderPipelineState(pipeline)
+        encoder.setRenderPipelineState(pipeline.sheet)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
         encoder.setVertexTexture(heights, index: 0)
         encodeDraws(encoder: encoder, setFragmentParams: false)
+        encodeSkirt(encoder: encoder, pipeline: pipeline.skirt, setFragmentParams: false)
     }
 
     /// Issues one instanced indexed draw per level of detail present, with the vertex stage's
@@ -411,10 +442,10 @@ final class HeightfieldRenderCache {
     private let library: MTLLibrary
     private var shared: HeightfieldShared?
     private var pipelinesBySamples: [Int: HeightfieldPipelines] = [:]
-    private var shadowPipeline: MTLRenderPipelineState?
-    private var depthPipeline: MTLRenderPipelineState?
-    private var selectionMaskPipeline: MTLRenderPipelineState?
-    private var stencilPipelinesBySamples: [Int: MTLRenderPipelineState] = [:]
+    private var shadowPipeline: HeightfieldPipeline?
+    private var depthPipeline: HeightfieldPipeline?
+    private var selectionMaskPipeline: HeightfieldPipeline?
+    private var stencilPipelinesBySamples: [Int: HeightfieldPipeline] = [:]
     private(set) var states: [String: HeightfieldGPU] = [:]
     private lazy var planPool = FrameBufferPool(device: device)
 
@@ -443,34 +474,34 @@ final class HeightfieldRenderCache {
         return built
     }
 
-    /// The shadow-map pipeline (depth only): `heightfield_shadow_vertex` + `shadow_clip_fragment`.
-    func shadowPipelineState() -> MTLRenderPipelineState? {
+    /// The shadow-map pipeline (depth only): `heightfield_shadow_vertex` + `shadow_clip_fragment`,
+    /// and the skirt's, which swaps in `heightfield_skirt_shadow_vertex`.
+    func shadowPipelineState() -> HeightfieldPipeline? {
         if let shadowPipeline { return shadowPipeline }
-        shadowPipeline = RendererSharedSetup.makePipelineState(
-            device: device, label: "heightfield_shadow", library: library,
-            vertexFunction: "heightfield_shadow_vertex",
-            fragmentFunction: "shadow_clip_fragment", depthPixelFormat: .depth32Float)
+        shadowPipeline = makePipeline(
+            label: "heightfield_shadow", vertex: "heightfield_shadow_vertex",
+            skirtVertex: "heightfield_skirt_shadow_vertex", fragment: "shadow_clip_fragment",
+            depthPixelFormat: .depth32Float)
         return shadowPipeline
     }
 
     /// The SSAO and silhouette depth prepass pipeline (depth only).
-    func depthPipelineState() -> MTLRenderPipelineState? {
+    func depthPipelineState() -> HeightfieldPipeline? {
         if let depthPipeline { return depthPipeline }
-        depthPipeline = RendererSharedSetup.makePipelineState(
-            device: device, label: "heightfield_depth", library: library,
-            vertexFunction: "heightfield_depth_vertex",
-            fragmentFunction: "depth_only_clip_fragment", depthPixelFormat: .depth32Float)
+        depthPipeline = makePipeline(
+            label: "heightfield_depth", vertex: "heightfield_depth_vertex",
+            skirtVertex: "heightfield_skirt_depth_vertex", fragment: "depth_only_clip_fragment",
+            depthPixelFormat: .depth32Float)
         return depthPipeline
     }
 
     /// The selection-mask pipeline: `heightfield_depth_vertex` + `selection_mask_fragment`,
     /// single-sample `.r8Uint` colour and no depth.
-    func selectionMaskPipelineState() -> MTLRenderPipelineState? {
+    func selectionMaskPipelineState() -> HeightfieldPipeline? {
         if let selectionMaskPipeline { return selectionMaskPipeline }
-        selectionMaskPipeline = RendererSharedSetup.makePipelineState(
-            device: device, label: "heightfield_selection_mask", library: library,
-            vertexFunction: "heightfield_depth_vertex",
-            fragmentFunction: "selection_mask_fragment",
+        selectionMaskPipeline = makePipeline(
+            label: "heightfield_selection_mask", vertex: "heightfield_depth_vertex",
+            skirtVertex: "heightfield_skirt_depth_vertex", fragment: "selection_mask_fragment",
             colorPixelFormat: RendererSharedSetup.selectionMaskPixelFormat,
             depthPixelFormat: .invalid)
         return selectionMaskPipeline
@@ -479,20 +510,51 @@ final class HeightfieldRenderCache {
     /// The stencil-mark pipeline of the selection outline: writes no colour, so the main pass
     /// stencil marks the silhouette.
     func stencilMarkPipelineState(sampleCount: Int, depthFormat: MTLPixelFormat)
-        -> MTLRenderPipelineState?
+        -> HeightfieldPipeline?
     {
         if let cached = stencilPipelinesBySamples[sampleCount] { return cached }
-        let descriptor = RendererSharedSetup.renderPipelineDescriptor(
-            label: "heightfield_stencil_mark", library: library,
-            vertexFunction: "heightfield_depth_vertex",
-            fragmentFunction: "depth_only_clip_fragment", colorPixelFormat: .bgra8Unorm,
-            depthPixelFormat: depthFormat, stencilPixelFormat: depthFormat,
-            sampleCount: sampleCount, blending: .disabled, vertexDescriptor: nil)
-        descriptor.colorAttachments[0].writeMask = []
-        stencilPipelinesBySamples[sampleCount] =
-            RendererSharedSetup
-            .makeRenderPipelineStateReporting(device: device, descriptor: descriptor)
-        return stencilPipelinesBySamples[sampleCount]
+        let device = device
+        let library = library
+        func make(vertex: String) -> MTLRenderPipelineState? {
+            let descriptor = RendererSharedSetup.renderPipelineDescriptor(
+                label: "heightfield_stencil_mark", library: library, vertexFunction: vertex,
+                fragmentFunction: "depth_only_clip_fragment", colorPixelFormat: .bgra8Unorm,
+                depthPixelFormat: depthFormat, stencilPixelFormat: depthFormat,
+                sampleCount: sampleCount, blending: .disabled, vertexDescriptor: nil)
+            descriptor.colorAttachments[0].writeMask = []
+            return
+                RendererSharedSetup
+                .makeRenderPipelineStateReporting(device: device, descriptor: descriptor)
+        }
+        guard let sheet = make(vertex: "heightfield_depth_vertex") else { return nil }
+        let pipeline = HeightfieldPipeline(
+            sheet: sheet, skirt: LazyPipeline { make(vertex: "heightfield_skirt_depth_vertex") })
+        stencilPipelinesBySamples[sampleCount] = pipeline
+        return pipeline
+    }
+
+    /// A pass's pipeline for the sheet (`vertex`) and, built on first use, for the skirt
+    /// (`skirtVertex`), which differ only in the vertex function.
+    private func makePipeline(
+        label: String, vertex: String, skirtVertex: String, fragment: String,
+        colorPixelFormat: MTLPixelFormat = .invalid, depthPixelFormat: MTLPixelFormat
+    ) -> HeightfieldPipeline? {
+        let device = device
+        let library = library
+        guard
+            let sheet = RendererSharedSetup.makePipelineState(
+                device: device, label: label, library: library, vertexFunction: vertex,
+                fragmentFunction: fragment, colorPixelFormat: colorPixelFormat,
+                depthPixelFormat: depthPixelFormat)
+        else { return nil }
+        return HeightfieldPipeline(
+            sheet: sheet,
+            skirt: LazyPipeline {
+                RendererSharedSetup.makePipelineState(
+                    device: device, label: label + "_skirt", library: library,
+                    vertexFunction: skirtVertex, fragmentFunction: fragment,
+                    colorPixelFormat: colorPixelFormat, depthPixelFormat: depthPixelFormat)
+            })
     }
 
     /// Creates or refreshes the GPU state of every visible heightfield body, drops the state of
@@ -541,7 +603,8 @@ final class HeightfieldRenderCache {
             let planView = HeightfieldView(
                 model: body.transform, view: view, projection: projection,
                 viewportHeight: viewportHeight, targetPixels: targetPixels,
-                forcedLevel: forcedLevel, clipPlanes: clipPlanes, latticePixels: latticeTarget)
+                forcedLevel: forcedLevel, clipPlanes: clipPlanes, latticePixels: latticeTarget,
+                skirt: field.skirt)
             let levels = state.computeLevels(view: planView)
             let plan = state.pack(
                 levels: levels, mask: levels.cameraVisible, pool: planPool,
@@ -895,6 +958,11 @@ final class HeightfieldGPU {
         let rows = HeightfieldLayout.drawTileCount(cells: field.height)
         let t = HeightfieldLayout.tileCells
         let range = field.heightRange
+        // The boxes the frustum and section planes cull by reach down to the skirt's base, so a wall
+        // is not culled with the tile it hangs from while it is still in view.
+        let skirt = view.skirt
+        let cullLower = skirt.map { min(range.lowerBound, $0.baseHeight) } ?? range.lowerBound
+        let cullUpper = skirt.map { max(range.upperBound, $0.baseHeight) } ?? range.upperBound
         let cs = field.cellSize
         let origin = field.origin
         let frustum = Frustum(viewProjection: view.projection * view.view)
@@ -923,10 +991,17 @@ final class HeightfieldGPU {
                 let hi = SIMD3(origin.x + x1 * cs.x, origin.y + y1 * cs.y, range.upperBound)
                 let local = BoundingBox(min: lo, max: hi)
                 let world = local.transformed(by: view.model)
+                // The sheet's box picks the level of detail; with a skirt the culling box is taller.
+                let cullWorld =
+                    skirt == nil
+                    ? world
+                    : BoundingBox(
+                        min: SIMD3(lo.x, lo.y, cullLower), max: SIMD3(hi.x, hi.y, cullUpper)
+                    ).transformed(by: view.model)
                 let index = ty * cols + tx
-                worldBoxes[index] = world
-                if view.cull, !frustum.intersects(world) { inFrustum[index] = false }
-                if Self.isClippedAway(world, by: view.clipPlanes) { unclipped[index] = false }
+                worldBoxes[index] = cullWorld
+                if view.cull, !frustum.intersects(cullWorld) { inFrustum[index] = false }
+                if Self.isClippedAway(cullWorld, by: view.clipPlanes) { unclipped[index] = false }
                 let centre = (lo + hi) * 0.5
                 let radius = simd_length(world.max - world.min) * 0.5
                 let viewCentre = modelView * SIMD4(centre, 1)
@@ -954,7 +1029,7 @@ final class HeightfieldGPU {
         return HeightfieldTileLevels(
             cols: cols, rows: rows, levels: levels, lattice: lattice, cameraVisible: visible,
             inFrustum: inFrustum, unclipped: unclipped, worldBoxes: worldBoxes,
-            worldCell: worldCell)
+            worldCell: worldCell, skirt: skirt)
     }
 
     /// Whether `box` lies wholly on the clipped side of one of `planes`.
@@ -1037,6 +1112,11 @@ final class HeightfieldGPU {
         }
         var perLevel = [[HeightfieldTileInstance]](
             repeating: [], count: HeightfieldLayout.levelCount)
+        // With a skirt, the tiles on each edge of the field again, per wall edge and level.
+        var perWall = [[[HeightfieldTileInstance]]](
+            repeating: [[HeightfieldTileInstance]](
+                repeating: [], count: HeightfieldLayout.levelCount),
+            count: tileLevels.skirt == nil ? 0 : 4)
         for ty in 0..<rows {
             for tx in 0..<cols where mask[ty * cols + tx] {
                 let own = Int(levels[ty * cols + tx])
@@ -1057,26 +1137,42 @@ final class HeightfieldGPU {
                     | corner(1, 1) << 21
                     | HeightfieldLayout.latticeBorders(
                         tx: tx, ty: ty, cols: cols, rows: rows, pitches: tileLevels.lattice) << 24
-                perLevel[own].append(
-                    HeightfieldTileInstance(
-                        origin: SIMD2(UInt32(tx * t), UInt32(ty * t)), levels: packed,
-                        lattice: UInt32(tileLevels.lattice[ty * cols + tx])))
+                let instance = HeightfieldTileInstance(
+                    origin: SIMD2(UInt32(tx * t), UInt32(ty * t)), levels: packed,
+                    lattice: UInt32(tileLevels.lattice[ty * cols + tx]))
+                perLevel[own].append(instance)
+                if !perWall.isEmpty {
+                    if tx == 0 { perWall[0][own].append(instance) }
+                    if tx == cols - 1 { perWall[1][own].append(instance) }
+                    if ty == 0 { perWall[2][own].append(instance) }
+                    if ty == rows - 1 { perWall[3][own].append(instance) }
+                }
             }
         }
-        let total = perLevel.reduce(0) { $0 + $1.count }
+        let sheetTotal = perLevel.reduce(0) { $0 + $1.count }
         var ranges: [(first: Int, count: Int)] = []
         var first = 0
         for group in perLevel {
             ranges.append((first, group.count))
             first += group.count
         }
+        // The wall instances follow the sheet's in the same buffer, edge by edge.
+        var wallRanges: [[(first: Int, count: Int)]] = []
+        for edge in perWall {
+            wallRanges.append(
+                edge.map { group in
+                    defer { first += group.count }
+                    return (first, group.count)
+                })
+        }
+        let total = first
         var buffer: MTLBuffer?
         if total > 0 {
             let stride = MemoryLayout<HeightfieldTileInstance>.stride
             buffer = pool.acquire(byteCount: total * stride)
             if let buffer {
                 var offset = 0
-                for group in perLevel where !group.isEmpty {
+                for group in perLevel + perWall.flatMap({ $0 }) where !group.isEmpty {
                     group.withUnsafeBytes {
                         (buffer.contents() + offset).copyMemory(
                             from: $0.baseAddress!, byteCount: $0.count)
@@ -1086,8 +1182,14 @@ final class HeightfieldGPU {
                 pool.release(buffer, after: commandBuffer)
             }
         }
+        var skirtPlan: HeightfieldSkirtPlan?
+        if let skirt = tileLevels.skirt {
+            skirtPlan = HeightfieldSkirtPlan(
+                skirt: skirt, wallRanges: wallRanges, drawsBase: skirt.drawsBase && sheetTotal > 0)
+        }
         return HeightfieldDrawPlan(
-            instanceBuffer: buffer, ranges: ranges, levelHistogram: perLevel.map(\.count))
+            instanceBuffer: buffer, ranges: ranges, levelHistogram: perLevel.map(\.count),
+            skirt: skirtPlan)
     }
 
     /// The camera's plan: the tiles it sees, each at its level of detail.
@@ -1113,9 +1215,11 @@ final class HeightfieldGPU {
             params: HeightfieldDrawParams(
                 size: SIMD2(UInt32(field.width), UInt32(field.height)), level: 0, quads: 0,
                 cellSize: field.cellSize, origin: field.origin,
-                rampMode: rampSpace == .linear ? 6 : 2),
+                rampMode: rampSpace == .linear ? 6 : 2,
+                baseHeight: plan.skirt?.skirt.baseHeight ?? 0),
             indexBuffers: shared.indexBuffers, indexCounts: shared.indexCounts,
-            pickPipeline: shared.pickPipeline, latticePickPipeline: shared.latticePickPipeline)
+            pickPipeline: shared.pickPipeline, latticePickPipeline: shared.latticePickPipeline,
+            skirtShared: shared.skirt)
     }
 
     // MARK: Test support

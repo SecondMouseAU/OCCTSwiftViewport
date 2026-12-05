@@ -229,7 +229,7 @@ extension RendererSharedSetup {
         commandBuffer: MTLCommandBuffer, mask: MTLTexture, draws: [SelectionMaskDraw],
         pipelines: SelectionMaskPipelines, uniforms: Uniforms,
         heightfieldDraws: [HeightfieldMaskDraw] = [],
-        heightfieldPipeline: MTLRenderPipelineState? = nil
+        heightfieldPipeline: HeightfieldPipeline? = nil
     ) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = mask

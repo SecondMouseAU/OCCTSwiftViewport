@@ -93,9 +93,10 @@ public enum SceneRaycast {
             // Early-out: no triangle in this body can be closer
             if aabbEntry > bestDistance { break }
 
-            // A heightfield walks its grid instead of testing triangles.
+            // A heightfield walks its grid instead of testing triangles, and tests its skirt, if
+            // it has one, as the renderer draws it.
             if let field = body.heightfield {
-                if let hit = field.raycast(
+                if let hit = field.raycastWithSkirt(
                     origin: localRay.origin, direction: localRay.direction),
                     hit.distance * tScale < bestDistance
                 {

@@ -47,16 +47,18 @@ extension ViewportBody {
 
     /// The first hit of a world-space `ray` on this body's heightfield, through its `transform`.
     ///
-    /// Maps the ray into the field's space, walks the full-resolution grid (`Heightfield.raycast`)
-    /// and returns the hit as a world-space point with the cell it lies in. `nil` when the body
-    /// has no heightfield, its transform is not invertible, or the ray misses the field. The
-    /// shared ray-to-field step of `ViewportController.refinePick(_:ndc:bodies:)` and
+    /// Maps the ray into the field's space, walks the full-resolution grid (`Heightfield.raycast`),
+    /// and with a ``Heightfield/skirt`` tests its walls and base too, and returns the hit as a
+    /// world-space point with the cell it lies in and the part of the field it is on. `nil` when
+    /// the body has no heightfield, its transform is not invertible, or the ray misses the field.
+    /// The shared ray-to-field step of `ViewportController.refinePick(_:ndc:bodies:)` and
     /// `ViewportController.handleMeasurementPick(result:ndc:bodies:aspectRatio:)`.
     func heightfieldHit(ray: Ray) -> (point: SIMD3<Float>, hit: HeightfieldHit)? {
         guard let field = heightfield,
             let (local, scale) = SceneRaycast.localRay(ray, transform: transform),
-            let walk = field.raycast(origin: local.origin, direction: local.direction),
-            let hit = field.hit(cellIndex: walk.cell.y * field.width + walk.cell.x)
+            let walk = field.raycastWithSkirt(origin: local.origin, direction: local.direction),
+            let hit = field.hit(
+                cellIndex: walk.cell.y * field.width + walk.cell.x, part: walk.part)
         else { return nil }
         // `walk.distance` is along the unit local ray; `scale` converts it to world units.
         return (ray.origin + ray.direction * (walk.distance * scale), hit)

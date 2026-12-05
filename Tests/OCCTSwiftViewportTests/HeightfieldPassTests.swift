@@ -107,7 +107,7 @@ struct HeightfieldPassTests {
                 commandBuffer.makeRenderCommandEncoder(
                     descriptor: pass(depth: shadedDepth, color: color)))
             enc.setDepthStencilState(depthState)
-            enc.setRenderPipelineState(shadedPipelines.shaded)
+            enc.setRenderPipelineState(shadedPipelines.shaded.sheet)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
             enc.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
             enc.setFragmentBytes(&bodyUniforms, length: MemoryLayout<BodyUniforms>.size, index: 2)

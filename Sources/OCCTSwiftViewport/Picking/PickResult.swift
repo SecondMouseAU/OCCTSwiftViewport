@@ -199,13 +199,20 @@ public struct PickResult: Sendable, Equatable {
         layerMap: [String: PickLayer], legacyWrapped: Bool, heightfields: [String: Heightfield]
     ) {
         guard let decoded, let bodyID = indexMap[Int(decoded.objectIndex)] else { return nil }
-        self.heightfield =
-            decoded.kind == .face
-            ? heightfields[bodyID]?.hit(cellIndex: decoded.primitiveIndex) : nil
+        // A heightfield's primitive is its cell index, with the part of the field (the sheet, a
+        // skirt wall or the skirt's base) in the two bits above it.
+        var primitiveIndex = decoded.primitiveIndex
+        if decoded.kind == .face, let field = heightfields[bodyID] {
+            let split = PickEncoding.splitHeightfieldPrimitive(primitiveIndex)
+            self.heightfield = field.hit(cellIndex: split.cellIndex, part: split.part)
+            primitiveIndex = split.cellIndex
+        } else {
+            self.heightfield = nil
+        }
 
         self.bodyID = bodyID
         self.bodyIndex = Int(decoded.objectIndex)
-        self.triangleIndex = decoded.primitiveIndex
+        self.triangleIndex = primitiveIndex
         self.kind = decoded.kind
         self.pickValue = pickValue
         self.pickLayer = layerMap[bodyID] ?? .userGeometry
@@ -219,7 +226,9 @@ public struct PickResult: Sendable, Equatable {
             bodyID: bodyID, bodyIndex: bodyIndex, triangleIndex: hit.cellIndex, kind: kind,
             pickValue: PickEncoding.encode(
                 objectIndex: UInt32(truncatingIfNeeded: bodyIndex),
-                primitiveIndex: UInt32(truncatingIfNeeded: hit.cellIndex), kind: kind),
+                primitiveIndex: PickEncoding.heightfieldPrimitive(
+                    cellIndex: hit.cellIndex, part: hit.part),
+                kind: kind),
             pickLayer: pickLayer, heightfield: hit, legacyWrapped: legacyWrapped)
     }
 
