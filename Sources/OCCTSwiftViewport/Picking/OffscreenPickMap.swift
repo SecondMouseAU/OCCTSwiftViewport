@@ -83,6 +83,41 @@ public struct OffscreenPickMap: Sendable {
         return ViewportController.applySelectionFilter(results, filter: selectionFilter)
     }
 
+    /// As `pickRegion(_:)`, ordered nearest first to `pixel`, each primitive with the pixel it is
+    /// nearest at (issue #275).
+    ///
+    /// The headless `ViewportRenderer.performRegionPick(rect:around:completion:)`: the same
+    /// primitives `pickRegion(_:)` returns for `rect`, filtered by `selectionFilter` the same
+    /// way, in the order `RegionPickHit` defines (Euclidean distance in render pixels from the
+    /// `pixel` to each primitive's nearest visible pixel in the rectangle; ties to the top, then
+    /// the left).
+    ///
+    /// ```swift
+    /// let map = renderer.renderPickMap(bodies: bodies, options: options)
+    /// let tap = SIMD2(412, 233)
+    /// let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 2 * 22 + 1, height: 2 * 22 + 1)
+    /// let nearestFirst = map?.pickRegion(square, around: tap) ?? []
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - rect: The rectangle to read, in render pixels, clamped to the render.
+    ///   - pixel: The pixel to measure from. It may lie outside `rect` or the render and is never
+    ///     clamped, so the distances are measured to where it is. Any point is accepted: a
+    ///     coordinate beyond ±2^30 is treated as exactly ±2^30, which orders the same as the
+    ///     real point for any drawable Metal can make.
+    /// - Returns: One hit per distinct primitive under `rect`, nearest `pixel` first; `[]` for a
+    ///   rectangle that misses the render or covers only background.
+    public func pickRegion(_ rect: CGRect, around pixel: SIMD2<Int>) -> [RegionPickHit] {
+        guard
+            let region = ViewportRenderer.clampRegionPickRect(
+                rect, textureWidth: width, textureHeight: height)
+        else { return [] }
+        let hits = RegionPickHit.nearestFirst(
+            texels(in: region), width: region.width, origin: SIMD2(region.x, region.y),
+            around: pixel, indexMap: indexMap, layerMap: layerMap, heightfields: heightfields)
+        return RegionPickHit.filtered(hits, by: selectionFilter)
+    }
+
     // MARK: - Private
 
     private func exactPick(at pixel: SIMD2<Int>) -> PickResult? {

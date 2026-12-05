@@ -417,6 +417,26 @@ public func performRegionPick(
 
 The offscreen `performRegionPick(rect:completion:)`: every distinct primitive under `rect` (render pixels, clamped to the render), in scan order of first appearance, filtered by `options.selectionFilter`. Occlusion-aware and pixel-accurate; `[]` for a rectangle that misses the render or covers only background.
 
+#### `performRegionPick(bodies:rect:around:options:)`
+
+```swift
+public func performRegionPick(
+    bodies: [ViewportBody],
+    rect: CGRect,
+    around: SIMD2<Int>,
+    options: OffscreenRenderOptions = .init()
+) -> [RegionPickHit]
+```
+
+The same primitives, nearest first (#275): ordered by the distance from `around` (render pixels, never clamped, may lie outside `rect`) to the pixel of `rect` where each shows nearest, each with that pixel, as `ViewportRenderer.performRegionPick(rect:around:completion:)` returns them. The order, the tie-break and the nearest pixel of a partly hidden primitive are defined under [Nearest first](Picking.md#nearest-first). Synchronous, and it renders the pick pass on every call; for several taps of one scene call `renderPickMap(bodies:options:)` once and use `pickRegion(_:around:)`.
+
+```swift
+let map = renderer.renderPickMap(bodies: bodies, options: options)
+let tap = SIMD2(412, 233)
+let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 2 * 22 + 1, height: 2 * 22 + 1)
+let candidates = map?.pickRegion(square, around: tap) ?? []  // nearest the tap first
+```
+
 **Example, matching what a live viewport shows:**
 
 ```swift
@@ -445,6 +465,7 @@ The pick texture of one offscreen render, on the CPU. Its methods decode through
 | `selectionFilter` | Filter picks pass through (`options.selectionFilter`). |
 | `func pick(at: SIMD2<Int>) -> PickResult?` | The exact pixel (clamped to the render) when `pickRadius` is `0`, else the best hit in the neighbourhood. Filtered. |
 | `func pickRegion(_: CGRect) -> [PickResult]` | Distinct primitives under the rectangle, in scan order of first appearance. Filtered. |
+| `func pickRegion(_: CGRect, around: SIMD2<Int>) -> [RegionPickHit]` | The same primitives nearest first to `around`, each with the pixel it is nearest at (see [Nearest first](Picking.md#nearest-first)). Filtered. |
 
 ---
 

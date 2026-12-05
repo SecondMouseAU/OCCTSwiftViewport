@@ -53,7 +53,7 @@ parent: API Reference
 | [Configuration](Configuration.md) | `ViewportConfiguration`, `RenderingQuality`, `RenderLayer`, `PickingConfiguration`, `ClipPlane` |
 | [Display & Lighting](Display-Lighting.md) | `DisplayMode`, `LightingConfiguration`, `LightSettings` |
 | [Materials](Materials.md) | `PBRMaterial`, `MaterialLibrary`, `NamedMaterial`, `HDRLoader` |
-| [Picking & Selection](Picking.md) | `PickResult`, `PrimitiveKind`, `PickLayer`, `PickResultFilter`, `SceneRaycast`, `RaycastHit`, `Ray`, `ProjectionUtility` |
+| [Picking & Selection](Picking.md) | `PickResult`, `RegionPickHit`, `PrimitiveKind`, `PickLayer`, `PickResultFilter`, `SceneRaycast`, `RaycastHit`, `Ray`, `ProjectionUtility` |
 | [Heightfield](Heightfield.md) | `Heightfield`, `HeightfieldRegion`, `HeightfieldHit`, `HeightfieldPrecision`, `HeightfieldError`, `ViewportBody.heightfield`, `PickResult.heightfield`, `ViewportController.refinePick` |
 | [Rendering](Rendering.md) | `ViewportRenderer`, `OffscreenRenderer`, `OffscreenRenderOptions`, `OffscreenRenderError`, `OffscreenPickMap`, `OrthoBounds` |
 | [ViewCube](ViewCube.md) | `NavigationCube`, `NavigationCubeView`, `ViewCubeView`, `ViewCubeRegion`, `ViewCubeFace`, `ViewCubePosition` |

@@ -2042,6 +2042,29 @@ public final class OffscreenRenderer: Sendable {
         renderPickMap(bodies: bodies, options: options)?.pickRegion(rect) ?? []
     }
 
+    /// The nearest-first form of `performRegionPick(bodies:rect:options:)` (issue #275): the same
+    /// primitives, ordered by distance from `around`, each with the pixel it is nearest at.
+    ///
+    /// The offscreen counterpart of `ViewportRenderer.performRegionPick(rect:around:completion:)`;
+    /// `RegionPickHit` defines the order. Synchronous; see `performPick(bodies:at:options:)`.
+    ///
+    /// - Parameters:
+    ///   - bodies: The bodies to render the pick pass of.
+    ///   - rect: The rectangle to read, in render pixels, clamped to the render.
+    ///   - around: The pixel to measure from, in render pixels. It may lie outside `rect` or the
+    ///     render and is never clamped. Any point is accepted: a coordinate beyond ±2^30 is
+    ///     treated as exactly ±2^30, which orders the same as the real point for any drawable
+    ///     Metal can make.
+    ///   - options: The render options; `width` and `height` size the pick texture.
+    /// - Returns: One hit per distinct primitive under `rect`, nearest `around` first; `[]` for a
+    ///   rectangle that misses the render, covers only background, or a failed render.
+    public func performRegionPick(
+        bodies: [ViewportBody], rect: CGRect, around: SIMD2<Int>,
+        options: OffscreenRenderOptions = .init()
+    ) -> [RegionPickHit] {
+        renderPickMap(bodies: bodies, options: options)?.pickRegion(rect, around: around) ?? []
+    }
+
     // MARK: - Private
 
     /// Single-sample colour + depth targets for the SSAO / silhouette composite, or `nil` if they

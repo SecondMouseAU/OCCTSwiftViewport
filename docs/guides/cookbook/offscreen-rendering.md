@@ -400,6 +400,11 @@ let map = renderer.renderPickMap(bodies: bodies, options: options)
 
 let hit = map?.pick(at: SIMD2(512, 384))               // exact pixel, or the pickRadius square
 let inside = map?.pickRegion(CGRect(x: 100, y: 100, width: 300, height: 200))  // distinct primitives
+
+// Nearest the point first, each with the pixel it is nearest at, for a fingertip-sized square:
+let tap = SIMD2(512, 384)
+let square = CGRect(x: tap.x - 22, y: tap.y - 22, width: 2 * 22 + 1, height: 2 * 22 + 1)
+let candidates = map?.pickRegion(square, around: tap)
 ```
 
 `PickResult.bodyID` names the body and `triangleIndex` the face, edge or vertex, exactly as in

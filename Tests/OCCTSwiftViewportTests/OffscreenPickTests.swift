@@ -186,6 +186,15 @@ struct PickParityRig {
         return ViewportController.applySelectionFilter(results, filter: controller.selectionFilter)
     }
 
+    /// The nearest-first region pick through the controller (#275), filtered as it filters.
+    func liveRegionHits(_ rect: CGRect, around: SIMD2<Int>) async -> [RegionPickHit] {
+        await withCheckedContinuation { continuation in
+            controller.performRegionPick(pixelRect: rect, around: around) {
+                continuation.resume(returning: $0)
+            }
+        }
+    }
+
     func pickMap(_ options: OffscreenRenderOptions? = nil) -> OffscreenPickMap? {
         offscreen.renderPickMap(bodies: bodies, options: options ?? self.options)
     }
@@ -206,6 +215,12 @@ struct PickParityRig {
         current.appearance = .light
         return current
     }
+
+    /// The points `compare` orders the region picks around: inside, at both corners, off the
+    /// frame.
+    static let nearestAround: [SIMD2<Int>] = [
+        SIMD2(48, 48), SIMD2(30, 60), SIMD2(0, 0), SIMD2(95, 95), SIMD2(-12, 70),
+    ]
 
     /// What sampling every `step`th pixel of both renderers found.
     struct Comparison {
@@ -271,6 +286,33 @@ struct PickParityRig {
                 comparison.mismatches.append(
                     "region \(rect): offscreen \(offscreenResults.map { describe($0) }), "
                         + "live \(liveResults.map { describe($0) })")
+            }
+            // Nearest first (#275): both paths order alike, and only order and the pixel are new.
+            for around in Self.nearestAround {
+                let offscreenHits = map.pickRegion(rect, around: around)
+                let liveHits = await liveRegionHits(rect, around: around)
+                comparison.checked += 1
+                if offscreenHits != liveHits {
+                    comparison.mismatches.append(
+                        "nearest-first \(rect) around \(around): offscreen "
+                            + "\(offscreenHits.map { describe($0.result) }), live "
+                            + "\(liveHits.map { describe($0.result) })")
+                }
+                if Set(liveHits.map(\.result.pickValue)) != Set(liveResults.map(\.pickValue))
+                    || liveHits.count != liveResults.count
+                {
+                    comparison.mismatches.append(
+                        "nearest-first \(rect) around \(around) holds other primitives than the "
+                            + "plain region pick")
+                }
+                let ordered = zip(liveHits, liveHits.dropFirst()).allSatisfy { a, b in
+                    (a.distanceSquared, a.pixel.y, a.pixel.x)
+                        < (b.distanceSquared, b.pixel.y, b.pixel.x)
+                }
+                if !ordered {
+                    comparison.mismatches.append(
+                        "nearest-first \(rect) around \(around) is not in distance order")
+                }
             }
         }
         return comparison
