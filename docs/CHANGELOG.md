@@ -4,6 +4,83 @@ All notable changes to OCCTSwiftViewport are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.6] - 2026-12-07
+
+Makes a heightfield's skirt about a tenth as costly, and lets the edge line style, the silhouettes, the
+selection and hover theme, the background colours, the grid style and the axes change on a live
+controller. One output change to read about: a frame that shows a skirt from outside can differ from
+1.3.5's by a pixel or two at the block's silhouette. Nothing is source-incompatible.
+
+### Changed (read before upgrading)
+- **A heightfield's skirt costs about a tenth of what it did** (#284). The far-facing walls and the base
+  are no longer drawn in the opaque shaded pass or the SSAO/silhouette depth prepass where nothing can
+  show through them, which is whenever the camera is outside the block, no section plane is active and
+  the base is below the sheet. On a 2000 x 2000 field at the default settings the skirt added about
+  0.5 ms of GPU on an M4 and now adds about 0.05 ms. A section plane, a camera inside or close to the
+  block, a translucent block (`opacity < 1`, `.xray`) and the overlay layer draw everything as before,
+  and the shadow, pick and selection-mask passes are unchanged. **Seen from outside, a frame can differ
+  from 1.3.5's in a pixel or two at the block's silhouette:** of 90 compared frames, 74 are byte-identical
+  (every section-plane, camera-inside, translucent, overlay and x-ray frame, and both pick maps) and the
+  other 16 differ in 1 or 2 pixels each, 20 pixels in all. A field with no skirt draws, picks and compiles
+  as before (frames and pick maps of 38 scenes are byte-identical). Measured on an M4 Mac only; not
+  verified on an iPad, an iPhone or any other GPU, and no GPU capture was taken.
+
+### Added
+- **The edge line style changes on a live controller** (#286). `ViewportController` publishes
+  `edgeLineConfiguration` (width, dash pattern and `useQuadExpansion`), starting from
+  `ViewportConfiguration.edgeLineConfiguration`. A line-width or dashed-line control sets
+  `controller.edgeLineConfiguration = EdgeLineConfiguration(width: 2, dashPattern: .dashed)` instead of
+  recreating the controller, which would lose the camera, the selection and the hover state. It styles a
+  body's edges (edge-only and overlay-layer bodies too), analytic arcs and the heightfield lattice, in
+  the live renderer and in `OffscreenRenderOptions(matching:)`, and the pick footprint that follows the
+  drawn width follows it. The change reaches the next frame drawn, and the pick footprint from the first
+  pick after that frame. `configuration` keeps the creation-time value.
+- **The silhouette settings change on a live controller** (#288). `ViewportController` publishes
+  `enableSilhouettes`, `silhouetteThickness` and `silhouetteIntensity`, each starting from the matching
+  `ViewportConfiguration` field, and both renderers read them each frame, so an "outline the model"
+  toggle is `controller.enableSilhouettes.toggle()`. `OffscreenRenderOptions(matching:)` copies the live
+  values. The MetalDemo silhouette toggle drives the live setting (the demo was not built for this
+  release).
+- **The selection and hover theme and the background colours change on a live controller** (#287).
+  `ViewportController` publishes `selectionTint`, `hoverTint`, `selectionOutline`, `hoverOutline`,
+  `backgroundColor` and `darkModeBackgroundColor`, each starting from the matching `ViewportConfiguration`
+  field. A host with a theme switch or a user-chosen selection colour assigns them, for example
+  `controller.selectionTint = SelectionTintStyle(color: accent, strength: 0.2)`. `MetalViewportView`
+  follows a background change in both the light and the dark appearance through the new
+  `ViewportController.resolvedBackgroundColor(isDark:)`, with no redraw forced by hand. A tint or outline
+  change shows from the next frame drawn; a background change shows at SwiftUI's next update of the view.
+  `OffscreenRenderOptions(matching:)` copies the live values and still resolves the dark colour by its
+  `appearance`.
+- **The grid style and the axes change on a live controller** (#285). `ViewportController` publishes
+  `gridStyle`, `axisLength`, `axisRadius` and `axisStyle`, as `gridSize`, `gridBaseSpacing` and
+  `gridSubdivisions` already did. An app that lets the user switch the grid between `.plane` and `.dots`,
+  or sizes the axes to the model it just opened, sets `controller.gridStyle = .dots` or
+  `controller.axisLength = 250`. `axisLength` and `axisRadius` are optional: `nil` is automatic
+  (scene-sized length, 1 % radius), and writing `nil` goes back to it. Changing `axisStyle` changes what an
+  automatic `axisRadius` is. `OffscreenRenderOptions(matching:)` copies the live values, and in
+  orthographic the controller keeps its eye in front of the axes it now draws.
+
+  For all four, `configuration` is unchanged and keeps the creation-time values, and a controller that
+  never changes these settings draws and picks as in 1.3.5: frames and pick maps were compared against the
+  previous commit for each, byte for byte. The one exception is the orthographic `.dots` grid, which could
+  not be compared that way because its frames were reported to vary from run to run on `main` as well
+  (#297, not yet confirmed). Not verified on a device, on iOS or visionOS, or against a running
+  `MTKView`'s presented pixels.
+
+### Note
+- **Depth of field needs SSAO or silhouettes** (#295, not changed in this release). Depth of field is
+  applied in the same composite pass as SSAO and the silhouettes, which the live renderer runs only while
+  one of them is on (and not in `.wireframe` or `.unlit`). With both off, `enableDepthOfField` changes
+  nothing. This was already so for a controller created with both off; the live silhouette setting makes
+  it easier to reach, since `enableSilhouettes` can now be switched off under a running depth of field.
+  The behaviour is pinned by a test and documented.
+
+### Docs
+- `docs/reference/Views.md` and `Configuration.md` cover each live setting and which `ViewportController`
+  property drives it; `docs/reference/Heightfield.md` gains "Culling the far faces" with the conditions,
+  the measurements and what was not measured. The cookbook's getting-started, offscreen, picking and
+  heightfield pages follow.
+
 ## [1.3.5] - 2026-12-06
 
 Fixes a host that died when the module's resource bundle was not beside its executable, lets the pick
