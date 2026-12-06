@@ -1434,7 +1434,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             )
         }
         // Quad-expanded edges (body edges, arcs, overlay edges) and their pick footprints.
-        let frameEdgeConfig = controller.configuration.edgeLineConfiguration
+        let frameEdgeConfig = controller.edgeLineConfiguration
         let edgeViewportSize = SIMD2<Float>(Float(drawableSize.width), Float(drawableSize.height))
 
         let bodies = bodiesBinding.wrappedValue
@@ -1891,7 +1891,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     edgeBodyUniforms.metallic = -1.0
                 }
 
-                let edgeConfig = controller.configuration.edgeLineConfiguration
+                // The frame's one read of the style, as the arcs, overlay edges and lattice take.
+                let edgeConfig = frameEdgeConfig
                 let useQuadExpansion = edgeConfig.useQuadExpansion
 
                 if useQuadExpansion,

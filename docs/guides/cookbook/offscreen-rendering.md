@@ -21,6 +21,9 @@ controller:
 let options = OffscreenRenderOptions(matching: controller, width: 1024, height: 768)
 ```
 
+The options take the controller's live settings as they are now, so the edge line width and dash a host
+sets on `controller.edgeLineConfiguration` show in the snapshot.
+
 `renderingQuality` works as live: `.enhanced` tessellates curved surfaces with PN triangles
 and `.maximum` does the same in mesh shaders on Apple9 GPUs, with a fixed (never load-governed) factor so
 the output is reproducible. The headless path does not do TAA or depth of field; see

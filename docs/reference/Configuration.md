@@ -463,7 +463,7 @@ How far apart the lines of a [`Heightfield`](Heightfield.md)'s lattice are on sc
 public var edgeLineConfiguration: EdgeLineConfiguration  // default: .default
 ```
 
-Width and dash pattern for body edge polylines (wireframe, shaded-with-edges and x-ray modes). See [`EdgeLineConfiguration`](#edgelineconfiguration).
+Width and dash pattern for body edge polylines (wireframe, shaded-with-edges and x-ray modes). See [`EdgeLineConfiguration`](#edgelineconfiguration). This is the controller's starting value: [`ViewportController.edgeLineConfiguration`](Views.md#edgelineconfiguration) changes it live, and is what the renderers read.
 
 **Example — thick dashed edges:**
 
@@ -917,7 +917,7 @@ The defaults are the values the shader used to hard-code, so a configuration tha
 public struct EdgeLineConfiguration: Sendable
 ```
 
-Controls how body edges are drawn: polyline `edges`, analytic `arcs` (sampled each frame, with the dash pattern running continuously round the arc) and the edges of `RenderLayer.overlay` bodies. With `useQuadExpansion` on (the default), each edge segment is expanded into a screen-aligned quad, which is what makes widths other than 1 px and dash patterns possible. Width is constant in screen space regardless of camera distance. Both `ViewportRenderer` (via `ViewportConfiguration.edgeLineConfiguration`) and `OffscreenRenderer` (via `OffscreenRenderOptions.edgeLineConfiguration`) honour it.
+Controls how body edges are drawn: polyline `edges`, analytic `arcs` (sampled each frame, with the dash pattern running continuously round the arc) and the edges of `RenderLayer.overlay` bodies. With `useQuadExpansion` on (the default), each edge segment is expanded into a screen-aligned quad, which is what makes widths other than 1 px and dash patterns possible. Width is constant in screen space regardless of camera distance. Both `ViewportRenderer` (via `ViewportController.edgeLineConfiguration`, which starts from `ViewportConfiguration.edgeLineConfiguration` and can change while the viewport runs) and `OffscreenRenderer` (via `OffscreenRenderOptions.edgeLineConfiguration`, which `init(matching:)` copies from the controller's live value) honour it.
 
 Quad edges are shaded like native ones: `ViewportController.edgeIntensity` (or `OffscreenRenderOptions.edgeIntensity`) dims and depth-fades them (the fade is linear in view distance from the near to the far clip plane), and they are depth-biased toward the viewer so an edge lying on a face is not lost to it. The bias grows with the line width: each edge vertex is pulled toward the viewer by twice (half the width + 1 px), measured as world distance per pixel at its depth, so a wide edge keeps its full width on faces tilted up to about 63° from the view plane. Only a face less than that distance in front of an edge can let it show through.
 
