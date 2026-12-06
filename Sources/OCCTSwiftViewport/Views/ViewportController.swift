@@ -178,6 +178,32 @@ public final class ViewportController: ObservableObject {
     /// Maximum DoF blur radius in pixels.
     @Published public var dofMaxBlurRadius: Float = 8.0
 
+    /// Whether screen-space edge silhouettes are drawn, adjustable live.
+    ///
+    /// Starts at `configuration.enableSilhouettes` (`true`). The renderers read it, with
+    /// `silhouetteThickness` and `silhouetteIntensity`, for each frame they draw, so a change
+    /// reaches the next frame and turning it off and on again restores the frame it had; the
+    /// headless counterpart follows through `OffscreenRenderOptions(matching:width:height:)`.
+    /// Silhouettes are drawn by the same composite pass that applies SSAO and depth of field. The
+    /// live renderer runs it only while SSAO or silhouettes is on and the display mode shows
+    /// surfaces, so `.wireframe` and `.unlit` draw no silhouettes whatever this says, and with
+    /// SSAO off, depth of field shows only while this is on. See
+    /// `ViewportConfiguration.enableSilhouettes`.
+    @Published public var enableSilhouettes: Bool
+
+    /// Silhouette edge thickness, adjustable live (1 = normal, 2 = thick).
+    ///
+    /// Starts at `configuration.silhouetteThickness` (1). Not clamped, as the configuration's is
+    /// not; it has no effect while `enableSilhouettes` is `false`.
+    @Published public var silhouetteThickness: Float
+
+    /// Silhouette edge darkness, adjustable live (0 = invisible, 1 = fully dark).
+    ///
+    /// Starts at `configuration.silhouetteIntensity` (0.7). Not clamped, as the configuration's is
+    /// not; it has no effect while `enableSilhouettes` is `false`. At 0 with `enableSilhouettes`
+    /// on the composite pass still runs, as it does for a controller created with 0.
+    @Published public var silhouetteIntensity: Float
+
     /// Debug: disable screen-space curvature enhancement in shaded fragment.
     @Published public var debugDisableCurvature: Bool = false
 
@@ -261,7 +287,8 @@ public final class ViewportController: ObservableObject {
     ///
     /// Fixed for the controller's lifetime. A setting the controller publishes (`showGrid`,
     /// `displayMode`, `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`, `gridSize`,
-    /// `gridBaseSpacing`, `gridSubdivisions` and the others above) starts from the matching field
+    /// `gridBaseSpacing`, `gridSubdivisions`, `enableSilhouettes`, `silhouetteThickness`,
+    /// `silhouetteIntensity` and the others above) starts from the matching field
     /// of this value and is then read from the controller, so changing it there is what takes
     /// effect, while this value keeps what the controller started with. A field with no live
     /// property is read from here for the controller's lifetime.
@@ -326,6 +353,9 @@ public final class ViewportController: ObservableObject {
         self.dofAperture = configuration.dofAperture
         self.dofFocalDistance = configuration.dofFocalDistance
         self.dofMaxBlurRadius = configuration.dofMaxBlurRadius
+        self.enableSilhouettes = configuration.enableSilhouettes
+        self.silhouetteThickness = configuration.silhouetteThickness
+        self.silhouetteIntensity = configuration.silhouetteIntensity
         self.enableTAA = configuration.enableTAA
         self.taaBlendFactor = configuration.taaBlendFactor
         self.edgeLineConfiguration = configuration.edgeLineConfiguration

@@ -1898,9 +1898,10 @@ struct SpikeView: View {
     private var debugRenderingSection: some View {
         Section("Debug Rendering") {
             Toggle("1. Disable SSAO + Silhouettes", isOn: Binding(
-                get: { !controller.lightingConfiguration.enableSSAO && !controller.configuration.enableSilhouettes },
+                get: { !controller.lightingConfiguration.enableSSAO && !controller.enableSilhouettes },
                 set: { disabled in
                     controller.lightingConfiguration.enableSSAO = !disabled
+                    controller.enableSilhouettes = !disabled
                 }
             ))
             Toggle("2. Disable Edges (Shaded Only)", isOn: Binding(

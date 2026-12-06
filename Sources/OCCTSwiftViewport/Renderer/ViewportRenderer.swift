@@ -1475,7 +1475,11 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             ? Frustum(viewProjection: viewProjection)
             : nil
 
-        let silhouettesEnabled = controller.configuration.enableSilhouettes
+        // The silhouette settings are live (#288): read from the controller once for the frame, so
+        // the gate below and the composite parameters further down cannot see different values.
+        let silhouettesEnabled = controller.enableSilhouettes
+        let silhouetteThickness = controller.silhouetteThickness
+        let silhouetteIntensity = controller.silhouetteIntensity
         // Unlit mode bypasses the SSAO/silhouette composite pass entirely (issue #77). Tone
         // mapping no longer lives in that pass; `shaded_fragment` applies it to lit surfaces
         // on every frame and skips it for unlit bodies.
@@ -2760,7 +2764,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             // SSAO occlusion + depth-aware blur (#188), into textures the composite reads. Skipped
             // (and its textures released) unless SSAO is on: the composite also runs for
             // silhouettes alone, and then multiplies in no occlusion.
-            let silhouetteConfig = controller.configuration
             let dofEnabled = controller.enableDepthOfField
             var dofFocalDist = controller.dofFocalDistance
             if dofEnabled && dofFocalDist == 0 {
@@ -2779,10 +2782,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 intensity: lighting.enableSSAO ? lighting.ssaoIntensity : 0.0,
                 nearPlane: nearPlane,
                 farPlane: farPlane,
-                silhouetteThickness: silhouetteConfig.enableSilhouettes
-                    ? silhouetteConfig.silhouetteThickness : 0.0,
-                silhouetteIntensity: silhouetteConfig.enableSilhouettes
-                    ? silhouetteConfig.silhouetteIntensity : 0.0,
+                silhouetteThickness: silhouettesEnabled ? silhouetteThickness : 0.0,
+                silhouetteIntensity: silhouettesEnabled ? silhouetteIntensity : 0.0,
                 pixelsPerUnit: projMatrix.columns.1.y * Float(h) * 0.5,
                 orthographic: cameraState.isOrthographic ? 1.0 : 0.0,
                 dofAperture: controller.dofAperture,

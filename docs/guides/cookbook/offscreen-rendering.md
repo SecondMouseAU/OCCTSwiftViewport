@@ -24,6 +24,8 @@ let options = OffscreenRenderOptions(matching: controller, width: 1024, height: 
 The options take the controller's live settings as they are now, so the edge line width and dash a host
 sets on `controller.edgeLineConfiguration` show in the snapshot.
 
+The silhouette settings (`enableSilhouettes`, `silhouetteThickness`, `silhouetteIntensity`) are copied as the controller has them now, so a snapshot taken after the user toggled "outline the model" shows what the viewport shows.
+
 `renderingQuality` works as live: `.enhanced` tessellates curved surfaces with PN triangles
 and `.maximum` does the same in mesh shaders on Apple9 GPUs, with a fixed (never load-governed) factor so
 the output is reproducible. The headless path does not do TAA or depth of field; see

@@ -199,7 +199,7 @@ public init(
 public init(matching controller: ViewportController, width: Int, height: Int)
 ```
 
-`init(matching:width:height:)` copies everything the offscreen path honours from a live controller: camera, display mode, lighting, grid and axes, edge intensity, clip planes, selection and hover, the controller's `selectionFilter`, and the relevant `ViewportConfiguration` fields (background colour, MSAA, grid style, edge lines, selection and hover outline styles, silhouettes, normal smoothing). The settings the controller publishes as live properties are copied as they are now, not as the controller was created with: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds` and `edgeLineConfiguration`. Measurements are not copied.
+`init(matching:width:height:)` copies everything the offscreen path honours from a live controller: camera, display mode, lighting, grid and axes, edge intensity, clip planes, selection and hover, the controller's `selectionFilter`, and the relevant `ViewportConfiguration` fields (background colour, MSAA, grid style, edge lines, selection and hover outline styles, silhouettes, normal smoothing). The settings the controller publishes as live properties are copied as they are now, not as the controller was created with: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`, `edgeLineConfiguration`, `enableSilhouettes`, `silhouetteThickness` and `silhouetteIntensity`. Measurements are not copied.
 
 **Example — thumbnail of what the viewport currently shows:**
 

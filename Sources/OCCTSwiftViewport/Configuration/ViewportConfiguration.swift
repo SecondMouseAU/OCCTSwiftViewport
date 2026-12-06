@@ -399,12 +399,18 @@ public struct ViewportConfiguration: Sendable {
     // MARK: - Edge Silhouettes
 
     /// Whether screen-space edge silhouettes are enabled.
+    ///
+    /// The controller's starting value; `ViewportController.enableSilhouettes` changes it live.
     public var enableSilhouettes: Bool
 
     /// Silhouette edge thickness (1.0 = normal, 2.0 = thick).
+    ///
+    /// The controller's starting value; `ViewportController.silhouetteThickness` changes it live.
     public var silhouetteThickness: Float
 
     /// Silhouette edge darkness (0 = invisible, 1 = fully dark).
+    ///
+    /// The controller's starting value; `ViewportController.silhouetteIntensity` changes it live.
     public var silhouetteIntensity: Float
 
     // MARK: - Selection Outline

@@ -360,6 +360,8 @@ public var enableSilhouettes: Bool  // default: true
 
 Whether a screen-space edge-darkening silhouette pass is applied after geometry rendering. The pass (and SSAO) reads a depth prepass of opaque geometry-layer bodies only: translucent bodies, `RenderLayer.overlay` bodies (manipulators, gizmos) and point clouds get no silhouette or ambient occlusion.
 
+This is the controller's starting value. `ViewportController.enableSilhouettes` changes it while the viewport runs ([Views: `enableSilhouettes`](Views.md#enablesilhouettes)), so an "outline the model" toggle needs no new controller.
+
 ---
 
 #### `silhouetteThickness`
@@ -370,6 +372,8 @@ public var silhouetteThickness: Float  // default: 1.0
 
 Edge thickness multiplier. `1.0` = normal, `2.0` = twice as thick.
 
+This is the controller's starting value; `ViewportController.silhouetteThickness` changes it while the viewport runs.
+
 ---
 
 #### `silhouetteIntensity`
@@ -379,6 +383,8 @@ public var silhouetteIntensity: Float  // default: 0.7
 ```
 
 Darkness of detected edges. `0.0` = invisible (silhouette pass does nothing), `1.0` = fully darkened.
+
+This is the controller's starting value; `ViewportController.silhouetteIntensity` changes it while the viewport runs.
 
 ---
 
