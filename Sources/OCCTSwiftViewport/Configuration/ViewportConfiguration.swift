@@ -312,6 +312,8 @@ public struct ViewportConfiguration: Sendable {
     /// Automatic length is `max(1.5 × reach, 0.5 × diagonal)` of the visible geometry's world
     /// bounds, `reach` being its largest absolute coordinate, so the axes poke out of the model
     /// at any scale; an empty scene gets 2 units. A value set here always wins.
+    ///
+    /// The controller's starting value; `ViewportController.axisLength` changes it live.
     public var axisLength: Float?
 
     /// Axis cylinder radius in world units (`.cylinder`), or the radius at the default camera's
@@ -320,15 +322,21 @@ public struct ViewportConfiguration: Sendable {
     /// Automatic `.cylinder` axes are 1 % of the axis length thick (0.02 at 2 units), so axes
     /// sized to a large scene stay proportionate. Automatic `.constantScreenWidth` axes use 0.02.
     /// A value set here always wins.
+    ///
+    /// The controller's starting value; `ViewportController.axisRadius` changes it live.
     public var axisRadius: Float?
 
     /// Rendering style for coordinate axes.
+    ///
+    /// The controller's starting value; `ViewportController.axisStyle` changes it live.
     public var axisStyle: AxisStyle
 
     /// Whether to show ground grid.
     public var showGrid: Bool
 
     /// Rendering style for the ground grid.
+    ///
+    /// The controller's starting value; `ViewportController.gridStyle` changes it live.
     public var gridStyle: GridStyle
 
     /// Side length of the square grid, in world units, centred on the world origin.

@@ -333,18 +333,55 @@ public final class ViewportController: ObservableObject {
     /// `ViewportConfiguration.gridSubdivisions`.
     @Published public var gridSubdivisions: Int
 
+    /// How the ground grid is drawn, adjustable live.
+    ///
+    /// Starts at `configuration.gridStyle` (`.plane`). Switching between `.plane` and `.dots`
+    /// changes the next frame drawn. See `ViewportConfiguration.gridStyle`.
+    @Published public var gridStyle: GridStyle
+
+    /// Length, in world units, of each world axis from the origin, adjustable live.
+    ///
+    /// Starts at `configuration.axisLength` (`nil`). `nil` sizes the axes to the visible
+    /// geometry, so writing `nil` goes back to automatic whatever the value was. In orthographic
+    /// the controller's eye is kept in front of the axes, so a new length also re-places it.
+    /// See `ViewportConfiguration.axisLength`.
+    @Published public var axisLength: Float?
+
+    /// Radius, in world units, of the axis cylinders, adjustable live.
+    ///
+    /// Starts at `configuration.axisRadius` (`nil`). `nil` is automatic (1 % of the axis length
+    /// for `.cylinder`), so writing `nil` goes back to automatic whatever the value was. See
+    /// `ViewportConfiguration.axisRadius`.
+    @Published public var axisRadius: Float?
+
+    /// How the world axes are drawn, adjustable live.
+    ///
+    /// Starts at `configuration.axisStyle` (`.cylinder`). It decides what `axisRadius` means
+    /// and what an automatic radius is. See `ViewportConfiguration.axisStyle`.
+    @Published public var axisStyle: AxisStyle
+
     // MARK: - Configuration
 
     /// Viewport configuration, as the controller was created with.
     ///
-    /// Fixed for the controller's lifetime. A setting the controller publishes (`showGrid`,
-    /// `displayMode`, `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`, `gridSize`,
-    /// `gridBaseSpacing`, `gridSubdivisions`, `selectionTint`, `hoverTint`, `selectionOutline`,
-    /// `hoverOutline`, `backgroundColor`, `darkModeBackgroundColor`, `enableSilhouettes`,
-    /// `silhouetteThickness`, `silhouetteIntensity` and the others above) starts from the
-    /// matching field of this value and is then read from the controller, so changing it there is
-    /// what takes effect, while this value keeps what the controller started with. A field with
-    /// no live property is read from here for the controller's lifetime.
+    /// Fixed for the controller's lifetime. A setting the controller publishes under the name of
+    /// a field here starts from that field and is then read from the controller, so changing it
+    /// there is what takes effect, while this value keeps what the controller started with:
+    ///
+    /// - Display: `displayMode`, `xrayOpacity`, `lightingConfiguration`, `showViewCube`,
+    ///   `showAxes`, `showGrid`, `showOrientationGnomon`, `showScaleBar`.
+    /// - Theming: `selectionTint`, `hoverTint`, `selectionOutline`, `hoverOutline`,
+    ///   `backgroundColor`, `darkModeBackgroundColor`.
+    /// - Edges and silhouettes: `edgeLineConfiguration`, `enableSilhouettes`,
+    ///   `silhouetteThickness`, `silhouetteIntensity`.
+    /// - Grid and axes: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `gridStyle`,
+    ///   `axisLength`, `axisRadius`, `axisStyle`.
+    /// - Picking: `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`.
+    /// - Depth of field and anti-aliasing: `enableDepthOfField`, `dofAperture`,
+    ///   `dofFocalDistance`, `dofMaxBlurRadius`, `enableTAA`, `taaBlendFactor`.
+    ///
+    /// `edgeIntensity`, `clipPlanes` and the other published properties have no configuration
+    /// field. A field with no live property is read from here for the controller's lifetime.
     public let configuration: ViewportConfiguration
 
     // MARK: - Internal Components
@@ -425,6 +462,10 @@ public final class ViewportController: ObservableObject {
         self.gridSize = configuration.gridSize
         self.gridBaseSpacing = configuration.gridBaseSpacing
         self.gridSubdivisions = configuration.gridSubdivisions
+        self.gridStyle = configuration.gridStyle
+        self.axisLength = configuration.axisLength
+        self.axisRadius = configuration.axisRadius
+        self.axisStyle = configuration.axisStyle
 
         self.cameraController = CameraController(
             initialState: configuration.effectiveInitialCameraState)
@@ -1113,7 +1154,7 @@ extension ViewportController {
         let model = pivotStrategy.sceneBounds(of: bodies)
         return RendererSharedSetup.orthographicEyeBounds(
             modelBounds: model, bodies: bodies,
-            settings: GridAxisSettings(configuration: configuration, sceneBounds: model),
+            settings: GridAxisSettings(controller: self, sceneBounds: model),
             showAxes: showAxes, cameraState: cameraState, localBounds: cachedOverlayBounds(of:))
     }
 

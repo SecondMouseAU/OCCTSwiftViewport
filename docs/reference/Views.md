@@ -106,7 +106,7 @@ public let configuration: ViewportConfiguration
 
 The configuration the controller was created with. Immutable after initialisation, and kept as it was: changing a live property does not change it.
 
-A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid, edge line, silhouette and theme settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness), [`silhouetteIntensity`](#silhouetteintensity), [`selectionTint`](#selectiontint), [`hoverTint`](#hovertint), [`selectionOutline`](#selectionoutline), [`hoverOutline`](#hoveroutline), [`backgroundColor`](#backgroundcolor) and [`darkModeBackgroundColor`](#darkmodebackgroundcolor). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
+A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid and axes, edge line, silhouette and theme settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`gridStyle`](#gridstyle), [`axisLength`](#axislength), [`axisRadius`](#axisradius), [`axisStyle`](#axisstyle), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness), [`silhouetteIntensity`](#silhouetteintensity), [`selectionTint`](#selectiontint), [`hoverTint`](#hovertint), [`selectionOutline`](#selectionoutline), [`hoverOutline`](#hoveroutline), [`backgroundColor`](#backgroundcolor) and [`darkModeBackgroundColor`](#darkmodebackgroundcolor). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
 
 #### `cameraController`
 
@@ -182,7 +182,7 @@ Whether the world-space axis triad is rendered. Toggled by `toggleAxes()`.
 @Published public var showGrid: Bool
 ```
 
-Whether the ground grid is rendered, in the style `configuration.gridStyle` sets. Toggled by `toggleGrid()`.
+Whether the ground grid is rendered, in the style [`gridStyle`](#gridstyle) sets. Toggled by `toggleGrid()`.
 
 #### `gridSize`
 
@@ -215,6 +215,47 @@ controller.gridBaseSpacing = 25.4    // lines on whole inches
 ```
 
 The three are one group: set the ones the new scene needs together, on the main actor, and the next frame draws with all of them. `OffscreenRenderOptions(matching:width:height:)` copies the current values. Details: [Configuration: grid](Configuration.md#gridsize).
+
+#### `gridStyle`
+
+```swift
+@Published public var gridStyle: GridStyle
+```
+
+How the ground grid is drawn, adjustable live: `.plane` (lines over a faint fill) or `.dots`. Starts at `configuration.gridStyle` (`.plane`). The next frame drawn uses the new style, so a host that lets the user switch between the two does not recreate the controller and lose the camera, the selection and the hover.
+
+#### `axisLength`
+
+```swift
+@Published public var axisLength: Float?
+```
+
+Length, in world units, of each world axis from the origin, adjustable live. Starts at `configuration.axisLength` (`nil`). `nil` sizes the axes to the visible geometry every frame, so a host that sizes the axes to the model it just opened writes a number, and writing `nil` goes back to automatic whatever the configuration held. In orthographic the controller's eye is kept in front of the axes, so a new length re-places it too.
+
+#### `axisRadius`
+
+```swift
+@Published public var axisRadius: Float?
+```
+
+Radius, in world units, of the axis cylinders, adjustable live. Starts at `configuration.axisRadius` (`nil`). `nil` is automatic (1 % of the axis length for `.cylinder`, 0.02 for `.constantScreenWidth`), and writing `nil` goes back to it whatever the configuration held.
+
+#### `axisStyle`
+
+```swift
+@Published public var axisStyle: AxisStyle
+```
+
+How the world axes are drawn, adjustable live: `.cylinder` (fixed world-space radius) or `.constantScreenWidth`. Starts at `configuration.axisStyle` (`.cylinder`). It decides what `axisRadius` means and what an automatic radius is, so the two are one group: set them together, on the main actor, and the next frame draws with both.
+
+```swift
+// The axes follow the model that was just opened:
+controller.axisLength = 250
+controller.axisRadius = nil          // automatic: 1 % of the length
+controller.gridStyle = .dots
+```
+
+`OffscreenRenderOptions(matching:width:height:)` copies the current values.
 
 #### `showOrientationGnomon`
 

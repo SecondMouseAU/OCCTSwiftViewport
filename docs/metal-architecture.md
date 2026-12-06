@@ -637,9 +637,11 @@ A cleaner approach for the sparse face-color lookup is a small buffer of (faceIn
 > honours `gridStyle` (`.plane` = translucent fill + minor/major lines, `.dots` = instanced dots)
 > and `gridSize`; the axes are unit cylinders scaled per draw by `axisLength` / `axisRadius`, with
 > `axisStyle == .constantScreenWidth` scaling the radius by the visible view height. The grid's
-> `gridSize`, `gridBaseSpacing` and `gridSubdivisions` are read each frame from the controller
+> `gridSize`, `gridBaseSpacing` and `gridSubdivisions` (#267), and `gridStyle`, `axisLength`,
+> `axisRadius` and `axisStyle` (#285), are read each frame from the controller
 > (`GridAxisSettings(controller:)`), which starts them from the configuration, so a host can change
-> them on a live controller (#267). The grid's colours are derived from the colour the frame clears
+> them on a live controller. The controller's own orthographic eye placement reads them the same
+> way. The grid's colours are derived from the colour the frame clears
 > to, which `MetalViewportView` takes from the controller's live `backgroundColor` and
 > `darkModeBackgroundColor` for the current appearance (#287). See
 > `Renderer/GridAxisGeometry.swift` and `RendererSharedSetup.encodeGrid` / `encodeAxes`. The

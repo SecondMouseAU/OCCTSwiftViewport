@@ -47,21 +47,31 @@ struct GridAxisSettings: Sendable, Equatable {
         axisStyle = configuration.axisStyle
     }
 
-    /// Settings for the live renderer, with the grid settings the controller publishes.
+    /// Settings for the live renderer, with the grid and axis settings the controller publishes.
     ///
-    /// `configuration` supplies everything the controller has no live property for. `gridSize`,
-    /// `gridBaseSpacing` and `gridSubdivisions` come from the controller, so a host that changes
-    /// them after creating it sees the next frame drawn with the new values. So does the colour
-    /// the grid falls back to when `background` is `nil`: the controller's `backgroundColor`, not
-    /// the one in `configuration`. The live renderer always passes the colour the frame clears to.
+    /// `configuration` supplies everything the controller has no live property for. `gridStyle`,
+    /// `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `axisLength`, `axisRadius` and
+    /// `axisStyle` come from the controller, so a host that changes them after creating it sees
+    /// the next frame drawn with the new values. The axis length and radius are resolved from
+    /// the controller's values (`nil` is automatic), not from the configuration's. So is the
+    /// colour the grid falls back to when `background` is `nil`: the controller's
+    /// `backgroundColor`, not the one in `configuration`. The live renderer always passes the
+    /// colour the frame clears to.
     @MainActor
     init(
         controller: ViewportController,
         sceneBounds: BoundingBox? = nil,
         background: SIMD4<Float>? = nil
     ) {
+        // The configuration init resolves the automatic axis length and radius, so it is given
+        // the live values in a copy of the creation-time configuration.
+        var live = controller.configuration
+        live.gridStyle = controller.gridStyle
+        live.axisLength = controller.axisLength
+        live.axisRadius = controller.axisRadius
+        live.axisStyle = controller.axisStyle
         self.init(
-            configuration: controller.configuration, sceneBounds: sceneBounds,
+            configuration: live, sceneBounds: sceneBounds,
             background: background ?? controller.backgroundColor)
         gridSize = controller.gridSize
         gridBaseSpacing = controller.gridBaseSpacing
