@@ -160,9 +160,13 @@ public struct MetalViewportView: View {
 
     // MARK: - Metal View
 
-    /// `backgroundColor`, or `darkModeBackgroundColor` while the environment is dark (unless `nil`).
+    /// The controller's live `backgroundColor`, or its `darkModeBackgroundColor` while the
+    /// environment is dark (unless `nil`).
+    ///
+    /// Read from the controller this view observes, so assigning either colour updates the view,
+    /// in both appearances, with no redraw forced by hand.
     private var canvasBackgroundColor: SIMD4<Float> {
-        controller.configuration.resolvedBackgroundColor(isDark: colorScheme == .dark)
+        controller.resolvedBackgroundColor(isDark: colorScheme == .dark)
     }
 
     // MARK: - Picking Helpers

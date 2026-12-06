@@ -458,10 +458,13 @@ public struct OffscreenRenderOptions: Sendable {
     /// selection filter, and every `ViewportConfiguration` field the offscreen path honours.
     /// Where the controller has a live property (`gridSize`, `gridBaseSpacing`,
     /// `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`,
-    /// `enableSilhouettes`, `silhouetteThickness`, `silhouetteIntensity`) the options take its
-    /// current value, not the one the controller was created with. So does the edge line
-    /// style (`edgeLineConfiguration`: width, dash pattern, quad expansion). Measurements are not
-    /// copied; pass resolved ones in `measurements` to draw them.
+    /// `enableSilhouettes`, `silhouetteThickness`, `silhouetteIntensity`, `selectionTint`,
+    /// `hoverTint`, `selectionOutline`, `hoverOutline`, `backgroundColor`,
+    /// `darkModeBackgroundColor`) the options take its current value, not the one the controller
+    /// was created with. So does the edge line style (`edgeLineConfiguration`: width, dash
+    /// pattern, quad expansion). The background keeps its appearance rule: `appearance` is
+    /// `.system`, so `resolvedBackgroundColor` is the live dark colour in a dark appearance.
+    /// Measurements are not copied; pass resolved ones in `measurements` to draw them.
     ///
     /// With `debugDisableTessellation` on, which switches the live view's tessellation and mesh
     /// shaders off, the options use `.standard`.
@@ -475,8 +478,8 @@ public struct OffscreenRenderOptions: Sendable {
             displayMode: controller.displayMode,
             xrayOpacity: controller.xrayOpacity,
             lightingConfiguration: controller.lightingConfiguration,
-            backgroundColor: config.backgroundColor,
-            darkModeBackgroundColor: config.darkModeBackgroundColor,
+            backgroundColor: controller.backgroundColor,
+            darkModeBackgroundColor: controller.darkModeBackgroundColor,
             appearance: .system,
             showGrid: controller.showGrid,
             showAxes: controller.showAxes,
@@ -493,10 +496,10 @@ public struct OffscreenRenderOptions: Sendable {
             clipPlanes: controller.clipPlanes,
             selectedBodyIDs: controller.selectedBodyIDs,
             hoveredBodyID: controller.hoveredBodyID,
-            selectionOutline: config.selectionOutline,
-            hoverOutline: config.hoverOutline,
-            selectionTint: config.selectionTint,
-            hoverTint: config.hoverTint,
+            selectionOutline: controller.selectionOutline,
+            hoverOutline: controller.hoverOutline,
+            selectionTint: controller.selectionTint,
+            hoverTint: controller.hoverTint,
             heightfieldMeshCellPixels: config.heightfieldMeshCellPixels,
             heightfieldLatticePixels: config.heightfieldLatticePixels,
             autoSmoothNormals: config.autoSmoothNormals,

@@ -58,7 +58,7 @@ struct Uniforms {
     // rgb = sRGB ground, horizon and sky colours of the procedural environment
     // (LightingConfiguration.proceduralEnvironment*Color).
     var proceduralEnvironment: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>) = (.zero, .zero, .zero)
-    // rgb = sRGB tint colour, w = mix amount (0 = off): ViewportConfiguration.selectionTint/hoverTint
+    // rgb = sRGB tint colour, w = mix amount (0 = off): ViewportController.selectionTint/hoverTint
     var selectionTint: SIMD4<Float> = .zero
     var hoverTint: SIMD4<Float> = .zero
 }
@@ -1429,8 +1429,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 unlit: controller.displayMode == .unlit,
                 flatShading: !controller.displayMode.usesSmoothShading,
                 viewportSize: SIMD2(Float(drawableSize.width), Float(drawableSize.height)),
-                selectionTint: controller.configuration.selectionTint,
-                hoverTint: controller.configuration.hoverTint
+                selectionTint: controller.selectionTint,
+                hoverTint: controller.hoverTint
             )
         }
         // Quad-expanded edges (body edges, arcs, overlay edges) and their pick footprints.
@@ -1706,8 +1706,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     worldBounds: entry.body.boundingBox?.transformed(by: entry.body.transform)))
         }
         let outlineParams = RendererSharedSetup.selectionOutlineParams(
-            selected: controller.configuration.selectionOutline,
-            hovered: controller.configuration.hoverOutline)
+            selected: controller.selectionOutline,
+            hovered: controller.hoverOutline)
         let outlineScissor = RendererSharedSetup.selectionOutlineScissor(
             bounds: selectionMaskDraws.map(\.worldBounds) + heightfieldMaskDraws.map(\.worldBounds),
             viewProjection: viewProjection,

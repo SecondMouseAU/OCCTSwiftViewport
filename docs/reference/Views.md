@@ -106,7 +106,7 @@ public let configuration: ViewportConfiguration
 
 The configuration the controller was created with. Immutable after initialisation, and kept as it was: changing a live property does not change it.
 
-A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid, edge line and silhouette settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness) and [`silhouetteIntensity`](#silhouetteintensity). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
+A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid, edge line, silhouette and theme settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness), [`silhouetteIntensity`](#silhouetteintensity), [`selectionTint`](#selectiontint), [`hoverTint`](#hovertint), [`selectionOutline`](#selectionoutline), [`hoverOutline`](#hoveroutline), [`backgroundColor`](#backgroundcolor) and [`darkModeBackgroundColor`](#darkmodebackgroundcolor). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
 
 #### `cameraController`
 
@@ -247,6 +247,62 @@ Whether the screen-space scale bar (HUD) is visible.
 ```
 
 Live lighting configuration. Assign a preset (`.threePoint`, `.studio`, `.architectural`, `.flat`) or a custom value; changes take effect on the next frame.
+
+#### `selectionTint`
+
+```swift
+@Published public var selectionTint: SelectionTintStyle
+```
+
+Surface tint blended into the bodies in `selectedBodyIDs`, adjustable live. Starts at `configuration.selectionTint` (`.selection`, a faint blue). The renderers read it for each frame they draw, so a host with a theme switch or a user-chosen selection colour assigns it and the next frame has it, with the camera, the selection and the hover state kept. `.off` removes the wash. See [`SelectionTintStyle`](Configuration.md#selectiontintstyle).
+
+#### `hoverTint`
+
+```swift
+@Published public var hoverTint: SelectionTintStyle
+```
+
+Surface tint for `hoveredBodyID` when that body is not also selected, adjustable live. Starts at `configuration.hoverTint` (`.hover`).
+
+#### `selectionOutline`
+
+```swift
+@Published public var selectionOutline: SelectionOutlineStyle
+```
+
+Colour and pixel width of the outline ring around the bodies in `selectedBodyIDs`, adjustable live. Starts at `configuration.selectionOutline` (`.selection`). Read for each frame drawn. A width of `0` hides the ring. See [`SelectionOutlineStyle`](Configuration.md#selectionoutlinestyle).
+
+#### `hoverOutline`
+
+```swift
+@Published public var hoverOutline: SelectionOutlineStyle
+```
+
+Outline ring for `hoveredBodyID` when that body is not also selected, adjustable live. Starts at `configuration.hoverOutline` (`.hover`).
+
+#### `backgroundColor`
+
+```swift
+@Published public var backgroundColor: SIMD4<Float>
+```
+
+The viewport background in the light appearance, adjustable live. Starts at `configuration.backgroundColor`. `MetalViewportView` observes the controller, so an assignment reaches the view's clear colour with no redraw forced by hand; the grid's colours follow it, as they are derived from the colour the frame clears to. In dark appearance `darkModeBackgroundColor` is used instead, unless that is `nil`.
+
+#### `darkModeBackgroundColor`
+
+```swift
+@Published public var darkModeBackgroundColor: SIMD4<Float>?
+```
+
+The background colour while the SwiftUI colour scheme is dark, adjustable live, or `nil` to keep `backgroundColor` in both appearances. Starts at `configuration.darkModeBackgroundColor`. A theme switch can set both colours in one turn; each write publishes, and SwiftUI coalesces the updates.
+
+#### `resolvedBackgroundColor(isDark:)`
+
+```swift
+public func resolvedBackgroundColor(isDark: Bool) -> SIMD4<Float>
+```
+
+The background colour in effect for an appearance, from the live `backgroundColor` and `darkModeBackgroundColor` (`ViewportConfiguration.resolvedBackgroundColor(isDark:)` is the same rule over the creation-time values). `MetalViewportView` calls it with its environment's colour scheme. A host that paints its own chrome to match the viewport reads it too.
 
 #### `edgeIntensity`
 
@@ -632,7 +688,7 @@ The most recent pick result for the widget layer (bodies with `pickLayer == .wid
 @Published public var selectedBodyIDs: Set<String>
 ```
 
-The set of selected body IDs. Bodies in this set render with a highlight outline, styled by `ViewportConfiguration.selectionOutline` (colour and pixel width). Assign directly for programmatic selection, or use `selectBody(_:toggle:)` / `deselectAll()`.
+The set of selected body IDs. Bodies in this set render with a highlight outline, styled by [`selectionOutline`](#selectionoutline) (colour and pixel width; it starts at `ViewportConfiguration.selectionOutline` and can change live). Assign directly for programmatic selection, or use `selectBody(_:toggle:)` / `deselectAll()`.
 
 #### `hoveredBodyID`
 

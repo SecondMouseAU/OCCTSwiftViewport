@@ -72,6 +72,58 @@ public final class ViewportController: ObservableObject {
     /// Lighting configuration for live adjustment.
     @Published public var lightingConfiguration: LightingConfiguration
 
+    // MARK: - Theme (runtime-tunable)
+
+    /// Surface tint blended into the bodies in ``selectedBodyIDs``, adjustable live.
+    ///
+    /// Starts at `configuration.selectionTint` (`.selection`, a faint blue). Both renderers read it
+    /// for each frame they draw, so a host with a theme switch or a user-chosen selection colour
+    /// assigns it and the next frame has it, with the camera, the selection and the hover state
+    /// kept. `.off` removes the wash. See `ViewportConfiguration.selectionTint`.
+    @Published public var selectionTint: SelectionTintStyle
+
+    /// Surface tint for the hovered body when it is not also selected, adjustable live.
+    ///
+    /// Starts at `configuration.hoverTint` (`.hover`). Read for each frame drawn.
+    @Published public var hoverTint: SelectionTintStyle
+
+    /// Outline ring around the bodies in ``selectedBodyIDs``, adjustable live.
+    ///
+    /// Starts at `configuration.selectionOutline` (`.selection`). Read for each frame drawn; a
+    /// width of 0 hides the ring. See `ViewportConfiguration.selectionOutline`.
+    @Published public var selectionOutline: SelectionOutlineStyle
+
+    /// Outline ring around the hovered body when it is not also selected, adjustable live.
+    ///
+    /// Starts at `configuration.hoverOutline` (`.hover`). Read for each frame drawn.
+    @Published public var hoverOutline: SelectionOutlineStyle
+
+    /// The viewport background in the light appearance, adjustable live.
+    ///
+    /// Starts at `configuration.backgroundColor`. `MetalViewportView` observes the controller and
+    /// takes the colour for its current appearance from ``resolvedBackgroundColor(isDark:)``, so
+    /// an assignment reaches the view with no redraw forced by hand, and the grid's colours, which
+    /// are derived from the colour the frame clears to, follow it. In dark appearance
+    /// ``darkModeBackgroundColor`` is used instead, unless that is `nil`.
+    @Published public var backgroundColor: SIMD4<Float>
+
+    /// The viewport background in the dark appearance, adjustable live, or `nil` to keep
+    /// ``backgroundColor`` in both.
+    ///
+    /// Starts at `configuration.darkModeBackgroundColor`
+    /// (`ViewportConfiguration.defaultDarkModeBackgroundColor` by default).
+    @Published public var darkModeBackgroundColor: SIMD4<Float>?
+
+    /// The background colour in effect for an appearance, from the live ``backgroundColor`` and
+    /// ``darkModeBackgroundColor``.
+    ///
+    /// The same rule as `ViewportConfiguration.resolvedBackgroundColor(isDark:)`, over the values
+    /// the controller holds now rather than the ones it was created with.
+    public func resolvedBackgroundColor(isDark: Bool) -> SIMD4<Float> {
+        if isDark, let dark = darkModeBackgroundColor { return dark }
+        return backgroundColor
+    }
+
     /// The most recent pick result on the user-geometry layer, or nil if nothing
     /// is selected.
     ///
@@ -287,11 +339,12 @@ public final class ViewportController: ObservableObject {
     ///
     /// Fixed for the controller's lifetime. A setting the controller publishes (`showGrid`,
     /// `displayMode`, `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`, `gridSize`,
-    /// `gridBaseSpacing`, `gridSubdivisions`, `enableSilhouettes`, `silhouetteThickness`,
-    /// `silhouetteIntensity` and the others above) starts from the matching field
-    /// of this value and is then read from the controller, so changing it there is what takes
-    /// effect, while this value keeps what the controller started with. A field with no live
-    /// property is read from here for the controller's lifetime.
+    /// `gridBaseSpacing`, `gridSubdivisions`, `selectionTint`, `hoverTint`, `selectionOutline`,
+    /// `hoverOutline`, `backgroundColor`, `darkModeBackgroundColor`, `enableSilhouettes`,
+    /// `silhouetteThickness`, `silhouetteIntensity` and the others above) starts from the
+    /// matching field of this value and is then read from the controller, so changing it there is
+    /// what takes effect, while this value keeps what the controller started with. A field with
+    /// no live property is read from here for the controller's lifetime.
     public let configuration: ViewportConfiguration
 
     // MARK: - Internal Components
@@ -349,6 +402,12 @@ public final class ViewportController: ObservableObject {
         self.showOrientationGnomon = configuration.showOrientationGnomon
         self.showScaleBar = configuration.showScaleBar
         self.lightingConfiguration = configuration.lightingConfiguration
+        self.selectionTint = configuration.selectionTint
+        self.hoverTint = configuration.hoverTint
+        self.selectionOutline = configuration.selectionOutline
+        self.hoverOutline = configuration.hoverOutline
+        self.backgroundColor = configuration.backgroundColor
+        self.darkModeBackgroundColor = configuration.darkModeBackgroundColor
         self.enableDepthOfField = configuration.enableDepthOfField
         self.dofAperture = configuration.dofAperture
         self.dofFocalDistance = configuration.dofFocalDistance

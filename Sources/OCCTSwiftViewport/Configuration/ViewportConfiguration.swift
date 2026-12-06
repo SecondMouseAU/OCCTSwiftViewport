@@ -353,6 +353,8 @@ public struct ViewportConfiguration: Sendable {
     ///
     /// In dark appearance `MetalViewportView` uses `darkModeBackgroundColor` instead, unless that
     /// is `nil`.
+    ///
+    /// The controller's starting value; `ViewportController.backgroundColor` changes it live.
     public var backgroundColor: SIMD4<Float>
 
     /// Background colour used while the appearance is dark, or `nil` to opt out of following
@@ -362,7 +364,8 @@ public struct ViewportConfiguration: Sendable {
     /// or whatever the app forces with `.preferredColorScheme(_:)` /
     /// `.environment(\.colorScheme, _)`. Defaults to `defaultDarkModeBackgroundColor`; set your
     /// own colour, or `nil` to keep `backgroundColor` in both appearances. `OffscreenRenderOptions`
-    /// carries the same field.
+    /// carries the same field. The controller's starting value;
+    /// `ViewportController.darkModeBackgroundColor` changes it live.
     public var darkModeBackgroundColor: SIMD4<Float>?
 
     /// The default dark-appearance background, a near-black grey `(0.12, 0.12, 0.12, 1)`.
@@ -370,6 +373,10 @@ public struct ViewportConfiguration: Sendable {
 
     /// The background colour for the given colour scheme: `darkModeBackgroundColor` when `isDark`
     /// and it is set, otherwise `backgroundColor`.
+    ///
+    /// Over the values this configuration holds;
+    /// `ViewportController.resolvedBackgroundColor(isDark:)` is the same rule over the
+    /// controller's live ones.
     public func resolvedBackgroundColor(isDark: Bool) -> SIMD4<Float> {
         if isDark, let dark = darkModeBackgroundColor { return dark }
         return backgroundColor
@@ -418,24 +425,28 @@ public struct ViewportConfiguration: Sendable {
     /// Outline drawn around selected bodies.
     ///
     /// The width is in drawable pixels, so the ring looks the same on a millimetre-scale part
-    /// and a building. Defaults to ``SelectionOutlineStyle/selection``.
+    /// and a building. Defaults to ``SelectionOutlineStyle/selection``. The controller's starting
+    /// value; `ViewportController.selectionOutline` changes it live.
     public var selectionOutline: SelectionOutlineStyle = .selection
 
     /// Outline drawn around the hovered body when it is not also selected.
     ///
-    /// Defaults to ``SelectionOutlineStyle/hover``.
+    /// Defaults to ``SelectionOutlineStyle/hover``. The controller's starting value;
+    /// `ViewportController.hoverOutline` changes it live.
     public var hoverOutline: SelectionOutlineStyle = .hover
 
     /// Surface tint blended into selected bodies.
     ///
     /// Defaults to ``SelectionTintStyle/selection``, a faint blue. Set it to match the outline
     /// colour, or to ``SelectionTintStyle/off`` (or any style with `strength` 0) for outline-only
-    /// selection.
+    /// selection. The controller's starting value; `ViewportController.selectionTint` changes it
+    /// live.
     public var selectionTint: SelectionTintStyle = .selection
 
     /// Surface tint blended into the hovered body when it is not also selected.
     ///
-    /// Defaults to ``SelectionTintStyle/hover``.
+    /// Defaults to ``SelectionTintStyle/hover``. The controller's starting value;
+    /// `ViewportController.hoverTint` changes it live.
     public var hoverTint: SelectionTintStyle = .hover
 
     // MARK: - Heightfield

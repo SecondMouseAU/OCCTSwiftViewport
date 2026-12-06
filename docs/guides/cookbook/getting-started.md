@@ -168,6 +168,12 @@ controller.gridSize = 0             // unbounded
 // -- Edge lines: width and dash, from a line-style control --
 controller.edgeLineConfiguration = EdgeLineConfiguration(width: 2, dashPattern: .dashed)
 
+// -- Theme: selection colour and background, switchable without a new controller --
+controller.selectionOutline = SelectionOutlineStyle(color: SIMD3(1.0, 0.6, 0.1), width: 4)
+controller.selectionTint = SelectionTintStyle(color: SIMD3(1.0, 0.6, 0.1), strength: 0.2)
+controller.backgroundColor = SIMD4(0.98, 0.97, 0.94, 1)           // light appearance
+controller.darkModeBackgroundColor = SIMD4(0.08, 0.08, 0.1, 1)    // dark appearance
+
 // -- Camera: animate to a standard view --
 controller.goToStandardView(.top)                   // .front .back .right .left .bottom
 controller.goToStandardView(.isometricFrontRight)   // isometric diagonal views
