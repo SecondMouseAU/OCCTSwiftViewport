@@ -457,14 +457,15 @@ public struct OffscreenRenderOptions: Sendable {
     /// selection and hover, the pick radius, `pickFollowsDisplayMode` and `pickableKinds`, the
     /// selection filter, and every `ViewportConfiguration` field the offscreen path honours.
     /// Where the controller has a live property (`gridSize`, `gridBaseSpacing`,
-    /// `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`,
-    /// `enableSilhouettes`, `silhouetteThickness`, `silhouetteIntensity`, `selectionTint`,
-    /// `hoverTint`, `selectionOutline`, `hoverOutline`, `backgroundColor`,
-    /// `darkModeBackgroundColor`) the options take its current value, not the one the controller
-    /// was created with. So does the edge line style (`edgeLineConfiguration`: width, dash
-    /// pattern, quad expansion). The background keeps its appearance rule: `appearance` is
-    /// `.system`, so `resolvedBackgroundColor` is the live dark colour in a dark appearance.
-    /// Measurements are not copied; pass resolved ones in `measurements` to draw them.
+    /// `gridSubdivisions`, `gridStyle`, `axisLength`, `axisRadius`, `axisStyle`, `pickRadius`,
+    /// `pickFollowsDisplayMode`, `pickableKinds`, `enableSilhouettes`, `silhouetteThickness`,
+    /// `silhouetteIntensity`, `selectionTint`, `hoverTint`, `selectionOutline`, `hoverOutline`,
+    /// `backgroundColor`, `darkModeBackgroundColor`) the options take its current value, not the
+    /// one the controller was created with. So does the edge line style (`edgeLineConfiguration`:
+    /// width, dash pattern, quad expansion). The background keeps its appearance rule:
+    /// `appearance` is `.system`, so `resolvedBackgroundColor` is the live dark colour in a dark
+    /// appearance. Measurements are not copied; pass resolved ones in `measurements` to draw
+    /// them.
     ///
     /// With `debugDisableTessellation` on, which switches the live view's tessellation and mesh
     /// shaders off, the options use `.standard`.
@@ -486,11 +487,11 @@ public struct OffscreenRenderOptions: Sendable {
             msaaSampleCount: config.msaaSampleCount,
             gridBaseSpacing: controller.gridBaseSpacing,
             gridSubdivisions: controller.gridSubdivisions,
-            gridStyle: config.gridStyle,
+            gridStyle: controller.gridStyle,
             gridSize: controller.gridSize,
-            axisLength: config.axisLength,
-            axisRadius: config.axisRadius,
-            axisStyle: config.axisStyle,
+            axisLength: controller.axisLength,
+            axisRadius: controller.axisRadius,
+            axisStyle: controller.axisStyle,
             edgeLineConfiguration: controller.edgeLineConfiguration,
             edgeIntensity: controller.edgeIntensity,
             clipPlanes: controller.clipPlanes,

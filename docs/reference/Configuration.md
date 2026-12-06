@@ -192,6 +192,8 @@ public var axisLength: Float?  // default: nil (sized to the scene)
 
 Length of each coordinate axis in world units, measured from the origin along +X (red), +Y (green) and +Z (blue). `nil` sizes the axes to the scene every frame: `max(1.5 × reach, 0.5 × diagonal)` of the visible geometry-layer bodies' world bounds, where `reach` is the bounds' largest absolute coordinate. The axes start at the origin, so this makes them poke out of a model that contains it at any scale, and keeps them a visible size beside a model that sits away from it. An empty scene gets 2 units. A value you set always wins. `OffscreenRenderer` resolves `nil` the same way from the bodies it renders.
 
+This is the controller's starting value. `ViewportController.axisLength` changes it while the viewport runs ([Views: `axisLength`](Views.md#axislength)), and writing `nil` there goes back to the scene-sized length.
+
 ---
 
 #### `axisRadius`
@@ -202,6 +204,8 @@ public var axisRadius: Float?  // default: nil (automatic)
 
 World-space radius of the axis cylinders for `.cylinder`; for `.constantScreenWidth`, the radius they have at the default camera's zoom (distance 10, 45° FOV), scaled with the zoom from there. `nil` picks it automatically: for `.cylinder`, 1 % of the axis length (0.02 at 2 units), so axes sized to a large scene stay proportionate instead of shrinking to a hairline; for `.constantScreenWidth`, 0.02. A value you set always wins. A 1 px centre line is always drawn as well, so an axis never disappears when its radius falls below a pixel.
 
+This is the controller's starting value. `ViewportController.axisRadius` changes it while the viewport runs ([Views: `axisRadius`](Views.md#axisradius)), and writing `nil` there goes back to automatic.
+
 ---
 
 #### `axisStyle`
@@ -211,6 +215,8 @@ public var axisStyle: AxisStyle  // default: .cylinder
 ```
 
 Fixed world-space radius or constant on-screen width. See [`AxisStyle`](#axisstyle).
+
+This is the controller's starting value. `ViewportController.axisStyle` changes it while the viewport runs ([Views: `axisStyle`](Views.md#axisstyle)).
 
 ---
 
@@ -231,6 +237,8 @@ public var gridStyle: GridStyle  // default: .plane
 ```
 
 Ground plane with grid lines, or adaptive dot grid. See [`GridStyle`](#gridstyle).
+
+This is the controller's starting value. `ViewportController.gridStyle` changes it while the viewport runs ([Views: `gridStyle`](Views.md#gridstyle)).
 
 ---
 
