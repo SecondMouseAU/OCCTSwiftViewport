@@ -106,7 +106,7 @@ public let configuration: ViewportConfiguration
 
 The configuration the controller was created with. Immutable after initialisation, and kept as it was: changing a live property does not change it.
 
-A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick and grid settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing) and [`gridSubdivisions`](#gridsubdivisions), and the edge line style, [`edgeLineConfiguration`](#edgelineconfiguration). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
+A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid, edge line and silhouette settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness) and [`silhouetteIntensity`](#silhouetteintensity). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
 
 #### `cameraController`
 
@@ -342,6 +342,40 @@ DoF focal distance in world units, measured along the line of sight from the eye
 ```
 
 Maximum DoF blur radius in pixels. Default `8.0`.
+
+#### `enableSilhouettes`
+
+```swift
+@Published public var enableSilhouettes: Bool
+```
+
+Whether screen-space edge silhouettes are drawn, adjustable live. Starts at `configuration.enableSilhouettes` (`true`). The renderers read it, `silhouetteThickness` and `silhouetteIntensity` for each frame, so a change reaches the next frame drawn: an "outline the model" toggle needs no new controller. Turning it off and on again restores the frame it had.
+
+Turning it on later needs nothing the renderer made at creation: the composite pass and the depth prepass it reads have their pipelines from the start, and the single-sample colour and depth they use are made by the first frame that runs the composite. The live renderer runs that composite while SSAO or silhouettes is on and the display mode shows surfaces (so not in `.wireframe` or `.unlit`, where this setting has no effect). With SSAO off, this setting is what runs it, so depth of field (`enableDepthOfField`), which is applied in the same pass, shows only while it is on. Details: [Configuration: silhouettes](Configuration.md#enablesilhouettes).
+
+#### `silhouetteThickness`
+
+```swift
+@Published public var silhouetteThickness: Float
+```
+
+Silhouette edge thickness, adjustable live. Starts at `configuration.silhouetteThickness` (`1`; `2` is thick). Not clamped, as the configuration's is not. No effect while `enableSilhouettes` is `false`.
+
+#### `silhouetteIntensity`
+
+```swift
+@Published public var silhouetteIntensity: Float
+```
+
+Silhouette edge darkness, adjustable live (`0` invisible, `1` fully dark). Starts at `configuration.silhouetteIntensity` (`0.7`). Not clamped. No effect while `enableSilhouettes` is `false`. At `0` with `enableSilhouettes` on, the composite still runs, as it does for a controller created with `0`.
+
+```swift
+controller.enableSilhouettes.toggle()   // "outline the model"
+controller.silhouetteThickness = 2      // a heavier line
+controller.silhouetteIntensity = 1
+```
+
+`OffscreenRenderOptions(matching:width:height:)` copies the current values of all three.
 
 #### `enableTAA`
 

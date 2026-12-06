@@ -457,8 +457,9 @@ public struct OffscreenRenderOptions: Sendable {
     /// selection and hover, the pick radius, `pickFollowsDisplayMode` and `pickableKinds`, the
     /// selection filter, and every `ViewportConfiguration` field the offscreen path honours.
     /// Where the controller has a live property (`gridSize`, `gridBaseSpacing`,
-    /// `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`) the options
-    /// take its current value, not the one the controller was created with. So does the edge line
+    /// `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`,
+    /// `enableSilhouettes`, `silhouetteThickness`, `silhouetteIntensity`) the options take its
+    /// current value, not the one the controller was created with. So does the edge line
     /// style (`edgeLineConfiguration`: width, dash pattern, quad expansion). Measurements are not
     /// copied; pass resolved ones in `measurements` to draw them.
     ///
@@ -500,9 +501,9 @@ public struct OffscreenRenderOptions: Sendable {
             heightfieldLatticePixels: config.heightfieldLatticePixels,
             autoSmoothNormals: config.autoSmoothNormals,
             normalSmoothingCreaseAngle: config.normalSmoothingCreaseAngle,
-            enableSilhouettes: config.enableSilhouettes,
-            silhouetteThickness: config.silhouetteThickness,
-            silhouetteIntensity: config.silhouetteIntensity,
+            enableSilhouettes: controller.enableSilhouettes,
+            silhouetteThickness: controller.silhouetteThickness,
+            silhouetteIntensity: controller.silhouetteIntensity,
             renderingQuality: config.renderingQuality,
             tessellationMaxFactor: config.tessellationMaxFactor,
             adaptiveTessellation: config.adaptiveTessellation,
