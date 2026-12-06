@@ -258,7 +258,7 @@ struct HeightfieldPerformanceTests {
         }
     }
 
-    @Test("A skirt (side walls and base) against the bare sheet (#277), frame by frame")
+    @Test("A skirt (side walls and base) against the bare sheet (#277, #284), frame by frame")
     func skirtCost() throws {
         guard let renderer = OffscreenRenderer() else { return }
         let field = try HeightfieldScene.terrainField(width: 2000, height: 2000)
@@ -269,6 +269,9 @@ struct HeightfieldPerformanceTests {
             /// Shadow map, SSAO and silhouettes, the heavy frame.
             var allPasses = false
             var skirt: HeightfieldSkirt?
+            /// Whether the skirt's far-facing triangles are left out where nothing shows through
+            /// them (#284). `.never` is the skirt as #277 drew it.
+            var culling = SkirtCullingPolicy.never
         }
         let skirt = HeightfieldSkirt(baseHeight: -100)
         let open = HeightfieldSkirt(baseHeight: -100, drawsBase: false)
@@ -276,33 +279,67 @@ struct HeightfieldPerformanceTests {
         // see the same GPU clocks; the field is the same one, its skirt switched on and off
         // between frames (no upload: a skirt is not height data).
         let pairs: [(String, Variant, Variant)] = [
-            ("4 px mesh cell, msaa4: walls and base", Variant(), Variant(skirt: skirt)),
-            ("4 px mesh cell, msaa4: walls only", Variant(), Variant(skirt: open)),
+            // What #277 measured: the cost of the skirt with every triangle drawn.
+            ("4 px, msaa4: walls and base, drawn whole", Variant(), Variant(skirt: skirt)),
+            ("4 px, msaa4: walls only, drawn whole", Variant(), Variant(skirt: open)),
             (
-                "4 px mesh cell, msaa1: walls and base", Variant(msaa: 1),
+                "4 px, msaa4: the base alone (walls only against walls and base)",
+                Variant(skirt: open), Variant(skirt: skirt)
+            ),
+            // What #284 saves, and what is left of the skirt's cost.
+            (
+                "4 px, msaa4: far faces left out, against drawn whole",
+                Variant(skirt: skirt), Variant(skirt: skirt, culling: .automatic)
+            ),
+            (
+                "4 px, msaa4: walls and base, far faces left out, against the bare sheet",
+                Variant(), Variant(skirt: skirt, culling: .automatic)
+            ),
+            (
+                "4 px, msaa4: walls only, far faces left out, against drawn whole",
+                Variant(skirt: open), Variant(skirt: open, culling: .automatic)
+            ),
+            (
+                "4 px, msaa1: walls and base, drawn whole", Variant(msaa: 1),
                 Variant(msaa: 1, skirt: skirt)
             ),
             (
-                "8 px mesh cell, msaa4: walls and base", Variant(target: 8),
+                "4 px, msaa1: far faces left out, against drawn whole",
+                Variant(msaa: 1, skirt: skirt), Variant(msaa: 1, skirt: skirt, culling: .automatic)
+            ),
+            (
+                "8 px, msaa4: walls and base, drawn whole", Variant(target: 8),
                 Variant(target: 8, skirt: skirt)
             ),
             (
-                "shadow map + SSAO + silhouettes, 4 px, msaa4: walls and base",
+                "8 px, msaa4: far faces left out, against drawn whole",
+                Variant(target: 8, skirt: skirt),
+                Variant(target: 8, skirt: skirt, culling: .automatic)
+            ),
+            (
+                "shadow map + SSAO + silhouettes, 4 px, msaa4: walls and base, drawn whole",
                 Variant(allPasses: true), Variant(allPasses: true, skirt: skirt)
             ),
+            (
+                "shadow map + SSAO + silhouettes, 4 px, msaa4: far faces left out, against drawn whole",
+                Variant(allPasses: true, skirt: skirt),
+                Variant(allPasses: true, skirt: skirt, culling: .automatic)
+            ),
         ]
-        for (name, bare, skirted) in pairs {
+        for (name, first, second) in pairs {
             var gpu = [[Double]](repeating: [], count: 2)
             var encode = [[Double]](repeating: [], count: 2)
             var tiles = 0
             var wallTiles = 0
+            var culledFrames = 0
             for frame in 0..<240 {
                 let camera = CameraState(
                     rotation: simd_quatf(angle: Float(frame / 2) * 0.03, axis: SIMD3(0, 0, 1))
                         * simd_quatf(angle: 0.9, axis: SIMD3(1, 0, 0)),
                     distance: 2600, pivot: SIMD3(1000, 1000, 0))
-                let variant = frame % 2 == 0 ? bare : skirted
+                let variant = frame % 2 == 0 ? first : second
                 field.skirt = variant.skirt
+                renderer.heightfieldSkirtCulling = variant.culling
                 var options = HeightfieldScene.options(width: 1668, height: 1194, camera: camera)
                 options.msaaSampleCount = variant.msaa
                 options.heightfieldMeshCellPixels = variant.target
@@ -316,8 +353,11 @@ struct HeightfieldPerformanceTests {
                     gpu[frame % 2].append(renderer.lastGPUSeconds * 1e3)
                     encode[frame % 2].append(renderer.lastEncodeSeconds * 1e3)
                 }
-                if frame == 239, let plan = renderer.heightfieldState(forBodyID: "field")?.lastPlan
-                {
+                let state = renderer.heightfieldState(forBodyID: "field")
+                if frame >= 40, frame % 2 == 1, state?.lastSkirtFarFaceCull != nil {
+                    culledFrames += 1
+                }
+                if frame == 239, let plan = state?.lastPlan {
                     tiles = plan.tileCount
                     let walls = plan.skirt?.wallRanges ?? []
                     wallTiles = walls.reduce(0) { $0 + $1.reduce(0) { $0 + $1.count } }
@@ -334,16 +374,21 @@ struct HeightfieldPerformanceTests {
             print(
                 String(
                     format:
-                        "SKIRT %@: bare %.2f ms (best %.2f; %@), skirt %.2f ms (best %.2f; %@), "
-                        + "paired difference %.2f ms (%@); encode bare %.2f skirt %.2f ms; "
-                        + "%d sheet tiles, %d wall tiles",
+                        "SKIRT %@: first %.2f ms (best %.2f; %@), second %.2f ms (best %.2f; %@), "
+                        + "paired difference %.2f ms (%@); encode first %.2f second %.2f ms; "
+                        + "%d sheet tiles, %d wall tiles, far faces left out in %d of %d second frames",
                     name, Self.median(gpu[0]), gpu[0].min() ?? 0, spread(gpu[0]),
                     Self.median(gpu[1]), gpu[1].min() ?? 0, spread(gpu[1]), Self.median(paired),
                     spread(paired), Self.median(encode[0]), Self.median(encode[1]), tiles,
-                    wallTiles))
-            // The figures are for a person to read, but a pair that drew no walls measured nothing.
+                    wallTiles, culledFrames, gpu[1].count))
+            // The figures are for a person to read, but a pair that drew no walls measured nothing,
+            // and a pair that claims to leave the far faces out must have left them out.
             #expect(wallTiles > 0, "\(name): the skirted frame planned no wall tiles")
+            #expect(
+                (second.culling == .automatic) == (culledFrames == gpu[1].count),
+                "\(name): far faces left out in \(culledFrames) of \(gpu[1].count) frames")
         }
+        renderer.heightfieldSkirtCulling = .automatic
         field.skirt = nil
     }
 

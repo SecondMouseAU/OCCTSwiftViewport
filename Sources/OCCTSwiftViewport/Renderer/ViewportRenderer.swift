@@ -1989,9 +1989,12 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     }
                     if let brdf = envMgr.brdfLUT { mainEncoder.setFragmentTexture(brdf, index: 4) }
                 }
+                // Opaque: the sheet and the skirt are depth tested together, so a skirt's
+                // far-facing triangles can be left out where nothing shows through (#284).
                 entry.draw.encodeShaded(
                     encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
-                    uniforms: &uniforms, bodyUniforms: &bodyUniforms)
+                    uniforms: &uniforms, bodyUniforms: &bodyUniforms,
+                    leavesSkirtFarFacesUndrawn: true)
             }
             if HeightfieldDrawSet.drawsLatticeOverSurface(in: displayMode),
                 let latticePipeline = heightfieldPipelines.latticeOverSurface.value
@@ -2683,7 +2686,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                         var uniforms = makeUniforms()
                         uniforms.modelMatrix = entry.body.transform
                         entry.draw.encodeDepth(
-                            encoder: depthEncoder, pipeline: heightfieldDepth, uniforms: &uniforms)
+                            encoder: depthEncoder, pipeline: heightfieldDepth, uniforms: &uniforms,
+                            leavesSkirtFarFacesUndrawn: true)
                     }
                 }
 

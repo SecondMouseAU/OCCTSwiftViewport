@@ -90,6 +90,99 @@ struct HeightfieldSkirtPlan {
     var drawsBase: Bool
 }
 
+// MARK: - Culling the far faces
+
+/// Whether a block's far-facing triangles are drawn at all (a test hook; production is `.automatic`).
+enum SkirtCullingPolicy: Sendable {
+    /// Leave the far faces undrawn where `HeightfieldSkirtCulling.farFaceCull` says nothing can show.
+    case automatic
+    /// Draw every triangle, as before #284.
+    case never
+    /// Leave them undrawn whenever the field has a skirt, safe or not, to show what the rule protects.
+    case always
+}
+
+/// Where the skirt's far-facing triangles cannot show, and so need not be drawn (#284).
+///
+/// A field with a skirt is a closed block: the sheet, four walls and the base. Seen from outside, a
+/// closed surface hides each of its far-facing triangles behind a nearer, camera-facing one: a ray that
+/// reaches a far-facing triangle left the block's inside, so it entered the block through a nearer
+/// face first. Not drawing the far-facing triangles therefore changes no pixel of the opaque pass,
+/// provided four things hold:
+///
+/// 1. **The camera sees the block from outside.** Every point of the block is beyond the near plane.
+///    A near plane that cuts the block's box (a camera inside the block, or just over the terrain)
+///    leaves rays that begin inside it and so see the inner face of the base and the walls.
+/// 2. **No section plane is active.** A plane that cuts the block removes the sheet or a wall in front
+///    of the inner faces, which then show.
+/// 3. **The base lies below every height of the sheet**, by a conservative margin (`depthMargin`).
+///    Where the sheet dips below the base, the base is a lid above it that shows from outside, and
+///    where they touch they would fight for the pixel.
+/// 4. **The pass draws the sheet and the skirt together, depth tested, opaque.** The overlay layer
+///    (always-pass depth: draw order is what shows, and the base is drawn after the sheet) and a
+///    translucent block (the inner faces are seen through the near ones) are not such passes; their
+///    callers do not ask for the cull.
+///
+/// The first three are decided here, per frame and per body, from the matrices the plan was made with.
+/// The test is conservative: it may decline to cull where the block would hide its far faces, never
+/// the other way. The shadow pass (it does not cull at all, #209), the pick pass and the selection
+/// mask are not affected; see `docs/reference/Heightfield.md#culling-the-far-faces`.
+enum HeightfieldSkirtCulling {
+
+    /// The cull mode that leaves the far-facing triangles of the field's skirt undrawn.
+    ///
+    /// `nil` where they could show and must be drawn.
+    ///
+    /// The cull mode depends on the body's transform: the skirt winds counter-clockwise seen from
+    /// outside, which Metal's default clockwise front face calls the back face, and a mirroring
+    /// transform reverses it (`ViewportRenderer.translucentCullOrder`).
+    static func farFaceCull(for field: Heightfield, view: HeightfieldView) -> MTLCullMode? {
+        guard let skirt = view.skirt, view.clipPlanes.isEmpty else { return nil }
+        let heights = field.heightRange
+        let reach = max(abs(heights.lowerBound), abs(heights.upperBound))
+        let halfPrecision = field.precision == .float16
+        // A half-precision height outside its range is stored as infinity.
+        if halfPrecision, reach > Self.halfPrecisionLimit { return nil }
+        let slack = halfPrecision ? reach * Self.halfPrecisionRelativeError : 0
+        let extent = max(
+            Float(field.width) * field.cellSize.x, Float(field.height) * field.cellSize.y)
+        // 3: strictly below the lowest the sheet is drawn, with the margin.
+        guard skirt.baseHeight < heights.lowerBound - slack - extent * Self.depthMargin
+        else { return nil }
+        // 1: the block, in a box, wholly beyond the near plane.
+        let low = SIMD3(field.origin.x, field.origin.y, skirt.baseHeight)
+        let high = SIMD3(
+            field.origin.x + Float(field.width) * field.cellSize.x,
+            field.origin.y + Float(field.height) * field.cellSize.y,
+            max(heights.upperBound + slack, skirt.baseHeight))
+        let clip = view.projection * view.view * view.model
+        for corner in 0..<8 {
+            let point = SIMD4(
+                corner & 1 == 0 ? low.x : high.x, corner & 2 == 0 ? low.y : high.y,
+                corner & 4 == 0 ? low.z : high.z, 1)
+            // Metal clip space: z is positive from the near plane on.
+            guard (clip * point).z > 0 else { return nil }
+        }
+        // One mode serves the walls and the base: it relies on the shader's winding (counter-clockwise
+        // seen from outside), pinned by `HeightfieldSkirtCullingTests.noPixelChanges`, `.mirroredBlock`.
+        return ViewportRenderer.translucentCullOrder(for: view.model)[1]
+    }
+
+    /// How far below its lowest height the base must be, as a fraction of the field's longer side.
+    ///
+    /// This is a conservative margin, not a value derived from the depth buffer's precision (which
+    /// depends on the near and far planes, and so on the camera). It only keeps a base that is nearly
+    /// level with the sheet drawing as it always has. The worst case if it is too small is culling a
+    /// base that was z-fighting with the sheet, which removes that artefact and shows nothing that
+    /// was not already wrong. A base closer than this is simply drawn.
+    static let depthMargin: Float = 1e-3
+    /// The largest finite half-precision height, with room to spare.
+    static let halfPrecisionLimit: Float = 65_000
+    /// A half-precision store rounds a height by at most 2^-11 of its size; this is twice that.
+    static let halfPrecisionRelativeError: Float = 1.0 / 1024
+
+}
+
 // MARK: - Encoding
 
 extension HeightfieldDrawSet {
@@ -111,20 +204,26 @@ extension HeightfieldDrawSet {
     /// it; does nothing for a field with no skirt.
     ///
     /// The pass has bound its uniforms and the field's height texture for the sheet's draws, which
-    /// this reuses. `setFragmentParams` is as for `encodeDraws`.
+    /// this reuses. `setFragmentParams` is as for `encodeDraws`. `leavesFarFacesUndrawn` is for a pass
+    /// that draws the sheet and the skirt together, opaque and depth tested (see
+    /// `HeightfieldSkirtCulling`); it takes effect only where the frame's plan found it safe.
     func encodeSkirt(
-        encoder: MTLRenderCommandEncoder, pipeline: LazyPipeline, setFragmentParams: Bool
+        encoder: MTLRenderCommandEncoder, pipeline: LazyPipeline, setFragmentParams: Bool,
+        leavesFarFacesUndrawn: Bool = false
     ) {
         guard plan.skirt != nil, let pipeline = pipeline.value else { return }
         encoder.setRenderPipelineState(pipeline)
-        encodeSkirtDraws(encoder: encoder, setFragmentParams: setFragmentParams)
+        encodeSkirtDraws(
+            encoder: encoder, setFragmentParams: setFragmentParams,
+            cull: leavesFarFacesUndrawn ? skirtFarFaceCull : nil)
     }
 
     /// Draws the skirt shaded: with the body's material, or the skirt's own colour in its place.
     ///
     /// The caller has bound the matcap, shadow map and image-based-lighting textures for the sheet.
     func encodeSkirtShaded(
-        encoder: MTLRenderCommandEncoder, pipeline: LazyPipeline, bodyUniforms: BodyUniforms
+        encoder: MTLRenderCommandEncoder, pipeline: LazyPipeline, bodyUniforms: BodyUniforms,
+        leavesFarFacesUndrawn: Bool
     ) {
         guard let skirt = plan.skirt?.skirt, let pipeline = pipeline.value else { return }
         var skirtUniforms = bodyUniforms
@@ -133,12 +232,21 @@ extension HeightfieldDrawSet {
         }
         encoder.setFragmentBytes(&skirtUniforms, length: MemoryLayout<BodyUniforms>.size, index: 2)
         encoder.setRenderPipelineState(pipeline)
-        encodeSkirtDraws(encoder: encoder, setFragmentParams: true)
+        encodeSkirtDraws(
+            encoder: encoder, setFragmentParams: true,
+            cull: leavesFarFacesUndrawn ? skirtFarFaceCull : nil)
     }
 
     /// One instanced indexed draw per wall edge and level of detail present, then the base quad.
-    private func encodeSkirtDraws(encoder: MTLRenderCommandEncoder, setFragmentParams: Bool) {
+    ///
+    /// With a `cull` mode the draws leave the far-facing triangles out, and the encoder goes back to
+    /// no culling after, which is what the passes that draw a skirt expect.
+    private func encodeSkirtDraws(
+        encoder: MTLRenderCommandEncoder, setFragmentParams: Bool, cull: MTLCullMode?
+    ) {
         guard let skirtPlan = plan.skirt, let instances = plan.instanceBuffer else { return }
+        if let cull { encoder.setCullMode(cull) }
+        defer { if cull != nil { encoder.setCullMode(.none) } }
         let stride = MemoryLayout<HeightfieldTileInstance>.stride
         func bind(_ drawParams: inout HeightfieldDrawParams, instanceOffset: Int) {
             encoder.setVertexBuffer(instances, offset: instanceOffset, index: 2)

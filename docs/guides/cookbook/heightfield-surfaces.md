@@ -241,10 +241,13 @@ Edit a **band** of edge rows when you cut the edge of a block: a coarse level of
 minimum over its window, so a single row raised above its neighbours shows at full detail only
 (lowering it shows at every level).
 
-On an M4 a 2000 x 2000 field costs about **0.5 ms of GPU more with a skirt** at the default settings
-(18% of the sheet's 2.8 ms): about a quarter of that is the walls, the rest the base, which `drawsBase:
-false` drops. Measured with and without the skirt frame by frame; nothing is measured on an iPad or an
-iPhone. See [Cost of the skirt](../../reference/Heightfield.md#cost-of-the-skirt).
+On an M4 a 2000 x 2000 field costs about **0.05 ms of GPU more with a skirt** at the default settings
+(under 2% of the sheet's 2.8 ms) seen from outside the block: the renderer leaves out the triangles
+that face away from the camera, which are hidden anyway. Where it cannot tell they are hidden (a section
+plane is active, the camera is inside the block or close enough to cut it, the block is translucent) it
+draws them, and the skirt costs about 0.5 ms there, mostly the base, which `drawsBase: false` drops.
+Measured with and without the skirt frame by frame; nothing is measured on an iPad or an iPhone. See
+[Cost of the skirt](../../reference/Heightfield.md#cost-of-the-skirt).
 
 ---
 
