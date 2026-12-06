@@ -435,9 +435,9 @@ are not compiled until a field has a skirt.
 
 | Pass | Skirt |
 |------|-------|
-| Shaded | The body's material with a flat outward normal on each wall and the base, or the skirt's own colour. No ramp colour: the ramp is the sheet's. |
-| Shadows | Walls and base cast shadows. The shaded, shadow and depth draws take their positions from the one function, and a test compares their depths. |
-| SSAO and silhouettes | In the depth prepass: the block is outlined and occludes as a mesh does. |
+| Shaded | The body's material with a flat outward normal on each wall and the base, or the skirt's own colour. No ramp colour: the ramp is the sheet's. The far-facing triangles are left out where nothing can show through them ([below](#culling-the-far-faces)). |
+| Shadows | Walls and base cast shadows. The shaded, shadow and depth draws take their positions from the one function, and a test compares their depths. Every triangle is drawn. |
+| SSAO and silhouettes | In the depth prepass: the block is outlined and occludes as a mesh does. The far-facing triangles are left out as in the shaded pass. |
 | Selection | Tinted, and in the selection mask, so the outline ring goes round the block. |
 | Section planes | Clipped per fragment like the sheet, and the tile cull boxes reach down to the base so a tile whose wall is in view is not culled. |
 | Translucency, `.xray` | The block is closed, so it is drawn as a translucent mesh is: far-facing parts first, then the near ones, so a near wall composites over a far one. A field with no skirt is still the one draw. |
@@ -477,6 +477,55 @@ base carry no lattice lines.
 is too: raising a single row of edge cells above its neighbours shows at level 0 only, and lowering it
 shows at every level. Edit a band of edge rows (the cut of a tool is one) and the wall follows at any level.
 
+### Culling the far faces
+
+The skirt winds counter-clockwise seen from outside, as a mesh does, and is drawn with no face culling,
+so a far-facing wall or the base is shaded behind the sheet and then covered by it. That was about
+0.5 ms of a 2000 x 2000 field's 2.8 ms frame on an M4, about three quarters of it the base (#284, see
+[Cost of the skirt](#cost-of-the-skirt)). In the **opaque shaded pass** and the **SSAO and silhouette
+depth prepass** the far-facing triangles are now left out (a `MTLCullMode` chosen per body and frame, by
+`HeightfieldSkirtCulling.farFaceCull`) wherever nothing can show through them.
+
+A field with a skirt is a closed block, and seen from outside a closed surface hides every far-facing
+triangle behind a nearer, camera-facing one: a ray that reaches a far-facing triangle was inside the
+block just before, so it entered through a nearer face first. Not drawing those triangles changes
+nothing the pass would have kept, as long as all of these hold, which the planner checks every frame from
+the matrices it plans with:
+
+| Condition | Where it fails, every triangle is drawn |
+|-----------|------------------------------------------|
+| No section plane is active. | A plane that cuts the block removes the sheet or a wall in front of the inner faces, and they show. Any active plane counts: the rule does not measure whether it cuts this block. |
+| The block's box lies wholly beyond the near plane. | A camera inside the block, or an orthographic near plane through it, starts rays inside the block, which see the inner side of the base and the walls. A camera just over the terrain with the near plane through the box of the block counts too. |
+| The base is below the lowest height of the sheet by more than a thousandth of the field's longer side (more than that plus what half precision loses, for `.float16`, and for `.float16` heights within &plusmn;65,000). | A base above the sheet is a lid that shows from outside, and one that close can win a depth test against the sheet. The margin is a conservative figure, not derived from the depth buffer's precision; if it is too small the worst case is culling a base that was z-fighting with the sheet. |
+| The draw is the opaque pass over the sheet. | A translucent block (`opacity < 1`, `.xray`) shows its inner faces through the near ones and is drawn far-facing first as before. The overlay layer draws with always-pass depth, so draw order is what shows and the base, drawn after the sheet, would be on top of it. `.wireframe` draws no skirt. |
+
+The shadow pass and the pick pass draw every triangle, and so does the selection mask. The shadow pass
+does not cull at all (#209: a sheet casts a shadow whichever way it faces, and a mirroring transform
+reverses the winding), and the argument above would need the light's near plane tested as the camera's
+is; a pick stamp is a different question from a drawn pixel. Neither was measured. The skirt winds the
+other way under a mirroring transform, and the mode follows
+(`ViewportRenderer.translucentCullOrder(for:)`).
+
+**What it changes in a frame.** Every pixel that shows the sheet or a camera-facing wall is the same,
+bit for bit; where a section plane cuts the block, the camera is inside it or the block is translucent
+or an overlay, the whole frame is. What can differ is a pixel or a sample on the silhouette of the block.
+In exact arithmetic the base's four edges are the bottom edges of the walls, but the rasteriser snaps the
+base's two long edges and the walls' many short ones to its sub-pixel grid separately, so the base used
+to cover a pixel centre just outside the walls about once in a thousand silhouette pixels. With the far
+faces left out that pixel is background. Against `main` before this change, of 54 frames of 160 x 160
+pixels seen from outside (a flat block and smooth hills, perspective and orthographic, from above, the
+side and below, in both renderers) 38 are identical and 16 differ in one or two pixels, 20 in all, each
+within two pixels of the silhouette; the 34 frames with a section plane through the block, a camera inside
+it, a translucent block, an overlay block or `.xray`, and the 2 pick maps, are identical byte for byte
+(`HeightfieldSkirtCullingFramesTests` writes the frames, to compare two builds;
+`HeightfieldSkirtCullingTests` allows 16 pixels a frame and none further than two from the
+silhouette). A hairline crack in the sheet, if there were one, would no longer show the base through
+it. Frames of a field with
+cell-scale noise are not reproducible to the pixel from one render to the next on the machine this was
+written on (two renders with the same settings differ in a few pixels, with no skirt change between
+them; smooth hills at one sample do too), so these comparisons use a flat block, and smooth hills at 4
+samples, which repeat exactly.
+
 ### Decisions
 
 - **Where the configuration lives, and whether the base can move.** On the field, not the body:
@@ -506,6 +555,25 @@ shows at every level. Edit a band of edge rows (the cut of a tool is one) and th
   `drawsBase = false` is the one switch for an open block. *Rejected:* the base in opaque modes only, so
   that the X-ray view shows no plane at the bottom of the block; it would make the same field a different
   shape in two modes.
+- **Leaving the far faces out, not the base alone.** Both of the skirt's draws in the opaque shaded pass
+  and the depth prepass cull the far-facing triangles, walls included, where the closed-block argument
+  holds ([above](#culling-the-far-faces)). *Rejected:* skipping only the base: the two far walls are
+  half of the walls' cost (0.08 to 0.16 ms of 0.15 to 0.24) and the same argument covers them, so a
+  base-only rule would leave about a fifth of the saving. *Rejected:* a switch to turn it off on
+  `HeightfieldSkirt`: it changes no visible pixel but a few at the silhouette, and a test hook
+  (`SkirtCullingPolicy`, internal) is enough to measure it.
+- **The test is the block's box against the near plane, not the eye against the box.** A camera outside
+  the box can still have the near plane through the block (a camera close to a corner, or an
+  orthographic camera whose near plane is behind the block's near side); the eight corners tested in
+  clip space cover those and the perspective and orthographic cases alike, and decline a little more
+  often than an exact test would, which only draws the triangles as before. *Rejected:* the eye's
+  position (wrong for orthographic cameras and near planes inside the block).
+- **A section plane of any kind declines it.** The tile planner does not know whether a plane cuts the
+  block, and one that clips only the sheet's far corner is rare; testing it would be a second box test
+  for a case that already draws correctly. *Rejected:* testing each plane against the block.
+- **The shadow pass and the pick pass are unchanged.** The shadow pass already does not cull (#209) and
+  its near plane is the light's; the pick pass is where a missed stamp would change a result, not a
+  pixel, and neither was measured.
 
 ## The wireframe lattice
 
@@ -693,7 +761,8 @@ caller's thread. The benchmark is `HeightfieldPerformanceTests`, off by default:
 The same field, camera and frame size as above, drawn **alternately with and without a skirt, frame by
 frame** (240 frames, the first 40 discarded, `renderer.lastGPUSeconds`), so that both variants see the
 same GPU clocks, as `latticeCost` does for the lattice. The skirt is `baseHeight` 100 below the terrain,
-base drawn; a frame has 1,017 sheet tiles and 121 wall tiles. The benchmark ran five times: once with
+base drawn; a frame has 1,017 sheet tiles and 121 wall tiles. The first table is the skirt **drawn
+whole**, as it was until #284; [the second](#with-the-far-faces-left-out-284) is what it costs now. The benchmark ran five times: once with
 the GPU in a slow clock state (run A, the first) and four times in the usual one (runs B to E). A cell
 below is the range over the runs of the **median of the paired difference** (skirt minus bare, frame by
 frame).
@@ -724,6 +793,38 @@ GPU moves between clock states, hence run A and the long upper tails (a p90 of 3
 the p10 of the paired difference at the default was +0.19 to +0.28 ms). **Nothing was measured on an iPad
 or an iPhone**, where the cost of a full-footprint layer under 4x MSAA is the thing to check first. The
 benchmark is `HeightfieldPerformanceTests/skirtCost`, run as above.
+
+#### With the far faces left out (#284)
+
+The same benchmark, scene and method, six runs on the same Mac (the first with the GPU in a slow clock
+state, the rest in the usual one), with the pairs of [Culling the far faces](#culling-the-far-faces)
+added: a skirt drawn whole against one with its far faces left out
+(`OffscreenRenderer.heightfieldSkirtCulling`, `.never` against `.automatic`), and the pieces alone. A cell
+is the range over the runs of the median of the paired difference, in ms.
+
+| Pair (4 px target, MSAA 4 unless it says) | Paired difference |
+|-------------------------------------------|-------------------|
+| Bare sheet against walls and base, drawn whole (as #282) | +0.48 to +0.58 |
+| Bare sheet against walls only, drawn whole | +0.15 to +0.24 |
+| Walls only against walls and base, drawn whole (the base alone) | +0.38 to +0.48 |
+| Walls and base: drawn whole against far faces left out | &minus;0.52 to &minus;0.59 in five runs, &minus;1.09 in the slow one |
+| **Bare sheet against walls and base with the far faces left out** | **+0.04 to +0.14** (+0.05 in three of the six) |
+| Walls only: drawn whole against far faces left out | &minus;0.08 to &minus;0.16 |
+| MSAA 1: drawn whole against left out | &minus;0.25 to &minus;0.78 (the skirt drawn whole cost +0.29 to +1.13) |
+| 8 px: drawn whole against left out | &minus;0.38 to &minus;1.70 (the skirt drawn whole cost +0.42 to +1.70) |
+| Shadow map + SSAO + silhouettes: drawn whole against left out | &minus;0.74 to &minus;1.66 (the skirt drawn whole cost +0.84 to +2.13) |
+
+At the default, leaving the far faces out takes the skirt from about **0.5 ms to about 0.05 ms** (18% of
+the sheet's 2.8 ms to under 2%): it removes the base's cost, the larger part of it (0.38 to 0.48 ms by
+itself), and about half of the walls' (the two far walls). What is left, at most 0.14 ms, is within the
+noise of the pair (the p10 to p90 of the paired difference in the first run was &minus;0.20 to +0.72). In
+the other rows the saving is about the whole cost of the skirt, and in the slower runs both grow together
+with the GPU's clocks. With shadows, SSAO and silhouettes the saving is about three times the main
+pass's: the depth prepass is the only other pass that leaves the far faces out, and it draws the base too;
+the shadow pass draws everything as before. **Nothing was measured on an iPad or an iPhone**, and on a
+tile-based GPU the saving of one full-footprint layer under 4x MSAA is the thing to measure first. This Mac
+was shared with other builds while these were taken, as before, so the spread of the slow and noisy runs
+is wide.
 
 ### Cost on an iPad
 

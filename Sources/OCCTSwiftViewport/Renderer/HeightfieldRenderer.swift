@@ -309,15 +309,22 @@ struct HeightfieldDrawSet {
     let pickPipeline: LazyPipeline
     let latticePickPipeline: LazyPipeline
     let skirtShared: HeightfieldSkirtShared
+    /// The cull mode that leaves the skirt's far-facing triangles undrawn this frame.
+    ///
+    /// Set where nothing can show through them (`HeightfieldSkirtCulling`), and `nil` otherwise, which
+    /// draws them. Set for the camera's draw set only, and used by the passes that ask for it.
+    var skirtFarFaceCull: MTLCullMode?
 
     /// Draws every planned tile with the shaded pipeline.
     ///
     /// The caller binds the matcap, shadow map and image-based-lighting textures (fragment
     /// slots 0 to 4) and the depth-stencil state; this binds the pipeline, the uniforms, the
-    /// field's textures and ramp.
+    /// field's textures and ramp. `leavesSkirtFarFacesUndrawn` is for the opaque pass, which draws the
+    /// sheet and the skirt together, depth tested; a translucent or overlay draw leaves it `false`.
     func encodeShaded(
         encoder: MTLRenderCommandEncoder, pipeline: HeightfieldPipeline,
-        uniforms: inout Uniforms, bodyUniforms: inout BodyUniforms
+        uniforms: inout Uniforms, bodyUniforms: inout BodyUniforms,
+        leavesSkirtFarFacesUndrawn: Bool = false
     ) {
         encoder.setRenderPipelineState(pipeline.sheet)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
@@ -328,7 +335,9 @@ struct HeightfieldDrawSet {
         encoder.setFragmentTexture(attributes, index: 6)
         encoder.setFragmentBuffer(ramp, offset: 0, index: 4)
         encodeDraws(encoder: encoder, setFragmentParams: true)
-        encodeSkirtShaded(encoder: encoder, pipeline: pipeline.skirt, bodyUniforms: bodyUniforms)
+        encodeSkirtShaded(
+            encoder: encoder, pipeline: pipeline.skirt, bodyUniforms: bodyUniforms,
+            leavesFarFacesUndrawn: leavesSkirtFarFacesUndrawn)
     }
 
     /// Stamps every planned tile into the pick target with the pick pipeline.
@@ -364,16 +373,21 @@ struct HeightfieldDrawSet {
     }
 
     /// Draws every planned tile into the SSAO and silhouette depth target.
+    ///
+    /// `leavesSkirtFarFacesUndrawn` is for the depth prepass, where the sheet and the skirt are
+    /// depth tested together; the selection mask, which marks the silhouette, leaves it `false`.
     func encodeDepth(
         encoder: MTLRenderCommandEncoder, pipeline: HeightfieldPipeline,
-        uniforms: inout Uniforms
+        uniforms: inout Uniforms, leavesSkirtFarFacesUndrawn: Bool = false
     ) {
         encoder.setRenderPipelineState(pipeline.sheet)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
         encoder.setVertexTexture(heights, index: 0)
         encodeDraws(encoder: encoder, setFragmentParams: false)
-        encodeSkirt(encoder: encoder, pipeline: pipeline.skirt, setFragmentParams: false)
+        encodeSkirt(
+            encoder: encoder, pipeline: pipeline.skirt, setFragmentParams: false,
+            leavesFarFacesUndrawn: leavesSkirtFarFacesUndrawn)
     }
 
     /// Issues one instanced indexed draw per level of detail present, with the vertex stage's
@@ -454,6 +468,9 @@ final class HeightfieldRenderCache {
 
     /// Draws every tile at this level (tests).
     var forcedLevel: Int?
+    /// Whether a skirt's far-facing triangles are left undrawn where nothing can show through them
+    /// (#284); `.automatic` outside tests.
+    var skirtCulling: SkirtCullingPolicy = .automatic
     /// Fields whose GPU state could not be built, so each is reported once rather than every frame.
     private var failedFields: Set<ObjectIdentifier> = []
     /// How many fields the GPU path has failed to build; exposed for tests.
@@ -623,10 +640,22 @@ final class HeightfieldRenderCache {
             } else {
                 state.lastShadowPlan = nil
             }
+            var draw = state.drawSet(plan: plan)
+            switch skirtCulling {
+            case .automatic:
+                draw.skirtFarFaceCull = HeightfieldSkirtCulling.farFaceCull(
+                    for: field, view: planView)
+            case .never:
+                break
+            case .always:
+                let order = ViewportRenderer.translucentCullOrder(for: body.transform)
+                draw.skirtFarFaceCull = field.skirt == nil ? nil : order[1]
+            }
+            state.lastSkirtFarFaceCull = draw.skirtFarFaceCull
             entries.append(
                 Entry(
-                    body: body, objectIndex: index, state: state,
-                    draw: state.drawSet(plan: plan), shadowDraw: shadowDraw, changed: changed))
+                    body: body, objectIndex: index, state: state, draw: draw,
+                    shadowDraw: shadowDraw, changed: changed))
         }
         for id in states.keys where !active.contains(id) { states.removeValue(forKey: id) }
         return entries
@@ -681,6 +710,9 @@ final class HeightfieldGPU {
     var lastPlan: HeightfieldDrawPlan?
     /// The shadow plan of the most recent frame, if shadows were on.
     var lastShadowPlan: HeightfieldDrawPlan?
+    /// The cull mode the most recent frame drew the skirt's far-facing triangles with, if it left
+    /// them out (`HeightfieldDrawSet.skirtFarFaceCull`); for tests.
+    var lastSkirtFarFaceCull: MTLCullMode?
 
     /// Whether this build can write `Float16` heights: arm64 only, as Swift has no `Float16` on x86_64.
     static var supportsHalf: Bool {

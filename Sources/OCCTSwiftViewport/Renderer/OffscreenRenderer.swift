@@ -744,6 +744,12 @@ public final class OffscreenRenderer: Sendable {
         get { heightfieldCache.forcedLevel }
         set { heightfieldCache.forcedLevel = newValue }
     }
+    /// Whether a skirt's far-facing triangles are left undrawn where nothing shows through them
+    /// (#284). `.automatic` unless a test or a benchmark says otherwise.
+    var heightfieldSkirtCulling: SkirtCullingPolicy {
+        get { heightfieldCache.skirtCulling }
+        set { heightfieldCache.skirtCulling = newValue }
+    }
 
     /// CPU seconds the last `render` spent encoding, and GPU seconds its command buffer ran
     /// (`gpuEndTime - gpuStartTime`); for benchmarks.
@@ -1472,9 +1478,12 @@ public final class OffscreenRenderer: Sendable {
                 if shadowEnabled, let shadowTex = shadowMapManager.texture {
                     mainEncoder.setFragmentTexture(shadowTex, index: 1)
                 }
+                // Opaque: the sheet and the skirt are depth tested together, so a skirt's
+                // far-facing triangles can be left out where nothing shows through (#284).
                 entry.draw.encodeShaded(
                     encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
-                    uniforms: &uniforms, bodyUniforms: &bodyUniforms)
+                    uniforms: &uniforms, bodyUniforms: &bodyUniforms,
+                    leavesSkirtFarFacesUndrawn: true)
             }
             if HeightfieldDrawSet.drawsLatticeOverSurface(in: displayMode),
                 let latticePipeline = heightfieldPipelines.latticeOverSurface.value
@@ -2150,7 +2159,8 @@ public final class OffscreenRenderer: Sendable {
                     var uniforms = makeUniforms()
                     uniforms.modelMatrix = entry.body.transform
                     entry.draw.encodeDepth(
-                        encoder: encoder, pipeline: heightfieldDepth, uniforms: &uniforms)
+                        encoder: encoder, pipeline: heightfieldDepth, uniforms: &uniforms,
+                        leavesSkirtFarFacesUndrawn: true)
                 }
             }
             for body in bodies where body.isVisible && ViewportRenderer.writesSSAODepth(body) {
