@@ -211,7 +211,7 @@ controller.onPick = { result in
 
 ## Body-level selection
 
-`ViewportController` maintains `selectedBodyIDs: Set<String>`, which the renderer uses to draw a highlight outline around selected bodies. The outline's colour and pixel width come from `ViewportConfiguration.selectionOutline` (and `.hoverOutline` for the hovered body). Select programmatically or mirror a pick result:
+`ViewportController` maintains `selectedBodyIDs: Set<String>`, which the renderer uses to draw a highlight outline around selected bodies. The outline's colour and pixel width come from `ViewportController.selectionOutline` (and `.hoverOutline` for the hovered body), which start from `ViewportConfiguration.selectionOutline` and `.hoverOutline`. Select programmatically or mirror a pick result:
 
 ```swift
 // Single select
@@ -241,6 +241,18 @@ config.selectionOutline = SelectionOutlineStyle(color: orange, width: 3)
 config.selectionTint = SelectionTintStyle(color: orange, strength: 0.2)  // match the outline
 config.hoverTint = .off                                                  // no wash on hover
 ```
+
+### Changing the selection colours while the viewport runs
+
+`selectionOutline`, `hoverOutline`, `selectionTint` and `hoverTint` are also properties of `ViewportController`, starting from the configuration and read for every frame drawn. An app with a theme switch, or a user-set selection colour, assigns them on the live controller; the camera, the selection and the hover state are kept, and the next frame has the new colours:
+
+```swift
+controller.selectionOutline = SelectionOutlineStyle(color: accent, width: 3)
+controller.selectionTint = SelectionTintStyle(color: accent, strength: 0.2)
+controller.hoverTint = .off
+```
+
+`controller.backgroundColor` and `controller.darkModeBackgroundColor` change the viewport background the same way, in the light and the dark appearance, and `OffscreenRenderOptions(matching: controller, ...)` copies all six. `ViewportController.configuration` keeps the creation-time values.
 
 ---
 

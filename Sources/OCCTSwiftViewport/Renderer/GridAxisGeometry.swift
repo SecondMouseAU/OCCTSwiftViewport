@@ -51,7 +51,9 @@ struct GridAxisSettings: Sendable, Equatable {
     ///
     /// `configuration` supplies everything the controller has no live property for. `gridSize`,
     /// `gridBaseSpacing` and `gridSubdivisions` come from the controller, so a host that changes
-    /// them after creating it sees the next frame drawn with the new values.
+    /// them after creating it sees the next frame drawn with the new values. So does the colour
+    /// the grid falls back to when `background` is `nil`: the controller's `backgroundColor`, not
+    /// the one in `configuration`. The live renderer always passes the colour the frame clears to.
     @MainActor
     init(
         controller: ViewportController,
@@ -60,7 +62,7 @@ struct GridAxisSettings: Sendable, Equatable {
     ) {
         self.init(
             configuration: controller.configuration, sceneBounds: sceneBounds,
-            background: background)
+            background: background ?? controller.backgroundColor)
         gridSize = controller.gridSize
         gridBaseSpacing = controller.gridBaseSpacing
         gridSubdivisions = controller.gridSubdivisions

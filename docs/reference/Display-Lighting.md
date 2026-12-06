@@ -345,7 +345,7 @@ Everything else (unlit bodies, edges, wireframe, grid, axes, background clear co
 
 The SSAO / silhouette composite decodes the image to linear, applies occlusion, silhouettes and depth of field there, and re-encodes. The skybox (`drawBackground` with an environment map) is linear HDR, so it is scaled by `backgroundExposure`, tone mapped with `exposure` / `whitePoint`, and encoded like lit surfaces.
 
-The selection and hover tints (`ViewportConfiguration.selectionTint` / `hoverTint`, see [`SelectionTintStyle`](Configuration.md#selectiontintstyle)) are blended into the final sRGB colour, so they look the same in every display mode.
+The selection and hover tints (`ViewportController.selectionTint` / `hoverTint`, starting from `ViewportConfiguration.selectionTint` / `hoverTint`, see [`SelectionTintStyle`](Configuration.md#selectiontintstyle)) are blended into the final sRGB colour, so they look the same in every display mode.
 
 Translucent surfaces (opacity below 1, including `.xray`) get two adjustments:
 

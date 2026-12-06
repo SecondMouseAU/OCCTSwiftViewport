@@ -278,6 +278,8 @@ public var backgroundColor: SIMD4<Float>  // default: SIMD4<Float>(0.95, 0.95, 0
 
 Viewport background color in the light appearance, as sRGB (display) RGBA with premultiplied-alpha conventions, drawn as given. The default is a near-white light grey. In the dark appearance `darkModeBackgroundColor` replaces it, unless that is `nil`.
 
+This is the controller's starting value. `ViewportController.backgroundColor` changes it while the viewport runs ([Views: `backgroundColor`](Views.md#backgroundcolor)), and `MetalViewportView` and the grid's colours follow it with no redraw forced by hand.
+
 ---
 
 #### `darkModeBackgroundColor`
@@ -292,7 +294,9 @@ Background colour used in the dark appearance. Following dark mode is on by defa
 - **Opt out:** set it to `nil`, and `backgroundColor` applies in both appearances.
 - **Force an appearance:** `MetalViewportView` follows the SwiftUI colour scheme of its environment, so `.preferredColorScheme(.light)` or `.environment(\.colorScheme, .dark)` on the view (or an ancestor) pins it.
 
-`resolvedBackgroundColor(isDark:)` returns the colour in effect for an appearance. Headless renders follow the system appearance by default too, through `OffscreenRenderOptions.appearance` (pin `.light`/`.dark` for reproducible output); see [Rendering](Rendering.md#offscreenrenderoptions).
+This is the controller's starting value. `ViewportController.darkModeBackgroundColor` changes it while the viewport runs ([Views: `darkModeBackgroundColor`](Views.md#darkmodebackgroundcolor)).
+
+`resolvedBackgroundColor(isDark:)` returns the colour in effect for an appearance, over the values this configuration holds; `ViewportController.resolvedBackgroundColor(isDark:)` is the same rule over the live ones. Headless renders follow the system appearance by default too, through `OffscreenRenderOptions.appearance` (pin `.light`/`.dark` for reproducible output); see [Rendering](Rendering.md#offscreenrenderoptions).
 
 Up to v1.2.3 the dark colour was hard-coded and replaced even a custom `backgroundColor`; it is now this configurable field.
 
@@ -396,7 +400,7 @@ This is the controller's starting value; `ViewportController.silhouetteIntensity
 public var selectionOutline: SelectionOutlineStyle  // default: .selection
 ```
 
-Colour and width of the outline ring drawn around bodies in `ViewportController.selectedBodyIDs`. The width is in drawable pixels, so the ring looks the same on a millimetre-scale part and a building. Set `width` to `0` to hide it. Not an `init` parameter; assign it on the value. See [`SelectionOutlineStyle`](#selectionoutlinestyle).
+Colour and width of the outline ring drawn around bodies in `ViewportController.selectedBodyIDs`. The width is in drawable pixels, so the ring looks the same on a millimetre-scale part and a building. Set `width` to `0` to hide it. Not an `init` parameter; assign it on the value. See [`SelectionOutlineStyle`](#selectionoutlinestyle). This is the controller's starting value; `ViewportController.selectionOutline` changes it while the viewport runs ([Views: `selectionOutline`](Views.md#selectionoutline)).
 
 ```swift
 var config = ViewportConfiguration.cad
@@ -411,7 +415,7 @@ config.selectionOutline = SelectionOutlineStyle(color: SIMD3(1.0, 0.6, 0.1), wid
 public var hoverOutline: SelectionOutlineStyle  // default: .hover
 ```
 
-Outline for `ViewportController.hoveredBodyID` when that body is not also selected. Not an `init` parameter.
+Outline for `ViewportController.hoveredBodyID` when that body is not also selected. Not an `init` parameter. This is the controller's starting value; `ViewportController.hoverOutline` changes it while the viewport runs.
 
 ---
 
@@ -421,7 +425,7 @@ Outline for `ViewportController.hoveredBodyID` when that body is not also select
 public var selectionTint: SelectionTintStyle  // default: .selection
 ```
 
-Colour and strength of the surface wash mixed into bodies in `ViewportController.selectedBodyIDs`, separate from the outline ring around them. The default is the faint blue (15 % of `(0.3, 0.5, 1.0)`) the shaded pass has always used. Set it to the outline colour so an orange outline does not sit around a blue-tinted body, or to `.off` (or any style with `strength` 0) for outline-only selection. Applies in every display mode, `.unlit` included. Not an `init` parameter; assign it on the value. See [`SelectionTintStyle`](#selectiontintstyle).
+Colour and strength of the surface wash mixed into bodies in `ViewportController.selectedBodyIDs`, separate from the outline ring around them. The default is the faint blue (15 % of `(0.3, 0.5, 1.0)`) the shaded pass has always used. Set it to the outline colour so an orange outline does not sit around a blue-tinted body, or to `.off` (or any style with `strength` 0) for outline-only selection. Applies in every display mode, `.unlit` included. Not an `init` parameter; assign it on the value. See [`SelectionTintStyle`](#selectiontintstyle). This is the controller's starting value; `ViewportController.selectionTint` changes it while the viewport runs ([Views: `selectionTint`](Views.md#selectiontint)), for a host with a theme switch or a user-chosen selection colour.
 
 ```swift
 var config = ViewportConfiguration.cad
@@ -441,7 +445,7 @@ config.hoverTint = .off
 public var hoverTint: SelectionTintStyle  // default: .hover
 ```
 
-Tint for `ViewportController.hoveredBodyID` when that body is not also selected (a selected body uses `selectionTint`). Not an `init` parameter.
+Tint for `ViewportController.hoveredBodyID` when that body is not also selected (a selected body uses `selectionTint`). Not an `init` parameter. This is the controller's starting value; `ViewportController.hoverTint` changes it while the viewport runs.
 
 #### `heightfieldMeshCellPixels`
 
