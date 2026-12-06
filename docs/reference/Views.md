@@ -106,7 +106,7 @@ public let configuration: ViewportConfiguration
 
 The configuration the controller was created with. Immutable after initialisation, and kept as it was: changing a live property does not change it.
 
-A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick and grid settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing) and [`gridSubdivisions`](#gridsubdivisions). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
+A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick and grid settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing) and [`gridSubdivisions`](#gridsubdivisions), and the edge line style, [`edgeLineConfiguration`](#edgelineconfiguration). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
 
 #### `cameraController`
 
@@ -255,6 +255,20 @@ Live lighting configuration. Assign a preset (`.threePoint`, `.studio`, `.archit
 ```
 
 Edge / wireframe intensity. `1` (the default) draws edges fully opaque; lower values make them fainter, more so with depth, and `0` hides them. Values above `1` behave as `1`. Applies to both the quad-expanded and the native edge paths, including arcs and overlay edges. Edge-only bodies (no mesh) ignore it and draw in their body colour.
+
+#### `edgeLineConfiguration`
+
+```swift
+@Published public var edgeLineConfiguration: EdgeLineConfiguration
+```
+
+Width, dash pattern and quad expansion of the edge lines, adjustable live. Starts at `configuration.edgeLineConfiguration` (`.default`: 1 px, solid). It styles every line that takes the style: a body's edges (an edge-only body's and an overlay-layer body's too), its analytic arcs, and the lattice of a [`Heightfield`](Heightfield.md) in `.wireframe` and `.shadedWithEdges`. The renderer reads it for each frame it draws, so a width or dash change reaches the next frame, and a host's line-width or dashed-line control sets it without recreating the controller (which would lose the camera, the selection and the hover state). The pick footprint of an edge, an arc or a lattice line is as wide as the drawn line, so it follows the new width too: the pick texture is rewritten by each frame, so the first pick after the next frame drawn sees it. `OffscreenRenderOptions(matching:width:height:)` copies the live value. The value is used as given, with no clamping on the controller, as it is in the configuration. See [`EdgeLineConfiguration`](Configuration.md#edgelineconfiguration).
+
+```swift
+controller.edgeLineConfiguration = EdgeLineConfiguration(width: 2)                       // thicker
+controller.edgeLineConfiguration = EdgeLineConfiguration(width: 1, dashPattern: .dashed) // dashed
+controller.edgeLineConfiguration = .default                                              // back
+```
 
 #### `clipPlanes`
 

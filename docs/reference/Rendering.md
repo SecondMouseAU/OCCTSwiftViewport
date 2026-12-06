@@ -110,7 +110,7 @@ Full configuration for a single offscreen render pass. All fields have defaults;
 | `msaaSampleCount` | `Int` | `4` | MSAA sample count. `1` or less disables MSAA; otherwise the largest of 8, 4 and 2 that does not exceed it and that the device supports is used. Can change between renders on one `OffscreenRenderer`. |
 | `gridBaseSpacing` | `Float` | `1.0` | Fundamental grid unit in world units, mirroring `ViewportConfiguration.gridBaseSpacing`. |
 | `gridSubdivisions` | `Int` | `10` | Subdivision factor between adaptive grid spacing levels, mirroring `ViewportConfiguration.gridSubdivisions`. |
-| `edgeLineConfiguration` | `EdgeLineConfiguration` | `.default` | Edge width and dash pattern, mirroring `ViewportConfiguration.edgeLineConfiguration`. See [`EdgeLineConfiguration`](Configuration.md#edgelineconfiguration). |
+| `edgeLineConfiguration` | `EdgeLineConfiguration` | `.default` | Edge width and dash pattern, mirroring `ViewportController.edgeLineConfiguration` (which starts from `ViewportConfiguration.edgeLineConfiguration`). See [`EdgeLineConfiguration`](Configuration.md#edgelineconfiguration). |
 | `explicitOrthoBounds` | `OrthoBounds?` | `nil` | Override projection with exact world-unit bounds. See `OrthoBounds`. |
 | `pixelPan` | `SIMD2<Float>?` | `nil` | Screen-space nudge in pixels. `+x` = right, `+y` = down. Lightweight alternative to adjusting the camera for small registration corrections. The near/far fit counts overlay bodies inside the panned (and `explicitOrthoBounds`) view, so an overlay either brings into view is not clipped (#209). |
 | `measurements` | `[ViewportMeasurement]` | `[]` | Measurement annotations composited over the Metal pass via Core Graphics. World-space anchors must already be resolved on the input values. |
@@ -199,7 +199,7 @@ public init(
 public init(matching controller: ViewportController, width: Int, height: Int)
 ```
 
-`init(matching:width:height:)` copies everything the offscreen path honours from a live controller: camera, display mode, lighting, grid and axes, edge intensity, clip planes, selection and hover, the controller's `selectionFilter`, and the relevant `ViewportConfiguration` fields (background colour, MSAA, grid style, edge lines, selection and hover outline styles, silhouettes, normal smoothing). The settings the controller publishes as live properties are copied as they are now, not as the controller was created with: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode` and `pickableKinds`. Measurements are not copied.
+`init(matching:width:height:)` copies everything the offscreen path honours from a live controller: camera, display mode, lighting, grid and axes, edge intensity, clip planes, selection and hover, the controller's `selectionFilter`, and the relevant `ViewportConfiguration` fields (background colour, MSAA, grid style, edge lines, selection and hover outline styles, silhouettes, normal smoothing). The settings the controller publishes as live properties are copied as they are now, not as the controller was created with: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds` and `edgeLineConfiguration`. Measurements are not copied.
 
 **Example — thumbnail of what the viewport currently shows:**
 

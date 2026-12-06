@@ -102,6 +102,21 @@ public final class ViewportController: ObservableObject {
     /// The `edgeIntensity` a new controller starts with; `OffscreenRenderOptions` defaults to it.
     nonisolated public static let defaultEdgeIntensity: Float = 1.0
 
+    /// Width, dash pattern and quad expansion of the edge lines, adjustable live.
+    ///
+    /// Starts at `configuration.edgeLineConfiguration`. It styles every line that takes the
+    /// style: a body's edges (an edge-only body's, an overlay-layer body's too), its analytic
+    /// arcs, and the lattice of a heightfield drawn in `.wireframe` or `.shadedWithEdges`. The
+    /// renderer reads it for each frame it draws, so a change reaches the next frame, and the
+    /// pick footprint that follows the drawn width follows it from the first pick after that
+    /// frame (the pick texture is rewritten by each frame). A host's line-width or dashed-line
+    /// control sets it without recreating the controller, which would lose the camera, the
+    /// selection and the hover state. `OffscreenRenderOptions(matching:width:height:)` copies it.
+    /// The value is used as given, with no clamping on the controller, as it is in the
+    /// configuration. See `ViewportConfiguration.edgeLineConfiguration` and
+    /// `EdgeLineConfiguration`.
+    @Published public var edgeLineConfiguration: EdgeLineConfiguration
+
     /// Clipping planes for section views.
     ///
     /// Only enabled planes are applied, and at most ``ClipPlane/maxActivePlanes`` (4) of them,
@@ -313,6 +328,7 @@ public final class ViewportController: ObservableObject {
         self.dofMaxBlurRadius = configuration.dofMaxBlurRadius
         self.enableTAA = configuration.enableTAA
         self.taaBlendFactor = configuration.taaBlendFactor
+        self.edgeLineConfiguration = configuration.edgeLineConfiguration
         let picking = configuration.pickingConfiguration
         self.pickableKinds = picking.pickableKinds
         self.pickFollowsDisplayMode = picking.followsDisplayMode

@@ -527,7 +527,7 @@ anchor, from when `.wireframe` was the only mode that drew it.)
   pitch by factors of two. Where one tile's pitch is twice its neighbour's, every second line of the
   finer tile ends at the border; lines at every multiple of the coarser pitch continue across it.
 - **Line style.** Width and dash follow `edgeLineConfiguration` (`useQuadExpansion = false` gives a
-  one-pixel solid line); the colour is the body's own, `ViewportBody.color`, or the base colour of its
+  one-pixel solid line), the controller's live value, so a change reaches the next frame; the colour is the body's own, `ViewportBody.color`, or the base colour of its
   `material` when it has one (`effectiveMaterial`, as for an edge-only body): choose one that
   contrasts with the background. A dash runs along each line, measured in the field's XY plane in body-local units from
   the field's origin, so it continues across tiles. Lines are anti-aliased by their own coverage and

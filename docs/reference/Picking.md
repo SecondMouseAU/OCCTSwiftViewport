@@ -38,7 +38,7 @@ How much of the pick texture each primitive covers, in drawable pixels:
 | Primitive | Footprint |
 |-----------|-----------|
 | Face | The triangle's own pixels. |
-| Edge, arc | With `EdgeLineConfiguration.useQuadExpansion` on (the default): a band as wide as the drawn edge, at least 1 pt (2 px on a 2× display). Dash gaps are pickable too. With it off: a 1 px line, like the drawn one. |
+| Edge, arc | With `EdgeLineConfiguration.useQuadExpansion` on (the default): a band as wide as the drawn edge, at least 1 pt (2 px on a 2× display). Dash gaps are pickable too. With it off: a 1 px line, like the drawn one. The width is the live `ViewportController.edgeLineConfiguration`, so it follows a change from the first pick after the next frame drawn. |
 | Vertex | An 8 × 8 pt square (16 × 16 px on a 2× display), centred on the vertex. |
 
 Only bodies with `edgeIndices` set are edge-pickable; arcs are always pickable. Whether edges and faces are written in a given display mode is [`PickingConfiguration.followsDisplayMode`](#picking-independent-of-the-display-mode), and which kinds are written at all is [`PickingConfiguration.pickableKinds`](#picking-one-kind). A body's `edgeDrawRange` limits this to the segments it shows: the others are not written to the pick buffer, and the segments inside it report their absolute index. `PickingConfiguration.pickRadius` adds to these footprints: it widens the square read around the cursor and does not change what is drawn into the pick texture.

@@ -461,6 +461,8 @@ public struct ViewportConfiguration: Sendable {
     // MARK: - Edge Lines
 
     /// Configuration for edge/wireframe line rendering (width, dash pattern, quad expansion).
+    ///
+    /// The controller's starting value; `ViewportController.edgeLineConfiguration` changes it live.
     public var edgeLineConfiguration: EdgeLineConfiguration
 
     /// Whether to skip bodies whose world-space bounds fall wholly outside the view (issue #42).

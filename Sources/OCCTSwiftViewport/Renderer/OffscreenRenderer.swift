@@ -182,7 +182,8 @@ public struct OffscreenRenderOptions: Sendable {
     /// Axis rendering style, matching `ViewportConfiguration.axisStyle`.
     public var axisStyle: AxisStyle
 
-    /// Edge line rendering configuration (width, dash pattern, quad expansion).
+    /// Edge line rendering configuration (width, dash pattern, quad expansion), mirroring
+    /// `ViewportController.edgeLineConfiguration`.
     public var edgeLineConfiguration: EdgeLineConfiguration
 
     /// Edge intensity, mirroring `ViewportController.edgeIntensity`.
@@ -457,7 +458,8 @@ public struct OffscreenRenderOptions: Sendable {
     /// selection filter, and every `ViewportConfiguration` field the offscreen path honours.
     /// Where the controller has a live property (`gridSize`, `gridBaseSpacing`,
     /// `gridSubdivisions`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`) the options
-    /// take its current value, not the one the controller was created with. Measurements are not
+    /// take its current value, not the one the controller was created with. So does the edge line
+    /// style (`edgeLineConfiguration`: width, dash pattern, quad expansion). Measurements are not
     /// copied; pass resolved ones in `measurements` to draw them.
     ///
     /// With `debugDisableTessellation` on, which switches the live view's tessellation and mesh
@@ -485,7 +487,7 @@ public struct OffscreenRenderOptions: Sendable {
             axisLength: config.axisLength,
             axisRadius: config.axisRadius,
             axisStyle: config.axisStyle,
-            edgeLineConfiguration: config.edgeLineConfiguration,
+            edgeLineConfiguration: controller.edgeLineConfiguration,
             edgeIntensity: controller.edgeIntensity,
             clipPlanes: controller.clipPlanes,
             selectedBodyIDs: controller.selectedBodyIDs,

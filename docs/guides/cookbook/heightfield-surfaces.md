@@ -261,6 +261,9 @@ let controller = ViewportController(configuration: config)
 controller.displayMode = .wireframe
 ```
 
+The width and dash can change while the viewport runs: set `controller.edgeLineConfiguration` and the next frame
+uses it.
+
 The lines stay about **16 pixels apart on screen at any zoom** (the smallest power-of-two number of
 cells that spans that), so a far-away field and a close-up read the same. Set
 `heightfieldLatticePixels` (on `ViewportConfiguration`, and on `OffscreenRenderOptions`, which
