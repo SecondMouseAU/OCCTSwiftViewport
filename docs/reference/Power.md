@@ -26,8 +26,10 @@ energy figure here is CPU energy as the kernel bills it to the app.
 
 ## Short answers
 
-- **A still viewport is not cheap.** With default settings it keeps the GPU busy 61 to 99% of every
-  second, drawing the same picture again and again. Paused, it costs nothing.
+- **A still viewport is not cheap.** With default settings, on the three test scenes, it keeps the
+  GPU busy 61 to 99% of every second, drawing the same picture again and again. Paused, the app draws
+  nothing. A much lighter scene would keep the GPU less busy, but would still be redrawn at the full
+  rate.
 - **Low Power Mode alone does not fix that.** iOS and iPadOS cap the view at 60 fps and lower the
   clocks, so each frame takes 1.4 to 2.5 times as long and the GPU is still busy 68 to 99% of every
   second.
