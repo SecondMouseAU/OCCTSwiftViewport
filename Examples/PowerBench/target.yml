@@ -1,0 +1,34 @@
+# PowerBench: battery-lever measurements for issue #300. Not a product. Depends only on
+# OCCTSwiftViewport, so it builds with no OCCT sibling: `xcodegen --spec project-powerbench.yml`.
+# Build Release for any number you quote (the scripts do), with ENABLE_TESTABILITY=YES, since the
+# runner drives the renderer's internal frame encoding off screen.
+targets:
+  PowerBench:
+    type: application
+    platform: [iOS, macOS]
+    sources:
+      - path: Examples/PowerBench
+        excludes:
+          - target.yml
+          - Info.plist
+          - scripts
+          - results
+    dependencies:
+      - package: OCCTSwiftViewport
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.occtswift.powerbench
+        GENERATE_INFOPLIST_FILE: YES
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_STRICT_CONCURRENCY: complete
+        DEVELOPMENT_TEAM: 6D6BN844NR
+        INFOPLIST_FILE: Examples/PowerBench/Info.plist
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+      configs:
+        release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
