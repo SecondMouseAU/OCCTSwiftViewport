@@ -908,7 +908,7 @@ public struct LowPowerModeResponse: Sendable, Equatable {
 }
 ```
 
-What the live view holds back while the device is in Low Power Mode (#290). `LowPowerModeResponse()` holds back nothing. `.default`, which a viewport uses unless told otherwise, is:
+What the live view holds back while the device is in Low Power Mode (#290). What each lever saves and costs in the picture, measured on an iPhone and an iPad, is on the [Power measurements](Power.md#recommended-low-power-mode-default) page. `LowPowerModeResponse()` holds back nothing. `.default`, which a viewport uses unless told otherwise, is:
 
 | Lever | `.default` | What it does |
 |---|---|---|
