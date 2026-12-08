@@ -1,0 +1,60 @@
+#!/bin/bash
+# Build PowerBench for iOS (Release), install it on a device and run a plan.
+#
+#   run-device.sh <device name or identifier> [full|idle] [rounds] [extra PowerBench args]
+#
+# `xcrun devicectl list devices` names the devices. Unlock the device first and leave the app in
+# front; it keeps the screen awake itself. The full plan takes about 30 minutes, idle about 5.
+# For a Low Power Mode pass switch it on in Control Centre, then run again; every result line
+# records whether it was on, and the thermal state.
+#
+# HEAT: the flat-out part of the full plan ("saturated" mode, frames queued back to back) heats a
+# device; it drove an iPhone to "critical". This script stops the app as soon as a line reports
+# "serious" or "critical" and exits 3. Let the device cool, then take what is left in pieces, for
+# example `run-device.sh <device> full 3 --modes saturated --scenes cad`.
+set -euo pipefail
+if [ $# -lt 1 ]; then
+    awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0"
+    exit 2
+fi
+device="$1"
+plan="${2:-full}"
+rounds="${3:-3}"
+shift $(($# < 3 ? $# : 3))
+root="$(cd "$(dirname "$0")/../../.." && pwd)"
+cd "$root"
+out="${POWERBENCH_OUT:-$root/build/powerbench-results}"
+mkdir -p "$out"
+xcodegen --quiet --spec project-powerbench.yml
+xcodebuild -project PowerBench.xcodeproj -scheme PowerBench_iOS -configuration Release \
+    -destination "generic/platform=iOS" -derivedDataPath build/powerbench-ios \
+    -allowProvisioningUpdates ENABLE_TESTABILITY=YES build -quiet
+xcrun devicectl device install app --device "$device" \
+    build/powerbench-ios/Build/Products/Release-iphoneos/PowerBench.app >/dev/null
+log="$out/device-$plan-$(date +%Y%m%d-%H%M%S).log"
+: >"$log"
+echo "running the $plan plan; follow it with: tail -f $log" >&2
+xcrun devicectl device process launch --device "$device" --console --terminate-existing \
+    com.occtswift.powerbench -- --plan "$plan" --rounds "$rounds" "$@" >"$log" 2>&1 &
+launch=$!
+# devicectl forwards a catchable signal to the app, so killing it ends the run on the device.
+# A background job does not get Ctrl-C by itself, hence the traps.
+trap 'kill "$launch" 2>/dev/null || true' EXIT
+trap 'exit 130' INT TERM
+hot='^PB-(ENV|RESULT) .*"thermal":"(serious|critical)"'
+while kill -0 "$launch" 2>/dev/null && ! grep -qE "$hot" "$log"; do
+    sleep 2
+done
+if grep -qE "$hot" "$log" && ! grep -q "^PB-DONE" "$log"; then
+    kill "$launch" 2>/dev/null || true
+    wait "$launch" 2>/dev/null || true
+    results=$(grep -c "^PB-RESULT" "$log" || true)
+    echo "stopped for heat after $results results; let the device cool; see $log" >&2
+    exit 3
+fi
+wait "$launch" 2>/dev/null || true
+if ! grep -q "^PB-DONE" "$log"; then
+    echo "the run did not finish (locked device, app left the foreground?); see $log" >&2
+    exit 1
+fi
+echo "$log"

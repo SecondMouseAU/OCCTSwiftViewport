@@ -1,0 +1,18 @@
+# The PowerBench rig on its own: `xcodegen --spec project-powerbench.yml`, which writes
+# PowerBench.xcodeproj (schemes PowerBench_iOS / PowerBench_macOS). Needs only this repo.
+# See docs/reference/Power.md.
+name: PowerBench
+include:
+  - path: Examples/PowerBench/target.yml
+    relativePaths: false
+options:
+  bundleIdPrefix: com.occtswift
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: false
+
+packages:
+  OCCTSwiftViewport:
+    path: .

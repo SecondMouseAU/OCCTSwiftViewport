@@ -62,3 +62,4 @@ parent: API Reference
 | [Input](Input.md) | `ViewportInputEvent`, `ViewportModifierKeys`, `GestureConfiguration`, `GestureAction` |
 | [Math](Math.md) | `BoundingBox`, `Frustum`, `Ray` |
 | [SwiftUI Views](Views.md) | `MetalViewportView`, `ViewportController` |
+| [Power Measurements](Power.md) | Not an API page: what each battery-saving setting is worth, and the Low Power Mode default |
