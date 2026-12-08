@@ -222,9 +222,12 @@ struct LowPowerModeResponseTests {
         #expect(rig.renderer.effectiveRenderingQuality == .standard)
     }
 
-    @Test("The tessellation cap bounds adaptive and fixed factors", arguments: [true, false])
-    func tessellationCap(adaptive: Bool) async throws {
-        var config = Scene.configuration(.enhanced)
+    @Test(
+        "The tessellation cap bounds adaptive and fixed factors",
+        arguments: [true, false], [RenderingQuality.enhanced, .maximum])
+    func tessellationCap(adaptive: Bool, quality: RenderingQuality) async throws {
+        if quality == .maximum, !Scene.hasMeshShaders { return }
+        var config = Scene.configuration(quality)
         config.adaptiveTessellation = adaptive
         config.uniformTessellationFactor = .fixed(8)
         let response = LowPowerModeResponse(maximumTessellationFactor: 2)

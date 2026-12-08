@@ -188,6 +188,35 @@ struct LiveQualitySettingsTests {
         }
     }
 
+    @Test(
+        "A quality or power change starts the TAA history again",
+        arguments: ["quality", "factor", "low power"])
+    func historyStartsAgain(change: String) async throws {
+        var config = Self.uniform(.enhanced)
+        config.enableTAA = true
+        let rig = try #require(Scene.Rig(config))
+        let created = try #require(Scene.Rig(config, lowPower: change == "low power"))
+        for each in [rig, created] { each.controller.enableProgressiveAccumulation = true }
+        let start = try #require(rig.live(frames: 6))
+
+        switch change {
+        case "quality": rig.controller.renderingQuality = .standard
+        case "factor": rig.controller.tessellationMaxFactor = 2
+        default: await rig.power.setLowPower(true)
+        }
+        if change == "quality" { created.controller.renderingQuality = .standard }
+        if change == "factor" { created.controller.tessellationMaxFactor = 2 }
+
+        // The first frame after the change holds nothing of the frames before it.
+        let first = try #require(rig.live())
+        #expect(rig.renderer.taaFrameIndex == 1)
+        #expect(Scene.differingPixels(first, start) > 0)
+        #expect(first == created.live())
+        // And with nothing changing it accumulates again.
+        _ = try #require(rig.live(frames: 3))
+        #expect(rig.renderer.taaFrameIndex == 4)
+    }
+
     @Test("debugDisableTessellation still switches refinement off at any live quality")
     func debugToggle() throws {
         let rig = try #require(Scene.Rig(Self.uniform(.enhanced)))

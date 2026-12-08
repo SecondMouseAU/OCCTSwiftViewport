@@ -15,7 +15,8 @@ import Foundation
 ///
 /// A viewport has `LowPowerModeResponse.default` unless told otherwise. Set
 /// `ViewportConfiguration.lowPowerModeResponse`, or `ViewportController.lowPowerModeResponse` at
-/// any time, to your own value, or to `nil` to opt out.
+/// any time, to your own value, or to `nil` to opt out. (The load-adaptive uniform tessellation
+/// factor still halves its ceiling in Low Power Mode, as it did before there was a response.)
 ///
 /// Only the live view responds. Off-screen renders (`OffscreenRenderer`, and
 /// `OffscreenRenderOptions(matching:width:height:)`) draw what the host asked for in any power
@@ -87,9 +88,10 @@ public struct LowPowerModeResponse: Sendable, Equatable {
     /// `.standard` rendering quality (no tessellation or mesh shaders), and no shadows or ambient
     /// occlusion.
     ///
-    /// Silhouettes, temporal anti-aliasing, depth of field and the MSAA sample count stay as the
-    /// host set them. It sets no tessellation cap of its own, since `.standard` does not
-    /// tessellate.
+    /// Silhouettes, temporal anti-aliasing and the MSAA sample count stay as the host set them.
+    /// So does depth of field, except with silhouettes off: ambient occlusion is then what runs the
+    /// composite pass that draws it. It sets no tessellation cap of its own, since `.standard`
+    /// does not tessellate.
     public static let `default` = LowPowerModeResponse(
         maximumFramesPerSecond: 30,
         maximumRenderingQuality: .standard,

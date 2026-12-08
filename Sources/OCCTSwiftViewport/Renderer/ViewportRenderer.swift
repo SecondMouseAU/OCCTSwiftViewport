@@ -468,6 +468,16 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// to, and whether the last live one was under a response.
     private var lastFrameWasLive = false
     private var lastLiveFrameWasCapped = false
+
+    /// What the quality and power settings (#290) decide about a frame's picture.
+    private struct PictureSettings: Equatable {
+        var response: LowPowerModeResponse?
+        var refinement: SurfaceRefinement
+        var adaptiveTessellation: Bool
+        var uniformTessellationFactor: UniformTessellationFactor
+        var tessellationMaxFactor: Int
+    }
+    private var lastPictureSettings: PictureSettings?
     /// The uniform tessellation factor the last frame used (`nil` when adaptive or untessellated).
     private(set) var lastUniformTessellationFactor: Float?
 
@@ -1292,6 +1302,17 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         func allows(_ effect: LowPowerModeResponse.Effect) -> Bool {
             powerSaving?.disabledEffects.contains(effect) != true
         }
+        // The live `renderingQuality`, the response's cap and the debug toggle, per frame.
+        let refinement = surfaceRefinement(of: controller, under: powerSaving)
+        // The TAA history is of one picture. When these settings change it, accumulation starts
+        // again, or progressive accumulation would fade the old one over hundreds of frames.
+        let pictureSettings = PictureSettings(
+            response: powerSaving, refinement: refinement,
+            adaptiveTessellation: controller.adaptiveTessellation,
+            uniformTessellationFactor: controller.uniformTessellationFactor,
+            tessellationMaxFactor: controller.tessellationMaxFactor)
+        if pictureSettings != lastPictureSettings { taaFrameIndex = 0 }
+        lastPictureSettings = pictureSettings
 
         // Scene-adaptive clip planes (issue #57): fit near/far to the visible
         // geometry so hyperbolic depth precision isn't crushed by a fixed
@@ -1357,8 +1378,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // TAA resolve pass below.
         let taaWillRun =
             controller.enableTAA && allows(.temporalAntiAliasing) && taaPipeline != nil
-        // History from before a response switched TAA off would ghost when it comes back.
-        if controller.enableTAA, !allows(.temporalAntiAliasing) { taaFrameIndex = 0 }
         let jitterPx: SIMD2<Float>
         if taaWillRun {
             let jx = halton(index: taaFrameIndex + 1, base: 2) - 0.5
@@ -1384,8 +1403,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         let nearPlane: Float = clip.near
         let farPlane: Float = clip.far
 
-        // The live `renderingQuality`, the response's cap and the debug toggle, per frame.
-        let refinement = surfaceRefinement(of: controller, under: powerSaving)
         let useTessellation = refinement.tessellation
         let useMeshShaders = refinement.meshShaders
 
