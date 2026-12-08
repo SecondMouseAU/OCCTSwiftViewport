@@ -463,7 +463,11 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// Load governor for the uniform tessellation factor (live frames only).
     private var tessLoadGovernor = TessellationLoadGovernor()
     /// Latest GPU frame time, fed to `tessLoadGovernor`.
-    private let gpuFrameTimes = GPUFrameTimeRecorder()
+    private var gpuFrameTimes = GPUFrameTimeRecorder()
+    /// Whether the last frame encoded was a live one, which the Low Power Mode response applies
+    /// to, and whether the last live one was under a response.
+    private var lastFrameWasLive = false
+    private var lastLiveFrameWasCapped = false
     /// The uniform tessellation factor the last frame used (`nil` when adaptive or untessellated).
     private(set) var lastUniformTessellationFactor: Float?
 
@@ -1280,6 +1284,15 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         lastDrawableSize = drawableSize
         let aspectRatio = Float(drawableSize.width / drawableSize.height)
 
+        // The Low Power Mode response (#290) caps what a live frame draws, one with a frame
+        // budget: off-screen frames are drawn as the host asked.
+        let isLiveFrame = targets.frameBudget != nil
+        lastFrameWasLive = isLiveFrame
+        let powerSaving = isLiveFrame ? controller.activeLowPowerModeResponse : nil
+        func allows(_ effect: LowPowerModeResponse.Effect) -> Bool {
+            powerSaving?.disabledEffects.contains(effect) != true
+        }
+
         // Scene-adaptive clip planes (issue #57): fit near/far to the visible
         // geometry so hyperbolic depth precision isn't crushed by a fixed
         // 0.01/10000 range. Uses the cached per-body AABB when the cache is current for the
@@ -1342,7 +1355,10 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // Without this, the existing TAA resolve only softens — it doesn't supersample.
         // We must compute the jitter here (pre-draw) to use the same value in the
         // TAA resolve pass below.
-        let taaWillRun = controller.enableTAA && taaPipeline != nil
+        let taaWillRun =
+            controller.enableTAA && allows(.temporalAntiAliasing) && taaPipeline != nil
+        // History from before a response switched TAA off would ghost when it comes back.
+        if controller.enableTAA, !allows(.temporalAntiAliasing) { taaFrameIndex = 0 }
         let jitterPx: SIMD2<Float>
         if taaWillRun {
             let jx = halton(index: taaFrameIndex + 1, base: 2) - 0.5
@@ -1361,14 +1377,17 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
         let viewProjection = projMatrix * viewMatrix
 
-        let lighting = controller.lightingConfiguration
+        let lighting =
+            powerSaving?.capped(controller.lightingConfiguration)
+            ?? controller.lightingConfiguration
 
         let nearPlane: Float = clip.near
         let farPlane: Float = clip.far
 
-        // Debug toggles
-        let useTessellation = tessellationEnabled && !controller.debugDisableTessellation
-        let useMeshShaders = meshShadersEnabled && !controller.debugDisableTessellation
+        // The live `renderingQuality`, the response's cap and the debug toggle, per frame.
+        let refinement = surfaceRefinement(of: controller, under: powerSaving)
+        let useTessellation = refinement.tessellation
+        let useMeshShaders = refinement.meshShaders
 
         // Shadow mapping: compute light VP matrix from key light direction
         let shadowEnabled = lighting.shadowsEnabled
@@ -1477,7 +1496,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
         // The silhouette settings are live (#288): read from the controller once for the frame, so
         // the gate below and the composite parameters further down cannot see different values.
-        let silhouettesEnabled = controller.enableSilhouettes
+        let silhouettesEnabled = controller.enableSilhouettes && allows(.silhouettes)
         let silhouetteThickness = controller.silhouetteThickness
         let silhouetteIntensity = controller.silhouetteIntensity
         // Unlit mode bypasses the SSAO/silhouette composite pass entirely (issue #77). Tone
@@ -1486,7 +1505,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         let ssaoEnabled =
             (lighting.enableSSAO || silhouettesEnabled) && ssaoPipeline != nil
             && displayMode.showsSurfaces && displayMode != .unlit
-        let taaEnabled = controller.enableTAA && taaPipeline != nil
+        let taaEnabled = taaWillRun
         let w = Int(drawableSize.width)
         let h = Int(drawableSize.height)
 
@@ -1520,6 +1539,19 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // =========================================================
         // Pre-pass: Update tessellation factors (per-frame, camera-dependent)
         // =========================================================
+        // The load governor keeps its state only while it is choosing the factor, and starts
+        // afresh when a Low Power Mode response ends, so the full factor comes back at once.
+        var isGoverned = false
+        if useTessellation || useMeshShaders, !controller.adaptiveTessellation,
+            case .loadAdaptive = controller.uniformTessellationFactor
+        {
+            isGoverned = true
+        }
+        let responseEnded = isLiveFrame && lastLiveFrameWasCapped && powerSaving == nil
+        if isLiveFrame { lastLiveFrameWasCapped = powerSaving != nil }
+        if !isGoverned || responseEnded { resetTessellationGovernor() }
+        if !useTessellation && !useMeshShaders { lastUniformTessellationFactor = nil }
+
         // The mesh stage subdivides its triangles by the same factors (#175).
         if useTessellation || useMeshShaders, let tessMgr = tessellationManager {
             let (tessBufferList, nonTessBodyCount) = tessellationFactorBatch(for: bodies)
@@ -1535,24 +1567,25 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             if !tessBufferList.isEmpty,
                 let computeEncoder = commandBuffer.makeComputeCommandEncoder()
             {
-                let config = controller.configuration
                 let maxFactor = RendererSharedBuffers.cappedMaxTessellationFactor(
-                    requested: config.tessellationMaxFactor,
+                    requested: controller.tessellationMaxFactor,
                     pipelineMaxFactor: pipelineMaxTessFactor)
-                var factor = maxFactor
-                if config.adaptiveTessellation {
+                let factorCap = powerSaving?.tessellationFactorCap ?? .infinity
+                let adaptive = controller.adaptiveTessellation
+                var factor = min(maxFactor, factorCap)
+                if adaptive {
                     lastUniformTessellationFactor = nil
                 } else {
                     factor = uniformTessellationFactor(
-                        config: config, maxFactor: maxFactor, frameBudget: targets.frameBudget,
-                        commandBuffer: commandBuffer)
+                        controller: controller, maxFactor: maxFactor, factorCap: factorCap,
+                        frameBudget: targets.frameBudget, commandBuffer: commandBuffer)
                     lastUniformTessellationFactor = factor
                 }
                 tessMgr.updateTessFactors(
                     tessBuffers: tessBufferList,
                     viewProjectionMatrix: viewProjection,
                     viewportSize: SIMD2<Float>(Float(w), Float(h)),
-                    adaptive: config.adaptiveTessellation,
+                    adaptive: adaptive,
                     maxFactor: factor,
                     encoder: computeEncoder
                 )
@@ -2768,7 +2801,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             // SSAO occlusion + depth-aware blur (#188), into textures the composite reads. Skipped
             // (and its textures released) unless SSAO is on: the composite also runs for
             // silhouettes alone, and then multiplies in no occlusion.
-            let dofEnabled = controller.enableDepthOfField
+            let dofEnabled = controller.enableDepthOfField && allows(.depthOfField)
             var dofFocalDist = controller.dofFocalDistance
             if dofEnabled && dofFocalDist == 0 {
                 // Auto-focus: the view depth of the world-space scene center
@@ -2964,14 +2997,39 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
     /// The ``RenderingQuality`` this renderer actually draws with.
     ///
-    /// Equal to `ViewportConfiguration.renderingQuality` when the device supports it and its
-    /// pipelines built. Lower when they didn't: `.maximum` needs mesh shaders (Apple9 GPU family:
-    /// M3 / A17 Pro or later) and runs `.enhanced` without them, and `.enhanced` runs `.standard`
-    /// if its tessellation pipelines fail to build. The fallback is also logged once, when the
-    /// renderer is created. Fixed for the renderer's lifetime: the quality is read at creation.
+    /// Equal to `ViewportController.renderingQuality` when the pipelines for it were built at
+    /// creation. Lower when they weren't: because the device can't run it (`.maximum` needs mesh
+    /// shaders, Apple9 GPU family: M3 / A17 Pro or later, and runs `.enhanced` without them),
+    /// because it is above `ViewportConfiguration.renderingQuality`, the quality built for, or
+    /// because tessellation pipelines failed to build. A fallback of the created quality is also
+    /// logged once, when the renderer is created. Lower too with
+    /// `ViewportController.debugDisableTessellation` on, and while a Low Power Mode response caps
+    /// the live view's quality.
     public var effectiveRenderingQuality: RenderingQuality {
-        if meshShadersEnabled { return .maximum }
-        return tessellationEnabled ? .enhanced : .standard
+        guard let controller else {
+            if meshShadersEnabled { return .maximum }
+            return tessellationEnabled ? .enhanced : .standard
+        }
+        let refinement = surfaceRefinement(
+            of: controller,
+            under: lastFrameWasLive ? controller.activeLowPowerModeResponse : nil)
+        if refinement.meshShaders { return .maximum }
+        return refinement.tessellation ? .enhanced : .standard
+    }
+
+    /// The refined surface paths a frame of `controller` draws through under `response`.
+    ///
+    /// Down-only: a path the renderer did not build at creation is not available, whatever the
+    /// live quality asks, and a renderer built for `.maximum` holds both.
+    private func surfaceRefinement(
+        of controller: ViewportController, under response: LowPowerModeResponse?
+    ) -> SurfaceRefinement {
+        guard !controller.debugDisableTessellation else { return .none }
+        var quality = controller.renderingQuality
+        if let cap = response?.maximumRenderingQuality { quality = quality.capped(at: cap) }
+        return SurfaceRefinement(
+            tessellation: tessellationEnabled && quality != .standard,
+            meshShaders: meshShadersEnabled && quality == .maximum)
     }
 
     /// The one-line explanation logged when `requested` can't run, or `nil` when it runs as asked.
@@ -3358,31 +3416,39 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         return smoothedVertexData ?? body.vertexData
     }
 
+    /// Forgets the load governor's factor, timings and cooldown, so the next governed frame
+    /// starts at its ceiling.
+    private func resetTessellationGovernor() {
+        guard tessLoadGovernor != TessellationLoadGovernor() else { return }
+        tessLoadGovernor = TessellationLoadGovernor()
+        // A new recorder, so a frame still in flight reports to the one being dropped.
+        gpuFrameTimes = GPUFrameTimeRecorder()
+    }
+
     /// Picks this frame's uniform tessellation factor (`adaptiveTessellation == false`).
     ///
     /// For `.loadAdaptive` on a live frame (`frameBudget != nil`), steps the load governor with
     /// the last measured GPU frame time and the idle gap before it, thermal state and Low Power
     /// Mode, and has this frame's command buffer record its own GPU timing. Off-screen frames
-    /// use the configured factor.
+    /// use the configured factor. `factorCap` is the Low Power Mode response's.
     private func uniformTessellationFactor(
-        config: ViewportConfiguration, maxFactor: Float, frameBudget: Double?,
+        controller: ViewportController, maxFactor: Float, factorCap: Float, frameBudget: Double?,
         commandBuffer: MTLCommandBuffer
     ) -> Float {
+        let policy = controller.uniformTessellationFactor
         var governed: Float?
-        if case .loadAdaptive(let minimum) = config.uniformTessellationFactor,
-            let frameBudget
-        {
-            let info = ProcessInfo.processInfo
+        if case .loadAdaptive(let minimum) = policy, let frameBudget {
             let timing = gpuFrameTimes.latestTiming
             tessLoadGovernor = tessLoadGovernor.step(
                 TessellationLoadSample(
                     gpuFrameTime: timing?.duration,
                     gpuIdleBefore: timing?.idleBefore,
                     frameBudget: frameBudget,
-                    thermalState: info.thermalState,
-                    isLowPowerModeEnabled: info.isLowPowerModeEnabled,
+                    thermalState: controller.powerState.thermalState(),
+                    isLowPowerModeEnabled: controller.isLowPowerModeEnabled,
                     minFactor: Float(minimum),
-                    maxFactor: maxFactor))
+                    maxFactor: maxFactor,
+                    factorCap: factorCap))
             governed = tessLoadGovernor.factor
             let recorder = gpuFrameTimes
             commandBuffer.addCompletedHandler { @Sendable buffer in
@@ -3390,7 +3456,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             }
         }
         return TessellationLoadGovernor.uniformFactor(
-            policy: config.uniformTessellationFactor, maxFactor: maxFactor, governed: governed)
+            policy: policy, maxFactor: min(maxFactor, factorCap), governed: governed)
     }
 
     /// Collects the visible bodies' tessellation buffers with each body's model matrix, the

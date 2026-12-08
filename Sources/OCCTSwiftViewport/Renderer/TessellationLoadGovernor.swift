@@ -33,6 +33,12 @@ struct TessellationLoadSample: Sendable, Equatable {
     var minFactor: Float
     /// The configured (and pipeline-capped) maximum factor.
     var maxFactor: Float
+    /// The most the Low Power Mode response allows (`LowPowerModeResponse.maximumTessellationFactor`),
+    /// infinity for none.
+    ///
+    /// It bounds the ceiling the system state gives rather than scaling `maxFactor`, so it does
+    /// not compound with the halving `isLowPowerModeEnabled` already applies (#290).
+    var factorCap: Float = .infinity
 
     /// The fraction of the span from the previous frame's end to this frame's end that the GPU
     /// spent running this frame (0...1); `nil` when `gpuIdleBefore` or `gpuFrameTime` is unknown.
@@ -66,7 +72,7 @@ struct TessellationLoadSample: Sendable, Equatable {
 /// - After any change the factor is held for `cooldownFrames` frames, so it cannot oscillate
 ///   frame to frame.
 /// - Thermal pressure and Low Power Mode lower the ceiling, and the factor snaps under a lowered
-///   ceiling at once.
+///   ceiling at once. A `factorCap` bounds that ceiling too; the lower of the two applies.
 struct TessellationLoadGovernor: Sendable, Equatable {
 
     /// Smoothed load is above this fraction of the budget: reduce the factor.
@@ -143,10 +149,12 @@ struct TessellationLoadGovernor: Sendable, Equatable {
     nonisolated func step(_ sample: TessellationLoadSample) -> TessellationLoadGovernor {
         var next = self
         let floor = max(1, min(sample.minFactor, sample.maxFactor))
-        let ceiling = Self.ceiling(
+        let systemCeiling = Self.ceiling(
             maxFactor: max(floor, sample.maxFactor), minFactor: floor,
             thermalState: sample.thermalState,
             isLowPowerModeEnabled: sample.isLowPowerModeEnabled)
+        // A cap bounds the ceiling, below `minimum` too: it is not a second scaling.
+        let ceiling = max(1, min(systemCeiling, sample.factorCap))
 
         if let time = sample.gpuFrameTime, time.isFinite, time >= 0 {
             var evidence = time
@@ -181,7 +189,7 @@ struct TessellationLoadGovernor: Sendable, Equatable {
             }
         }
 
-        // A lowered ceiling (thermal, Low Power Mode, smaller max) applies at once.
+        // A lowered ceiling (thermal, Low Power Mode, smaller max or cap) applies at once.
         next.factor = min(max(factor, floor), ceiling)
         return next
     }

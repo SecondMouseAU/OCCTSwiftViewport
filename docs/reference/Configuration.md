@@ -11,7 +11,7 @@ These types control viewport appearance, rendering fidelity, and picking. `Viewp
 
 ## Topics
 
-- [ViewportConfiguration](#viewportconfiguration) · [RenderingQuality](#renderingquality) · [UniformTessellationFactor](#uniformtessellationfactor-1) · [RenderLayer](#renderlayer) · [SelectionOutlineStyle](#selectionoutlinestyle) · [SelectionTintStyle](#selectiontintstyle) · [EdgeLineConfiguration](#edgelineconfiguration) · [EdgeLineDashPattern](#edgelinedashpattern) · [EdgeLineDashKind](#edgelinedashkind) · [AxisStyle](#axisstyle) · [GridStyle](#gridstyle) · [ViewCubePosition](#viewcubeposition) · [PickingConfiguration](#pickingconfiguration) · [ClipPlane](#clipplane)
+- [ViewportConfiguration](#viewportconfiguration) · [RenderingQuality](#renderingquality) · [UniformTessellationFactor](#uniformtessellationfactor-1) · [LowPowerModeResponse](#lowpowermoderesponse-1) · [RenderLayer](#renderlayer) · [SelectionOutlineStyle](#selectionoutlinestyle) · [SelectionTintStyle](#selectiontintstyle) · [EdgeLineConfiguration](#edgelineconfiguration) · [EdgeLineDashPattern](#edgelinedashpattern) · [EdgeLineDashKind](#edgelinedashkind) · [AxisStyle](#axisstyle) · [GridStyle](#gridstyle) · [ViewCubePosition](#viewcubeposition) · [PickingConfiguration](#pickingconfiguration) · [ClipPlane](#clipplane)
 
 ---
 
@@ -26,7 +26,7 @@ let controller = ViewportController(configuration: config)
 // MetalViewportView(controller: controller, bodies: $bodies)
 ```
 
-`ViewportController.configuration` is a `let`: the configuration is fixed for the controller's lifetime. The settings that can change live are mirrored as `@Published` properties on the controller (`displayMode`, `showAxes`, `showGrid`, `lightingConfiguration`, `enableTAA`, the depth-of-field values and so on); to change anything else, build a new controller.
+`ViewportController.configuration` is a `let`: the configuration is fixed for the controller's lifetime. The settings that can change live are mirrored as `@Published` properties on the controller (`displayMode`, `showAxes`, `showGrid`, `lightingConfiguration`, `enableTAA`, the depth-of-field values, rendering quality and tessellation, and so on); to change anything else, build a new controller.
 
 ---
 
@@ -328,7 +328,7 @@ Requested Metal MSAA sample count for the main color/depth attachments: `1` for 
 public var preferredFramesPerSecond: Int  // default: 120
 ```
 
-Frame rate the viewport asks for. `MTKView` picks the supported display rate closest to it, so the default runs at 120 Hz on ProMotion displays and 60 Hz on 60 Hz ones. The camera's animation and inertia timer runs at the same rate. Set `60` to cap the rate and save power. It is not an `init` parameter; set it on the value before creating the `ViewportController`. On iPhone, rates above 60 also need `CADisableMinimumFrameDurationOnPhone` set to `YES` in the app's Info.plist.
+Frame rate the viewport asks for. `MTKView` picks the supported display rate closest to it, so the default runs at 120 Hz on ProMotion displays and 60 Hz on 60 Hz ones. The camera's animation and inertia timer runs at the same rate. Set `60` to cap the rate and save power. It is not an `init` parameter; set it on the value before creating the `ViewportController`. On iPhone, rates above 60 also need `CADisableMinimumFrameDurationOnPhone` set to `YES` in the app's Info.plist. In Low Power Mode, [`lowPowerModeResponse`](#lowpowermoderesponse) may ask for less; `ViewportController.effectivePreferredFramesPerSecond` is what the view asks for.
 
 ```swift
 var config = ViewportConfiguration.cad
@@ -597,6 +597,8 @@ public var renderingQuality: RenderingQuality  // default: .standard
 
 Controls tessellation tier and mesh-shader usage. See [`RenderingQuality`](#renderingquality).
 
+This is the controller's starting value and the most the viewport can draw with: the renderer builds the pipelines this quality needs. `ViewportController.renderingQuality` can go below it and come back while the viewport runs, but not above it ([Views: `renderingQuality`](Views.md#renderingquality)). To offer a quality switch, create the controller with the highest quality offered.
+
 ---
 
 #### `tessellationMaxFactor`
@@ -607,7 +609,7 @@ public var tessellationMaxFactor: Int  // default: 32
 
 Maximum hardware tessellation factor per edge. Only used when `renderingQuality == .enhanced` or `.maximum`. The `.cadHighQuality` preset raises this to 48. The mesh-shader path of `.maximum` subdivides each triangle into at most 16 segments per edge, so a value above 16 is capped there (the hardware tessellator of `.enhanced` allows up to 64).
 
-Metal caps the factor at 64, and the fractional-even partitioning the tessellated pipelines use needs an even value. An out-of-range or odd value used to make pipeline creation fail, silently disabling tessellation; the renderer now clamps it to `2...64` and rounds an odd value up to the next even one. The pipelines are built with the value in effect when the renderer is created, so raising it later is capped to that value.
+Metal caps the factor at 64, and the fractional-even partitioning the tessellated pipelines use needs an even value. An out-of-range or odd value used to make pipeline creation fail, silently disabling tessellation; the renderer now clamps it to `2...64` and rounds an odd value up to the next even one. The pipelines are built with the value in effect when the renderer is created, so `ViewportController.tessellationMaxFactor`, which changes it while the viewport runs, can lower it and restore it but not raise it ([Views: `tessellationMaxFactor`](Views.md#tessellationmaxfactor)).
 
 ---
 
@@ -621,6 +623,8 @@ When `true`, the tessellation level adapts per edge to the projected screen-spac
 
 When `false`, every patch is tessellated uniformly, whatever its size on screen, at the factor [`uniformTessellationFactor`](#uniformtessellationfactor) chooses. A uniform factor `f` costs roughly `f²` triangles per input triangle. Requires `renderingQuality != .standard`.
 
+This is the controller's starting value; `ViewportController.adaptiveTessellation` changes it while the viewport runs.
+
 ---
 
 #### `uniformTessellationFactor`
@@ -630,6 +634,27 @@ public var uniformTessellationFactor: UniformTessellationFactor  // default: .lo
 ```
 
 The factor used when `adaptiveTessellation == false`. See [`UniformTessellationFactor`](#uniformtessellationfactor-1).
+
+This is the controller's starting value; `ViewportController.uniformTessellationFactor` changes it while the viewport runs.
+
+---
+
+### Power
+
+#### `lowPowerModeResponse`
+
+```swift
+public var lowPowerModeResponse: LowPowerModeResponse?  // default: .default
+```
+
+What the live view holds back while the device is in Low Power Mode (`ProcessInfo.isLowPowerModeEnabled`). On by default; `nil` opts out. See [`LowPowerModeResponse`](#lowpowermoderesponse-1) for what the default changes.
+
+This is the controller's starting value; `ViewportController.lowPowerModeResponse` changes it while the viewport runs.
+
+```swift
+var config = ViewportConfiguration.cad
+config.lowPowerModeResponse = nil   // keep full quality in Low Power Mode
+```
 
 ---
 
@@ -693,7 +718,8 @@ public init(
     dynamicPivotConfiguration: DynamicPivotConfiguration = .default,
     showOrientationGnomon: Bool = false,
     showScaleBar: Bool = false,
-    scaleBarUnitLabel: String = ""
+    scaleBarUnitLabel: String = "",
+    lowPowerModeResponse: LowPowerModeResponse? = .default
 )
 ```
 
@@ -794,8 +820,10 @@ Controls the tessellation tier used by `ViewportRenderer` and, through `Offscree
 
 ```swift
 controller.effectiveRenderingQuality  // RenderingQuality?, nil until a renderer is attached
-renderer.effectiveRenderingQuality    // ViewportRenderer, fixed for its lifetime
+renderer.effectiveRenderingQuality    // ViewportRenderer, what its frames are drawn with
 ```
+
+Both follow a live `ViewportController.renderingQuality` below the created one, `debugDisableTessellation`, and a [`LowPowerModeResponse`](#lowpowermoderesponse-1) quality cap in force on the live view (from its first frame on).
 
 **Example — upgrade quality on a known capable device:**
 
@@ -822,7 +850,7 @@ How the uniform tessellation factor is chosen when `adaptiveTessellation == fals
 
 | Case | Description |
 |---|---|
-| `.loadAdaptive(minimum:)` | Default. The live renderer scales the factor between `minimum` and `tessellationMaxFactor` to fit system load. It starts at the maximum. When the smoothed GPU frame time (measured from each frame's command buffer) rises above 85% of the frame budget (`1 / preferredFramesPerSecond`, or 1/60), it lowers the factor by 20%. Below 55% it raises the factor by 2. Between the two it holds, and after any change it holds for 30 frames, so the factor never oscillates frame to frame. A frame counts toward lowering the factor only if the GPU was busy for at least 95% of the time since the previous frame ended, that is, only if the GPU is the bottleneck; a frame that follows an idle GPU can confirm headroom but never shows overload (see below). Thermal state caps the ceiling: `.fair` to 75% of the maximum, `.serious` to 50%, `.critical` to `minimum`. Low Power Mode halves it. A lowered cap applies at once. |
+| `.loadAdaptive(minimum:)` | Default. The live renderer scales the factor between `minimum` and `tessellationMaxFactor` to fit system load. It starts at the maximum. When the smoothed GPU frame time (measured from each frame's command buffer) rises above 85% of the frame budget (`1 / preferredFramesPerSecond`, or 1/60), it lowers the factor by 20%. Below 55% it raises the factor by 2. Between the two it holds, and after any change it holds for 30 frames, so the factor never oscillates frame to frame. A frame counts toward lowering the factor only if the GPU was busy for at least 95% of the time since the previous frame ended, that is, only if the GPU is the bottleneck; a frame that follows an idle GPU can confirm headroom but never shows overload (see below). Thermal state caps the ceiling: `.fair` to 75% of the maximum, `.serious` to 50%, `.critical` to `minimum`. Low Power Mode halves it; a [`LowPowerModeResponse`](#lowpowermoderesponse-1) tessellation cap does not add to the halving (the lower of the two ceilings applies). A lowered cap applies at once. |
 | `.fixed(_:)` | Always tessellate at this factor, clamped to `1...tessellationMaxFactor`. |
 
 Off-screen renders (`renderHeadless(...)` and `OffscreenRenderer`) never adapt to load: `.loadAdaptive` uses `tessellationMaxFactor` there, so the output is deterministic.
@@ -832,6 +860,8 @@ var config = ViewportConfiguration.cadHighQuality
 config.adaptiveTessellation = false
 config.uniformTessellationFactor = .loadAdaptive(minimum: 8)  // or .fixed(12) to pin it
 ```
+
+**Switching policy on a live controller (#290).** The governor keeps its state (the smoothed frame time and the factor it reached) only while it is the one choosing the factor. A new `.loadAdaptive` minimum or `tessellationMaxFactor` carries that state over and bounds it at once. A frame with `adaptiveTessellation == true`, `.fixed` or `.standard` quality resets it, so switching back starts at the ceiling, as a new viewport does; what it measured under another policy says nothing about this one. It also starts again when a Low Power Mode response ends, so the factor returns at once.
 
 **The governor treats a slow frame as overload only when the GPU was saturated (#241).** GPU frame time (`gpuEndTime - gpuStartTime`) is not a property of the scene alone. On Apple silicon the same frame takes longer when the GPU sat idle just before it, and is fast again for the frame submitted straight behind it. On an M4, with 645,000 triangles at 1920x1080 and 4x MSAA, one fixed scene took 10.0 ms as the first frame after a 130 ms pause and 5.0 ms as the next frame; with shadows, SSAO and silhouettes on, it took 15.2 ms and 9.0 ms (#238). The GPU's clock governor also stretches frames that are submitted at a fixed rate: a 2 ms workload paced at 120 fps took 7.2 ms (87% of the 8.3 ms budget) and was idle for the rest of each interval, while a workload that really overran the budget ran back to back, with no idle gap at all. A debug build leaves the GPU idle for most of each frame (an offscreen frame of that scene took about 130 ms of wall time in debug, against about 10 ms in release, nearly all of it on the CPU), so every frame is a cold one, and the same scene measured 1.6 to 2.5 times slower than in release. The cause is the idle GPU, not the shaders: debug and release link a byte-identical `default.metallib`, and the run-time compile that SwiftPM's native build system falls back to runs at the same speed as the offline one.
 
@@ -847,6 +877,63 @@ What follows from that:
 - A debug build, whose CPU-side encoding keeps the GPU idle, never saturates it, so it keeps the maximum factor where a release build of a GPU-bound scene would lower it. Pin the factor with `.fixed(_:)` when you compare quality across builds. The default, `adaptiveTessellation = true`, never reads GPU time.
 - Profile GPU time in a release build with frames submitted back to back, and do not read a debug build's GPU time as the device's real cost. Metal shader validation (`MTL_SHADER_VALIDATION`) instruments every shader and made the same scenes 10 to 40 times slower, so leave it off when you measure. Metal API validation (`MTL_DEBUG_LAYER`) did not measurably change the best-case GPU time in these runs; it costs CPU time, which in turn widens the idle gap.
 - A release build that renders on demand, such as after the view sat idle, sees the same slow first frames. The governor ignores them as overload.
+
+---
+
+## LowPowerModeResponse
+
+```swift
+public struct LowPowerModeResponse: Sendable, Equatable {
+    public enum Effect: Sendable, Hashable, CaseIterable {
+        case shadows
+        case ambientOcclusion
+        case silhouettes
+        case temporalAntiAliasing
+        case depthOfField
+    }
+
+    public var maximumFramesPerSecond: Int?                // nil: no cap
+    public var maximumRenderingQuality: RenderingQuality?  // nil: no cap
+    public var maximumTessellationFactor: Int?             // nil: no cap
+    public var disabledEffects: Set<Effect>
+
+    public init(
+        maximumFramesPerSecond: Int? = nil,
+        maximumRenderingQuality: RenderingQuality? = nil,
+        maximumTessellationFactor: Int? = nil,
+        disabledEffects: Set<Effect> = []
+    )
+
+    public static let `default`: LowPowerModeResponse
+}
+```
+
+What the live view holds back while the device is in Low Power Mode (#290). `LowPowerModeResponse()` holds back nothing. `.default`, which a viewport uses unless told otherwise, is:
+
+| Lever | `.default` | What it does |
+|---|---|---|
+| `maximumFramesPerSecond` | `30` | The most frames per second `MetalViewportView` and the camera's animation and inertia timer ask for. A lower `preferredFramesPerSecond` stays. iOS already limits a request for 120 to 60 in Low Power Mode, so on a ProMotion display this halves that again. |
+| `maximumRenderingQuality` | `.standard` | The most quality surfaces are drawn with. `.standard` stops tessellation and mesh shaders, so a `.enhanced` or `.maximum` viewport draws its input triangles, and picks them, while the response applies. |
+| `maximumTessellationFactor` | `nil` | The most any patch is subdivided, for adaptive and uniform factors alike, for a response that keeps tessellation on. No effect at `.standard`. As with `tessellationMaxFactor`, the hardware tessellator rounds a factor up to an even number. |
+| `disabledEffects` | `[.shadows, .ambientOcclusion]` | Effects left out: `.shadows` (`lightingConfiguration.shadowsEnabled`), `.ambientOcclusion` (`lightingConfiguration.enableSSAO`), `.silhouettes` (`enableSilhouettes`), `.temporalAntiAliasing` (`enableTAA`) and `.depthOfField` (`enableDepthOfField`). Depth of field is applied by the composite pass that ambient occlusion and silhouettes run, so leaving out both of those leaves it out too. The default keeps silhouettes, temporal anti-aliasing and depth of field. |
+
+**How it applies.**
+
+- It is a cap on top of the controller's settings and never writes to them. Leaving Low Power Mode, or setting the response to `nil`, draws what the settings ask for, from the next frame.
+- It follows the system: the controller reads `ProcessInfo.isLowPowerModeEnabled` when it is created and again on `NSProcessInfoPowerStateDidChange`. `ViewportController.isLowPowerModeEnabled` reports it, and `activeLowPowerModeResponse` is the response in force.
+- It acts on the frames the live view draws. Off-screen renders (`OffscreenRenderer`, `renderHeadless(...)`, and `OffscreenRenderOptions(matching:)`) are not affected.
+- It builds no pipeline, so it can only lower quality.
+- It works with the default `adaptiveTessellation == true`. With `adaptiveTessellation == false` and `.loadAdaptive`, the load governor also halves its ceiling in Low Power Mode; the lower of that ceiling and `maximumTessellationFactor` applies, never both one after the other. That halving is part of the governor, so opting out with `nil` leaves it.
+- A host that draws with its own `MTKView` sets that view's frame rate from `effectivePreferredFramesPerSecond`.
+- `msaaSampleCount` is not a lever: the sample count is fixed in the pipelines and the view when they are created.
+
+```swift
+// Keep tessellation, more coarsely, and keep the shadows.
+config.lowPowerModeResponse = LowPowerModeResponse(
+    maximumFramesPerSecond: 30,
+    maximumTessellationFactor: 8,
+    disabledEffects: [.ambientOcclusion])
+```
 
 ---
 

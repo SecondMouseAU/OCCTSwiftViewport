@@ -139,8 +139,30 @@ public final class CameraController: ObservableObject {
     ///
     /// `ViewportController` sets this from `ViewportConfiguration.preferredFramesPerSecond`, so
     /// camera updates keep pace with the display. The motion itself is time-based, so this changes
-    /// only how smooth it looks, not how fast it goes. Values below 1 are treated as 1.
+    /// only how smooth it looks, not how fast it goes. Values below 1 are treated as 1. In Low
+    /// Power Mode the timer may run slower (`LowPowerModeResponse.maximumFramesPerSecond`); this
+    /// value is left as set.
     public var preferredFramesPerSecond: Int = 120
+
+    /// The Low Power Mode response's cap on the timer rate, `nil` for none.
+    ///
+    /// Applied on top of `preferredFramesPerSecond`; a running timer restarts at the new rate.
+    var frameRateCap: Int? {
+        didSet {
+            guard frameRateCap != oldValue, animationTimer != nil else { return }
+            stopAnimationTimer()
+            startAnimationTimer()
+        }
+    }
+
+    /// The rate the animation and inertia timer runs at: `preferredFramesPerSecond`, no higher
+    /// than `frameRateCap`.
+    var timerFramesPerSecond: Int {
+        max(1, min(preferredFramesPerSecond, frameRateCap ?? preferredFramesPerSecond))
+    }
+
+    /// Seconds between ticks of the running animation timer, `nil` when none runs.
+    var animationTimerInterval: TimeInterval? { animationTimer?.timeInterval }
 
     /// The state `reset(animated:)` returns to.
     ///
@@ -1042,7 +1064,7 @@ public final class CameraController: ObservableObject {
         guard animationTimer == nil else { return }
 
         lastUpdateTime = Date.timeIntervalSinceReferenceDate
-        let interval = 1.0 / Double(max(1, preferredFramesPerSecond))
+        let interval = 1.0 / Double(timerFramesPerSecond)
         animationTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) {
             [weak self] _ in
             Task { @MainActor in

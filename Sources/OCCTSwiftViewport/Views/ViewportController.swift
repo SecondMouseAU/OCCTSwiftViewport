@@ -360,6 +360,94 @@ public final class ViewportController: ObservableObject {
     /// and what an automatic radius is. See `ViewportConfiguration.axisStyle`.
     @Published public var axisStyle: AxisStyle
 
+    // MARK: - Quality Settings (runtime-tunable)
+
+    /// Rendering quality, adjustable live: down from `configuration.renderingQuality` and back.
+    ///
+    /// Starts at `configuration.renderingQuality`. The renderer builds the pipelines for that
+    /// quality when it is created, so a lower value changes the path the next frame draws through
+    /// with nothing to build (a renderer created at `.maximum` holds the tessellation pipelines
+    /// `.enhanced` draws with too), and a value above the created quality draws at the created
+    /// one: raising it needs a new controller and view. The value is kept as written;
+    /// ``effectiveRenderingQuality`` is what is drawn. Shadows, picks and highlights follow the
+    /// surface drawn, and `OffscreenRenderOptions(matching:width:height:)` takes the lower of
+    /// this and the created quality. See `ViewportConfiguration.renderingQuality`.
+    @Published public var renderingQuality: RenderingQuality
+
+    /// Maximum tessellation factor, adjustable live: down from
+    /// `configuration.tessellationMaxFactor` and back.
+    ///
+    /// Starts at `configuration.tessellationMaxFactor` (32). Each frame takes it clamped as the
+    /// configuration's is, and no higher than the factor the pipelines were built with, which is
+    /// the created value. A larger value is kept as written and draws at the created one.
+    /// `OffscreenRenderOptions(matching:width:height:)` takes the lower of the two. See
+    /// `ViewportConfiguration.tessellationMaxFactor`.
+    @Published public var tessellationMaxFactor: Int
+
+    /// Whether tessellation adapts to screen-space edge length, adjustable live.
+    ///
+    /// Starts at `configuration.adaptiveTessellation` (`true`). Read for each frame drawn.
+    /// `false` tessellates uniformly at the factor ``uniformTessellationFactor`` chooses. See
+    /// `ViewportConfiguration.adaptiveTessellation`.
+    @Published public var adaptiveTessellation: Bool
+
+    /// The factor used while ``adaptiveTessellation`` is `false`, adjustable live.
+    ///
+    /// Starts at `configuration.uniformTessellationFactor` (`.loadAdaptive()`). Read for each
+    /// frame drawn. The load governor behind `.loadAdaptive` keeps its state only while it is
+    /// choosing the factor: a new `minimum` or ``tessellationMaxFactor`` bounds it from the next
+    /// frame, but a frame drawn adaptively, at `.fixed` or at `.standard` discards it, so coming
+    /// back to `.loadAdaptive` starts at the full factor with no old frame timings. See
+    /// `ViewportConfiguration.uniformTessellationFactor`.
+    @Published public var uniformTessellationFactor: UniformTessellationFactor
+
+    // MARK: - Low Power Mode
+
+    /// What the live view gives up while the device is in Low Power Mode, adjustable live, or
+    /// `nil` to opt out.
+    ///
+    /// Starts at `configuration.lowPowerModeResponse` (`LowPowerModeResponse.default`). It is a
+    /// cap on the frames drawn, the view's frame rate and the camera's animation timer; none of
+    /// the controller's settings change, so leaving Low Power Mode, or setting this to `nil`,
+    /// restores them. Off-screen renders ignore it. See `LowPowerModeResponse`.
+    @Published public var lowPowerModeResponse: LowPowerModeResponse? {
+        didSet { applyLowPowerFrameRate() }
+    }
+
+    /// Whether the device is in Low Power Mode, updated when the system says it changed.
+    @Published public private(set) var isLowPowerModeEnabled: Bool {
+        didSet { applyLowPowerFrameRate() }
+    }
+
+    /// ``lowPowerModeResponse`` while Low Power Mode is on, else `nil`: the caps the live view is
+    /// under now.
+    public var activeLowPowerModeResponse: LowPowerModeResponse? {
+        isLowPowerModeEnabled ? lowPowerModeResponse : nil
+    }
+
+    /// The frame rate the live view asks for now: `configuration.preferredFramesPerSecond`, no
+    /// higher than the active Low Power Mode response allows.
+    ///
+    /// `MetalViewportView` keeps its view at this. A host that drives a `ViewportRenderer` from
+    /// its own `MTKView` sets that view's `preferredFramesPerSecond` from it.
+    public var effectivePreferredFramesPerSecond: Int {
+        let preferred = configuration.preferredFramesPerSecond
+        guard let cap = activeLowPowerModeResponse?.maximumFramesPerSecond else { return preferred }
+        return min(preferred, max(1, cap))
+    }
+
+    /// Where the power state comes from; the renderer reads the thermal state from it too.
+    let powerState: SystemPowerState
+
+    private func applyLowPowerFrameRate() {
+        cameraController.frameRateCap = activeLowPowerModeResponse?.maximumFramesPerSecond
+    }
+
+    private func refreshPowerState() {
+        let enabled = powerState.isLowPowerModeEnabled()
+        if enabled != isLowPowerModeEnabled { isLowPowerModeEnabled = enabled }
+    }
+
     // MARK: - Configuration
 
     /// Viewport configuration, as the controller was created with.
@@ -377,6 +465,8 @@ public final class ViewportController: ObservableObject {
     /// - Grid and axes: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `gridStyle`,
     ///   `axisLength`, `axisRadius`, `axisStyle`.
     /// - Picking: `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`.
+    /// - Quality and power: `renderingQuality`, `tessellationMaxFactor`, `adaptiveTessellation`,
+    ///   `uniformTessellationFactor`, `lowPowerModeResponse`.
     /// - Depth of field and anti-aliasing: `enableDepthOfField`, `dofAperture`,
     ///   `dofFocalDistance`, `dofMaxBlurRadius`, `enableTAA`, `taaBlendFactor`.
     ///
@@ -428,8 +518,16 @@ public final class ViewportController: ObservableObject {
     nonisolated public static let defaultConfiguration = ViewportConfiguration.cad
 
     /// Creates a viewport controller with the specified configuration.
-    public init(configuration: ViewportConfiguration = ViewportController.defaultConfiguration) {
+    public convenience init(
+        configuration: ViewportConfiguration = ViewportController.defaultConfiguration
+    ) {
+        self.init(configuration: configuration, powerState: .system)
+    }
+
+    /// The designated initializer, with the source of the power state injected.
+    init(configuration: ViewportConfiguration, powerState: SystemPowerState) {
         self.configuration = configuration
+        self.powerState = powerState
         self.cameraState = configuration.effectiveInitialCameraState
         self.displayMode = configuration.displayMode
         self.xrayOpacity = DisplayMode.clampedXRayOpacity(configuration.xrayOpacity)
@@ -466,6 +564,12 @@ public final class ViewportController: ObservableObject {
         self.axisLength = configuration.axisLength
         self.axisRadius = configuration.axisRadius
         self.axisStyle = configuration.axisStyle
+        self.renderingQuality = configuration.renderingQuality
+        self.tessellationMaxFactor = configuration.tessellationMaxFactor
+        self.adaptiveTessellation = configuration.adaptiveTessellation
+        self.uniformTessellationFactor = configuration.uniformTessellationFactor
+        self.lowPowerModeResponse = configuration.lowPowerModeResponse
+        self.isLowPowerModeEnabled = false  // read below, once subscribed
 
         self.cameraController = CameraController(
             initialState: configuration.effectiveInitialCameraState)
@@ -502,6 +606,18 @@ public final class ViewportController: ObservableObject {
                 self?.isAnimating = animating
             }
             .store(in: &cancellables)
+
+        // Posted on a global queue, so this one does need `.receive(on:)` (#290).
+        powerState.notificationCenter()
+            .publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshPowerState()
+            }
+            .store(in: &cancellables)
+        // Read after subscribing, so no change can fall between the two. Assigned by a method, so
+        // the property's observer runs and caps the camera's timer.
+        refreshPowerState()
     }
 
     // MARK: - Standard Views
@@ -835,9 +951,10 @@ public final class ViewportController: ObservableObject {
     /// The rendering quality the attached renderer actually draws with, or `nil` before a
     /// renderer is attached.
     ///
-    /// Lower than `configuration.renderingQuality` when the device can't run it: `.maximum` runs
-    /// `.enhanced` on a GPU without mesh shaders (before Apple9: M3 / A17 Pro). See
-    /// `ViewportRenderer.effectiveRenderingQuality`.
+    /// Lower than ``renderingQuality`` when the device can't run it (`.maximum` runs `.enhanced`
+    /// on a GPU without mesh shaders, before Apple9: M3 / A17 Pro), when it is above the quality
+    /// the renderer was created with, while a Low Power Mode response caps it, or with
+    /// `debugDisableTessellation` on. See `ViewportRenderer.effectiveRenderingQuality`.
     public var effectiveRenderingQuality: RenderingQuality? {
         attachedRenderer?.effectiveRenderingQuality
     }

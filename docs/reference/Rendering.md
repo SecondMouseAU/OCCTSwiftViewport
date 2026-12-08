@@ -199,7 +199,7 @@ public init(
 public init(matching controller: ViewportController, width: Int, height: Int)
 ```
 
-`init(matching:width:height:)` copies everything the offscreen path honours from a live controller: camera, display mode, lighting, grid and axes, edge intensity, clip planes, selection and hover, the controller's `selectionFilter`, and the relevant `ViewportConfiguration` fields (background colour, MSAA, grid style, edge lines, selection and hover outline styles, silhouettes, normal smoothing). The settings the controller publishes as live properties are copied as they are now, not as the controller was created with: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `gridStyle`, `axisLength`, `axisRadius`, `axisStyle`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`, `edgeLineConfiguration`, `enableSilhouettes`, `silhouetteThickness` and `silhouetteIntensity`, and the theme: `selectionTint`, `hoverTint`, `selectionOutline`, `hoverOutline`, `backgroundColor` and `darkModeBackgroundColor`. The background keeps its appearance rule: the options get `appearance: .system`, so the colour a render uses is `resolvedBackgroundColor`, the live dark colour in a dark system appearance. Measurements are not copied.
+`init(matching:width:height:)` copies everything the offscreen path honours from a live controller: camera, display mode, lighting, grid and axes, edge intensity, clip planes, selection and hover, the controller's `selectionFilter`, and the relevant `ViewportConfiguration` fields (background colour, MSAA, grid style, edge lines, selection and hover outline styles, silhouettes, normal smoothing). The settings the controller publishes as live properties are copied as they are now, not as the controller was created with: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `gridStyle`, `axisLength`, `axisRadius`, `axisStyle`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`, `edgeLineConfiguration`, `enableSilhouettes`, `silhouetteThickness`, `silhouetteIntensity`, `renderingQuality`, `tessellationMaxFactor` (these two never above the values the controller was created with, as the live renderer draws them), `adaptiveTessellation` and `uniformTessellationFactor`, and the theme: `selectionTint`, `hoverTint`, `selectionOutline`, `hoverOutline`, `backgroundColor` and `darkModeBackgroundColor`. The background keeps its appearance rule: the options get `appearance: .system`, so the colour a render uses is `resolvedBackgroundColor`, the live dark colour in a dark system appearance. Measurements are not copied, and neither is the Low Power Mode response (`lowPowerModeResponse`, #290): an offscreen render is drawn as the controller's settings ask, in Low Power Mode or not.
 
 **Example — thumbnail of what the viewport currently shows:**
 
@@ -279,6 +279,7 @@ Not reproduced offscreen:
 |---|---|
 | An environment map loaded imperatively with `ViewportRenderer.loadEnvironmentMap(...)` | Lives on that renderer and is not seen offscreen. Name the map in `LightingConfiguration` instead. |
 | The tessellation load governor (`uniformTessellationFactor = .loadAdaptive`) | Not run: offscreen tessellates uniformly at `tessellationMaxFactor`, so output is deterministic. A live view whose GPU is saturated may be tessellating more coarsely. A debug build, which leaves the GPU idle, never saturates it, and the governor ignores the slow frames that follow an idle GPU (see `UniformTessellationFactor` in the Configuration reference). |
+| The Low Power Mode response (`ViewportController.lowPowerModeResponse`) | Not applied, so output does not depend on the power state. The live view may be drawing less (see [`LowPowerModeResponse`](Configuration.md#lowpowermoderesponse-1)). |
 | TAA and progressive accumulation | Not run; MSAA (`msaaSampleCount`) is the only anti-aliasing. |
 | Depth of field | Never applied by the composite pass. |
 | Frustum culling | Not run; it only affects performance. |
@@ -514,7 +515,7 @@ The most recent drawable size in pixels, updated each frame. Use this to convert
 public var effectiveRenderingQuality: RenderingQuality { get }
 ```
 
-The [`RenderingQuality`](Configuration.md#renderingquality) the renderer actually draws with: `configuration.renderingQuality`, or lower when the device can't run it (`.maximum` without an Apple9 GPU runs `.enhanced`). Fixed when the renderer is created, which also logs the fallback once. `ViewportController.effectiveRenderingQuality` forwards it (`nil` before a renderer is attached).
+The [`RenderingQuality`](Configuration.md#renderingquality) the renderer actually draws with: `ViewportController.renderingQuality`, or lower when the device can't run it (`.maximum` without an Apple9 GPU runs `.enhanced`; that fallback is logged once, when the renderer is created) or when it is above the created quality, whose pipelines are all the renderer builds. Lower too with `debugDisableTessellation` on, and while a Low Power Mode response caps the live view's quality (#290). `ViewportController.effectiveRenderingQuality` forwards it (`nil` before a renderer is attached).
 
 ### Environment map (IBL)
 

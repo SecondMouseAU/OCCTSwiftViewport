@@ -26,6 +26,8 @@ sets on `controller.edgeLineConfiguration` show in the snapshot.
 
 The silhouette settings (`enableSilhouettes`, `silhouetteThickness`, `silhouetteIntensity`) are copied as the controller has them now, so a snapshot taken after the user toggled "outline the model" shows what the viewport shows.
 
+Rendering quality and tessellation are copied the same way. The Low Power Mode response is not: an off-screen render is drawn as the controller's settings ask, even while the live view is holding shadows, ambient occlusion or tessellation back ([`LowPowerModeResponse`](../../reference/Configuration.md#lowpowermoderesponse-1)).
+
 `renderingQuality` works as live: `.enhanced` tessellates curved surfaces with PN triangles
 and `.maximum` does the same in mesh shaders on Apple9 GPUs, with a fixed (never load-governed) factor so
 the output is reproducible. The headless path does not do TAA or depth of field; see

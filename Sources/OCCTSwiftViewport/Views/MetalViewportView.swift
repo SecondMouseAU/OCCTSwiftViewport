@@ -339,7 +339,7 @@ public struct MetalViewportView: View {
                 renderer: renderer,
                 backgroundColor: canvasBackgroundColor,
                 sampleCount: renderer.pipelineSampleCount,
-                preferredFramesPerSecond: controller.configuration.preferredFramesPerSecond,
+                preferredFramesPerSecond: controller.effectivePreferredFramesPerSecond,
                 onScrollWheel: onScrollWheel,
                 onMouseDown: onMouseDown,
                 onKeyCombination: onKeyCombination,
@@ -359,7 +359,7 @@ public struct MetalViewportView: View {
                 renderer: renderer,
                 backgroundColor: canvasBackgroundColor,
                 sampleCount: renderer.pipelineSampleCount,
-                preferredFramesPerSecond: controller.configuration.preferredFramesPerSecond
+                preferredFramesPerSecond: controller.effectivePreferredFramesPerSecond
             )
         }
     #endif

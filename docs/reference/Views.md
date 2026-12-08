@@ -106,7 +106,7 @@ public let configuration: ViewportConfiguration
 
 The configuration the controller was created with. Immutable after initialisation, and kept as it was: changing a live property does not change it.
 
-A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid and axes, edge line, silhouette and theme settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`gridStyle`](#gridstyle), [`axisLength`](#axislength), [`axisRadius`](#axisradius), [`axisStyle`](#axisstyle), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness), [`silhouetteIntensity`](#silhouetteintensity), [`selectionTint`](#selectiontint), [`hoverTint`](#hovertint), [`selectionOutline`](#selectionoutline), [`hoverOutline`](#hoveroutline), [`backgroundColor`](#backgroundcolor) and [`darkModeBackgroundColor`](#darkmodebackgroundcolor). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
+A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid and axes, edge line, silhouette, theme, quality and power settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`gridStyle`](#gridstyle), [`axisLength`](#axislength), [`axisRadius`](#axisradius), [`axisStyle`](#axisstyle), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness), [`silhouetteIntensity`](#silhouetteintensity), [`selectionTint`](#selectiontint), [`hoverTint`](#hovertint), [`selectionOutline`](#selectionoutline), [`hoverOutline`](#hoveroutline), [`backgroundColor`](#backgroundcolor), [`darkModeBackgroundColor`](#darkmodebackgroundcolor), [`renderingQuality`](#renderingquality), [`tessellationMaxFactor`](#tessellationmaxfactor), [`adaptiveTessellation`](#adaptivetessellation), [`uniformTessellationFactor`](#uniformtessellationfactor) and [`lowPowerModeResponse`](#lowpowermoderesponse). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
 
 #### `cameraController`
 
@@ -512,7 +512,7 @@ Debug toggle: disables screen-space curvature enhancement in the shaded fragment
 @Published public var debugDisableTessellation: Bool
 ```
 
-Debug toggle: disables GPU tessellation and falls back to standard triangles. Default `false`.
+Debug toggle: disables GPU tessellation and mesh shaders and falls back to standard triangles, whatever `renderingQuality` says. Default `false`.
 
 ---
 
@@ -695,13 +695,97 @@ Flips `showGrid`.
 
 ### Rendering quality
 
+The first four are live (#290): the renderers read them for each frame. The renderer builds its pipelines for the quality and maximum factor the controller was created with, and no pipeline is built later, so those two are down-only: they can go below the created value and come back. To offer a quality switch, create the controller with the highest quality offered.
+
+```swift
+let controller = ViewportController(configuration: .cadHighQuality)
+controller.renderingQuality = .standard   // stop tessellating
+controller.renderingQuality = .enhanced   // and back
+```
+
+#### `renderingQuality`
+
+```swift
+@Published public var renderingQuality: RenderingQuality
+```
+
+Starts at `configuration.renderingQuality`. A value above the created one draws at the created one: the property keeps what you wrote, and `effectiveRenderingQuality` says what is drawn. A controller created with `.maximum` can drop to `.enhanced` or `.standard`.
+
+#### `tessellationMaxFactor`
+
+```swift
+@Published public var tessellationMaxFactor: Int
+```
+
+Starts at `configuration.tessellationMaxFactor`. Down-only: a value above the created one tessellates as the created one does. Clamped as the configuration's is (`2...64`, rounded up to even) when a frame uses it. No effect at `.standard`.
+
+#### `adaptiveTessellation`
+
+```swift
+@Published public var adaptiveTessellation: Bool
+```
+
+Starts at `configuration.adaptiveTessellation`. Switches between per-edge adaptive factors and the uniform factor `uniformTessellationFactor` chooses.
+
+#### `uniformTessellationFactor`
+
+```swift
+@Published public var uniformTessellationFactor: UniformTessellationFactor
+```
+
+Starts at `configuration.uniformTessellationFactor`. Used while `adaptiveTessellation` is `false`. The load governor behind `.loadAdaptive` keeps its state only while it is choosing the factor: switching to another policy and back starts it again at its ceiling ([Configuration: `UniformTessellationFactor`](Configuration.md#uniformtessellationfactor-1)).
+
+`OffscreenRenderOptions(matching:width:height:)` copies the current values of all four, never above the created quality and maximum factor.
+
 #### `effectiveRenderingQuality`
 
 ```swift
 public var effectiveRenderingQuality: RenderingQuality? { get }
 ```
 
-The [`RenderingQuality`](Configuration.md#renderingquality) the attached renderer actually draws with, or `nil` before a renderer is attached. Lower than `configuration.renderingQuality` when the device can't run it (`.maximum` without mesh shaders runs `.enhanced`); the renderer also logs the fallback once (#161).
+The [`RenderingQuality`](Configuration.md#renderingquality) the attached renderer actually draws with, or `nil` before a renderer is attached. Lower than `renderingQuality` when the device can't run it (`.maximum` without mesh shaders runs `.enhanced`; the renderer also logs that fallback once, #161) or when it is above the created quality. Lower too with `debugDisableTessellation` on, and while a Low Power Mode response caps the live view's quality.
+
+---
+
+### Power
+
+In Low Power Mode the live view holds itself back (#290), on by default. What the default changes, and its limits: [Configuration: `LowPowerModeResponse`](Configuration.md#lowpowermoderesponse-1). None of it writes to the controller's other settings, and off-screen renders are not affected.
+
+#### `lowPowerModeResponse`
+
+```swift
+@Published public var lowPowerModeResponse: LowPowerModeResponse?
+```
+
+Starts at `configuration.lowPowerModeResponse` (`.default`). `nil` opts out.
+
+```swift
+controller.lowPowerModeResponse = nil   // e.g. the app's own "full quality on battery saver" switch
+```
+
+#### `isLowPowerModeEnabled`
+
+```swift
+@Published public private(set) var isLowPowerModeEnabled: Bool
+```
+
+Whether the device is in Low Power Mode, whatever the response does about it.
+
+#### `activeLowPowerModeResponse`
+
+```swift
+public var activeLowPowerModeResponse: LowPowerModeResponse? { get }
+```
+
+The response in force: `lowPowerModeResponse` while the device is in Low Power Mode, else `nil`.
+
+#### `effectivePreferredFramesPerSecond`
+
+```swift
+public var effectivePreferredFramesPerSecond: Int { get }
+```
+
+`configuration.preferredFramesPerSecond`, or less while a response caps it. `MetalViewportView` and the camera's animation timer use it; a host with its own `MTKView` sets the view's rate from it.
 
 ---
 

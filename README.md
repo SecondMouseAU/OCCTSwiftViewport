@@ -225,6 +225,12 @@ let controller = ViewportController(configuration: .performance)
 //   enableSilhouettes = false
 ```
 
+**Low Power Mode.** While the device is in Low Power Mode the live view holds
+itself back by default (30 frames per second, no tessellation or mesh shaders,
+no shadows or SSAO), without changing your settings. Change what it holds back,
+or opt out, with [`lowPowerModeResponse`](docs/reference/Configuration.md#lowpowermoderesponse-1):
+`config.lowPowerModeResponse = nil`.
+
 **Batch many small static bodies.** Per-body overhead (buffer-cache lookups,
 uniform updates, encoder state changes) scales with body *count*, independent of
 triangle count — thousands of tiny bodies are far more expensive than a handful

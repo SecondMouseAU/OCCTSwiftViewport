@@ -60,6 +60,7 @@ public typealias _SelectionOutlineStyle = SelectionOutlineStyle
 public typealias _SelectionTintStyle = SelectionTintStyle
 public typealias _RenderingQuality = RenderingQuality
 public typealias _UniformTessellationFactor = UniformTessellationFactor
+public typealias _LowPowerModeResponse = LowPowerModeResponse
 
 // Display
 public typealias _DisplayMode = DisplayMode

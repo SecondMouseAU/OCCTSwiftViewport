@@ -763,15 +763,15 @@ struct MetalViewRepresentable: UIViewRepresentable {
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.clearColor = MTLClearColor(...)
-        view.preferredFramesPerSecond = configuration.preferredFramesPerSecond  // default 120
+        view.preferredFramesPerSecond = preferredFramesPerSecond  // controller.effectivePreferredFramesPerSecond
         view.isPaused = false
         view.enableSetNeedsDisplay = false
         return view
     }
 
     func updateUIView(_ view: MTKView, context: Context) {
-        // Trigger buffer updates when bodies change
-        renderer.bodiesDidChange()
+        // Follow a background change and a Low Power Mode frame-rate cap
+        apply(to: view)
     }
 }
 #elseif os(macOS)
