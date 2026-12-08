@@ -96,8 +96,8 @@ def cell(values, digits=1):
 def versus(rows, base, key):
     ratios = []
     for row in rows:
-        reference = base.get(row["round"])
-        if reference and reference.get(key):
+        reference = base.get((row["file"], row["round"]))
+        if reference and reference.get(key) and row.get(key) is not None:
             ratios.append((row[key] / reference[key] - 1) * 100)
     if not ratios:
         return "-"
@@ -151,7 +151,8 @@ def main():
         levers = collections.defaultdict(list)
         for row in rows:
             levers[row["lever"]].append(row)
-        base = {row["round"]: row for row in levers.get("base", [])}
+        # A round is compared with the default of its own log, so two runs never mix.
+        base = {(row["file"], row["round"]): row for row in levers.get("base", [])}
         names = sorted(levers, key=lambda n: LEVER_ORDER.index(n) if n in LEVER_ORDER else 99)
         first = next(iter(levers.get("base", [])), rows[0])
         thermal = "/".join(sorted({r["thermal"] for r in rows}))

@@ -238,6 +238,7 @@ final class BenchRunner {
         result.msaa = renderer?.pipelineSampleCount ?? 0
         result.quality = renderer.map { "\($0.effectiveRenderingQuality)" } ?? ""
 
+        var completed = true
         switch mode {
         case .live:
             if lever.paused {
@@ -254,12 +255,23 @@ final class BenchRunner {
                 // The first frame uploads buffers and builds patches on its own command buffers.
                 autoreleasepool { encode(renderer, targets: target) }
                 await pause(0.3)
-                saturate(&result, renderer: renderer, target: target)
+                completed = saturate(&result, renderer: renderer, target: target)
+            } else {
+                completed = false
             }
         case .paced:
             await window(&result, renderer: renderer) {
                 self.pacedFrames(renderer: renderer, size: size, fps: lever.fps)
             }
+        }
+
+        // A viewport that drew nothing (device locked, app out of the foreground, GPU error) is a
+        // failed measurement, not a saving of 100%: note it instead of filing zeros.
+        guard completed, lever.blank || lever.paused || result.frames > 0 else {
+            emit("NOTE", "failed: \(scene.rawValue) \(mode.rawValue) \(lever.name) round \(round)")
+            stage?.content = nil
+            await pause(0.3)
+            return
         }
 
         if let renderer {
@@ -323,7 +335,8 @@ final class BenchRunner {
             var others = 0.0
             for (name, time) in after.gpuTimeByProcess where !name.hasPrefix(own) {
                 // A client that closed in the window lowers its process's total: count nothing.
-                let earlier = min(before.gpuTimeByProcess[name] ?? time, time)
+                // One that appeared in it has done all its work inside the window.
+                let earlier = min(before.gpuTimeByProcess[name] ?? 0, time)
                 let delta = Double(time - earlier) / 1e6 / seconds
                 if name.contains("WindowServer") { server += delta } else { others += delta }
             }
@@ -371,9 +384,11 @@ final class BenchRunner {
     }
 
     /// Synchronous: it blocks the main thread on the completion semaphore.
+    ///
+    /// Returns `false`, leaving `result` unfilled, when a frame does not complete.
     private func saturate(
         _ result: inout BenchResult, renderer: ViewportRenderer, target: HeadlessRenderTargets
-    ) {
+    ) -> Bool {
         let done = DispatchSemaphore(value: 0)
         var inFlight = 0
         var encoding = 0.0
@@ -397,13 +412,13 @@ final class BenchRunner {
             return true
         }
 
-        guard frames(for: 0.6) else { return }
+        guard frames(for: 0.6) else { return false }
         encoding = 0
         encoded = 0
         let state = MachineState.current()
         let before = SystemSnapshot.take()
         GPUProbe.shared.start()
-        guard frames(for: max(1.0, options.seconds * 0.6)) else { return }
+        guard frames(for: max(1.0, options.seconds * 0.6)) else { return false }
         let samples = GPUProbe.shared.stop()
         let after = SystemSnapshot.take()
         while inFlight > 0, done.wait(timeout: .now() + 5) == .success { inFlight -= 1 }
@@ -420,6 +435,7 @@ final class BenchRunner {
         result.gpuBusyMsPerSecond = stats.busyMs / seconds
         result.gpuIntervalMs = stats.intervalMs
         result.cpuEncodeMs = encoded > 0 ? encoding / Double(encoded) * 1000 : nil
+        return true
     }
 
     // MARK: Visuals
@@ -467,10 +483,11 @@ final class BenchRunner {
         guard stage != nil else { return options.size }
         if let view = Self.findMetalView(), view.drawableSize.width > 0 { return view.drawableSize }
         #if os(macOS)
-            return CGSize(width: 2560, height: 1600)
+            return options.window
         #else
-            let screen = Self.windowScene?.screen
-            return screen?.nativeBounds.size ?? options.size
+            // The window, not the screen's native bounds: those stay portrait on a landscape iPad.
+            let window = Self.windowScene?.windows.first?.bounds.size
+            return window.flatMap { $0.height > 0 ? $0 : nil } ?? options.size
         #endif
     }
 

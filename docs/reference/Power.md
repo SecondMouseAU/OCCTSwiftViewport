@@ -128,7 +128,8 @@ iPhone 15 Pro, 1179 x 2556, on mains (charging), thermal mostly "fair":
 The same phone on battery the day before, cooler ("nominal"): the default was 760, 965 and 741 ms/s
 busy (CAD, heightfield, 1000 bodies), and the savings agreed within 4 points.
 
-iPad Pro (M2), 3180 x 2384, on mains (charging), "nominal":
+iPad Pro (M2), 3180 x 2384, on mains (charging), "nominal" (framed further out than the iPhone, see
+[Method](#method)):
 
 | Scene | Setting | fps | Busy | Change | CPU ms/s | CPU mW |
 |---|---|---|---|---|---|---|
@@ -288,6 +289,13 @@ generation (M2, no mesh shaders, so `.maximum` runs as `.enhanced`). The iPad's 
 3180 x 2384, above its panel's 2732 x 2048, because of its display scaling setting. iOS and iPadOS
 27.2.1. Release build of the library with testability on.
 
+**The iPad's scene was framed for portrait.** The harness fitted the camera to the screen's portrait
+bounds while the iPad ran in landscape, so the camera stood about 29% too far back and the scene
+covered about 60% of the area it should have. Every iPad run shares that framing, so one setting
+against another on the iPad holds. Its absolute times and pixel percentages are for a smaller picture
+of the scene than intended, and a well-framed view would very likely cost more per frame. The harness
+has since been fixed, so a re-run will not reproduce the iPad's absolute figures.
+
 **Levers.** Each is one change from `ViewportController.defaultConfiguration` (120 fps, standard
 quality, 4x MSAA, shadows, ambient occlusion and silhouettes on, TAA off, picking on), except the
 named combinations.
@@ -302,7 +310,10 @@ compositor's work is not in it. CPU time is `getrusage`; CPU energy is `TASK_POW
 
 **Checks.** Every result records the MSAA sample count, effective quality, whether ambient occlusion
 passes ran, the TAA frame count, the uniform tessellation factor and the drawable size, and levers
-that can change the picture are compared pixel by pixel with the default's frame.
+that can change the picture are compared pixel by pixel with the default's frame. Three levers show
+only indirectly: a 1024 shadow map in the pixel difference; picking off (the renderer skips the pick
+pass when `pickingConfiguration.isEnabled` is false) in less CPU encoding time; and
+`debugDisableTessellation` in standard's cost and picture, the recorded quality staying `.maximum`.
 
 **Rounds.** Three, with the order reversed on alternate rounds and the default first in each scene.
 A change is the median of the per-round ratios, each round against its own default.
