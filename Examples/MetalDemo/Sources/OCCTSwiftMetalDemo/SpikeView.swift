@@ -143,9 +143,9 @@ struct SpikeView: View {
     @State private var proximityInfo: String?
 
     /// GD&T data from STEP files.
-    @State private var dimensions: [DimensionInfo] = []
-    @State private var geomTolerances: [GeomToleranceInfo] = []
-    @State private var datums: [DatumInfo] = []
+    @State private var dimensions: [OCCTSwift.Document.Dimension] = []
+    @State private var geomTolerances: [OCCTSwift.Document.GeomTolerance] = []
+    @State private var datums: [OCCTSwift.Document.Datum] = []
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
     @State private var showSettings = false
@@ -1628,16 +1628,14 @@ struct SpikeView: View {
 
             if !dimensions.isEmpty {
                 ForEach(Array(dimensions.enumerated()), id: \.offset) { i, dim in
-                    LabeledContent("Dim \(i)",
-                                   value: String(format: "%.3f [%.3f, +%.3f]",
-                                                 dim.value, dim.lowerTolerance, dim.upperTolerance))
+                    LabeledContent("Dim \(i)", value: Self.dimensionSummary(dim))
                 }
             }
 
             if !geomTolerances.isEmpty {
                 ForEach(Array(geomTolerances.enumerated()), id: \.offset) { i, tol in
                     LabeledContent("Tol \(i)",
-                                   value: String(format: "%.4f (type %d)", tol.value, tol.type))
+                                   value: String(format: "%.4f", tol.value) + " (\(tol.type))")
                 }
             }
 
@@ -1646,6 +1644,20 @@ struct SpikeView: View {
                     LabeledContent("Datum \(i)", value: datum.name)
                 }
             }
+        }
+    }
+
+    /// One line for a dimension: the nominal value (absent when the file stored none) and
+    /// however its tolerance is encoded.
+    private static func dimensionSummary(_ dim: OCCTSwift.Document.Dimension) -> String {
+        let value = dim.value.map { String(format: "%.3f", $0) } ?? "-"
+        switch dim.bounds {
+        case .unset, .simple:
+            return value
+        case .range(let lower, let upper):
+            return value + String(format: " [%.3f, %.3f]", lower, upper)
+        case .plusMinus(let lower, let upper):
+            return value + String(format: " [%.3f, +%.3f]", lower, upper)
         }
     }
 
