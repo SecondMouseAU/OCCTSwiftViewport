@@ -13101,7 +13101,7 @@ enum OCCT8Gallery {
 
     // MARK: - v0.132: BRepGraph Topology Graph — Core
 
-    /// Demonstrates TopologyGraph: build from shape, adjacency queries, boundary/manifold
+    /// Demonstrates BRepGraph: build from shape, adjacency queries, boundary/manifold
     /// edge classification, validation, compaction, deduplication, and stats.
     static func v132TopologyGraphCore() -> Curve2DGallery.GalleryResult {
         var bodies: [ViewportBody] = []
@@ -13113,8 +13113,8 @@ enum OCCT8Gallery {
         }
         let filleted = box.filleted(radius: 0.8) ?? box
 
-        guard let graph = TopologyGraph(shape: filleted) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: filleted) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         let st = graph.stats
@@ -13197,8 +13197,8 @@ enum OCCT8Gallery {
         }
         let drilled = cyl.subtracting(hole) ?? cyl
 
-        guard let graph = TopologyGraph(shape: drilled) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: drilled) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         // Show original shape (translucent gray)
@@ -13309,8 +13309,8 @@ enum OCCT8Gallery {
         let bossUp = boss.translated(by: SIMD3<Double>(3, 1, 0)) ?? boss
         let assembly = plate.union(bossUp) ?? plate
 
-        guard let graph = TopologyGraph(shape: assembly) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: assembly) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         descriptions.append("Products: \(graph.productCount) Occ: \(graph.occurrenceCount)")
@@ -13398,8 +13398,8 @@ enum OCCT8Gallery {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Box creation failed")
         }
 
-        guard let graph = TopologyGraph(shape: box) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: box) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         let initialStats = graph.stats
@@ -14371,8 +14371,8 @@ enum OCCT8Gallery {
         guard let box = Shape.box(width: 6, height: 4, depth: 3) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Box creation failed")
         }
-        guard let graph = TopologyGraph(shape: box) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: box) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         graph.isHistoryEnabled = true
@@ -14387,11 +14387,11 @@ enum OCCT8Gallery {
         // Record a synthetic "notch" operation: face 0 becomes face 2 and face 3
         // (split); edge 1 becomes edge 4 (modified in place). These are made-up
         // mappings — the point is to show the recipe API, not the split itself.
-        let face0 = TopologyGraph.NodeRef(kind: .face, index: 0)
-        let face2 = TopologyGraph.NodeRef(kind: .face, index: 2)
-        let face3 = TopologyGraph.NodeRef(kind: .face, index: 3)
-        let edge1 = TopologyGraph.NodeRef(kind: .edge, index: 1)
-        let edge4 = TopologyGraph.NodeRef(kind: .edge, index: 4)
+        let face0 = BRepGraph.NodeRef(kind: .face, index: 0)
+        let face2 = BRepGraph.NodeRef(kind: .face, index: 2)
+        let face3 = BRepGraph.NodeRef(kind: .face, index: 3)
+        let edge1 = BRepGraph.NodeRef(kind: .edge, index: 1)
+        let edge4 = BRepGraph.NodeRef(kind: .edge, index: 4)
 
         graph.recordHistory(operationName: "notch",
                             original: face0, replacements: [face2, face3])
@@ -14418,7 +14418,7 @@ enum OCCT8Gallery {
         // TopologyRef resolution — the money case for agent workflows.
 
         // 1. Literal to a valid face
-        let litResult = graph.resolve(.literal(TopologyGraph.NodeRef(kind: .face, index: 1)))
+        let litResult = graph.resolve(.literal(BRepGraph.NodeRef(kind: .face, index: 1)))
         descriptions.append("resolve(.literal face1): \(describe(litResult))")
 
         // 2. .createdBy — first face produced by "notch"
@@ -14430,7 +14430,7 @@ enum OCCT8Gallery {
         descriptions.append("resolve(.createdBy notch face[1]): \(describe(createdBy1Result))")
 
         // 4. .containedIn — second face of solid 0
-        let solidRef = TopologyRef.literal(TopologyGraph.NodeRef(kind: .solid, index: 0))
+        let solidRef = TopologyRef.literal(BRepGraph.NodeRef(kind: .solid, index: 0))
         let containedResult = graph.resolve(.containedIn(parent: solidRef, kind: .face, occurrence: 1))
         descriptions.append("resolve(.containedIn solid0 face[1]): \(describe(containedResult))")
 
@@ -14464,7 +14464,7 @@ enum OCCT8Gallery {
     }
 
     /// One-line formatter for a TopologyRef resolve result.
-    private static func describe<E: Error>(_ result: Result<TopologyGraph.NodeRef, E>) -> String {
+    private static func describe<E: Error>(_ result: Result<BRepGraph.NodeRef, E>) -> String {
         switch result {
         case .success(let n): return "\(n.kind)\(n.index)"
         case .failure(let e): return "ERR(\(e))"
@@ -14475,7 +14475,7 @@ enum OCCT8Gallery {
 
     /// Demonstrates the v0.142 construction-entity recipes: ConstructionPlane,
     /// ConstructionAxis, ConstructionPoint — each built from TopologyRefs and
-    /// resolved against a TopologyGraph to produce Placement / direction / SIMD3.
+    /// resolved against a BRepGraph to produce Placement / direction / SIMD3.
     /// Registers them in a ConstructionContext and walks allBroken to show
     /// broken-reference detection when the entity is evaluated against a
     /// different graph (simulating a model edit).
@@ -14486,8 +14486,8 @@ enum OCCT8Gallery {
         guard let box = Shape.box(width: 6, height: 4, depth: 3) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Box creation failed")
         }
-        guard let graph = TopologyGraph(shape: box) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: box) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         // Show the source box, translucent
@@ -14501,9 +14501,9 @@ enum OCCT8Gallery {
         // Reference a specific face / edge / vertex by literal index. In a real
         // recipe these would come from .createdBy / .containedIn — .literal here
         // keeps the demo self-contained.
-        let face0Ref = TopologyRef.literal(TopologyGraph.NodeRef(kind: .face, index: 0))
-        let edge0Ref = TopologyRef.literal(TopologyGraph.NodeRef(kind: .edge, index: 0))
-        let edge1Ref = TopologyRef.literal(TopologyGraph.NodeRef(kind: .edge, index: 1))
+        let face0Ref = TopologyRef.literal(BRepGraph.NodeRef(kind: .face, index: 0))
+        let edge0Ref = TopologyRef.literal(BRepGraph.NodeRef(kind: .edge, index: 0))
+        let edge1Ref = TopologyRef.literal(BRepGraph.NodeRef(kind: .edge, index: 1))
 
         // Construction plane — offset 1.5 units along face 0's normal
         let planeRecipe = ConstructionPlane.offsetFromFace(face: face0Ref, distance: 1.5)
@@ -14579,7 +14579,7 @@ enum OCCT8Gallery {
         // Broken-reference detection: evaluate the context against a different
         // (smaller) graph where those literal indices may not exist.
         if let smallBox = Shape.box(width: 1, height: 1, depth: 1),
-           let smallGraph = TopologyGraph(shape: smallBox) {
+           let smallGraph = BRepGraph(shape: smallBox) {
             let broken = context.allBroken(in: smallGraph)
             descriptions.append("allBroken(small graph): \(broken.totalCount) total (\(broken.planes.count)P \(broken.axes.count)A \(broken.points.count)Pt)")
         }
@@ -14613,7 +14613,7 @@ enum OCCT8Gallery {
 
         // A graph is required for resolution even though the plane is absolute.
         guard let anchor = Shape.box(width: 1, height: 1, depth: 1),
-              let anchorGraph = TopologyGraph(shape: anchor) else {
+              let anchorGraph = BRepGraph(shape: anchor) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Anchor shape/graph failed")
         }
 
@@ -14838,7 +14838,7 @@ enum OCCT8Gallery {
         let context = ConstructionContext()
         let planeID = context.add(.absolute(origin: SIMD3(0, 0, 0), normal: SIMD3(0, 0, 1)))
         guard let anchor = Shape.box(width: 1, height: 1, depth: 1),
-              let anchorGraph = TopologyGraph(shape: anchor) else {
+              let anchorGraph = BRepGraph(shape: anchor) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Anchor failed")
         }
 
@@ -16639,7 +16639,7 @@ enum OCCT8Gallery {
 
     // MARK: - v0.158: BRepGraph MeshView read API
 
-    /// Demonstrates v0.158's two-tier mesh storage read surface on `TopologyGraph`.
+    /// Demonstrates v0.158's two-tier mesh storage read surface on `BRepGraph`.
     /// The MeshView splits algorithm-derived mesh caches from persistent (definition)
     /// triangulations. This demo builds a graph from a meshed box and walks the
     /// counters + per-face / per-edge cache lookups.
@@ -16653,8 +16653,8 @@ enum OCCT8Gallery {
         // Trigger mesh generation so the cache tier has something in it.
         _ = box.mesh(linearDeflection: 0.05)
 
-        guard let graph = TopologyGraph(shape: box) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph build FAILED")
+        guard let graph = BRepGraph(shape: box) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph build FAILED")
         }
 
         descriptions.append("Persistent: tri=\(graph.triangulationCount) poly3D=\(graph.polygon3DCount) poly2D=\(graph.polygon2DCount) polyOnTri=\(graph.polygonOnTriCount)")
@@ -16694,7 +16694,7 @@ enum OCCT8Gallery {
     // MARK: - v0.160: Triangulation class + MeshCache write API
 
     /// Demonstrates v0.160's `Triangulation` Swift class and the MeshCache write helpers
-    /// on `TopologyGraph`. Builds a procedural tetrahedron triangulation, registers it as
+    /// on `BRepGraph`. Builds a procedural tetrahedron triangulation, registers it as
     /// a rep, binds it to face #1's algorithm-derived cache, and reads the count back via
     /// the v0.158 MeshView surface.
     static func v160TriangulationCacheWrite() -> Curve2DGallery.GalleryResult {
@@ -16727,7 +16727,7 @@ enum OCCT8Gallery {
 
         // Build a small graph to bind into.
         guard let box = Shape.box(width: 2, height: 2, depth: 2),
-              let graph = TopologyGraph(shape: box) else {
+              let graph = BRepGraph(shape: box) else {
             return Curve2DGallery.GalleryResult(bodies: bodies, description: "graph build FAILED")
         }
 
@@ -16764,7 +16764,7 @@ enum OCCT8Gallery {
         var descriptions: [String] = []
 
         guard let box = Shape.box(width: 3, height: 3, depth: 3),
-              let graph = TopologyGraph(shape: box) else {
+              let graph = BRepGraph(shape: box) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
         descriptions.append("Initial: products=\(graph.productCount) occurrences=\(graph.occurrenceCount)")
@@ -16779,7 +16779,7 @@ enum OCCT8Gallery {
         descriptions.append("Created products A=\(leafA) B=\(leafB) root=\(root)")
 
         // Link the leaves under the root with translated placements.
-        let identity = TopologyGraph.identityLocationMatrix
+        let identity = BRepGraph.identityLocationMatrix
         // Translate +X / -X for the two leaves so they're not coincident.
         var placeA = identity; placeA[3] = 5    // tx=+5 (column 3 row 0 in row-major 3x4)
         var placeB = identity; placeB[3] = -5   // tx=-5
@@ -17063,7 +17063,7 @@ enum OCCT8Gallery {
         var descriptions: [String] = []
 
         guard let box = Shape.box(width: 2, height: 2, depth: 2),
-              let graph = TopologyGraph(shape: box) else {
+              let graph = BRepGraph(shape: box) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
 
@@ -17104,7 +17104,7 @@ enum OCCT8Gallery {
 
     /// Demonstrates the OCCTSwift v1.0 GA changes:
     ///
-    /// 1. `TopologyGraph.NodeKind` now covers `product=10` and `occurrence=11`. Pre-1.0.1
+    /// 1. `BRepGraph.NodeKind` now covers `product=10` and `occurrence=11`. Pre-1.0.1
     ///    this was missing, so `rootNodes` silently returned `[]` for graphs whose roots
     ///    are products — which became the norm after OCCT 8.0.0 beta1 reshaped root
     ///    iteration to "Products only".
@@ -17117,7 +17117,7 @@ enum OCCT8Gallery {
         var descriptions: [String] = []
 
         guard let cyl = Shape.cylinder(radius: 2.0, height: 4.0),
-              let graph = TopologyGraph(shape: cyl) else {
+              let graph = BRepGraph(shape: cyl) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
 
@@ -17152,9 +17152,9 @@ enum OCCT8Gallery {
         )
     }
 
-    // MARK: - v1.2.0: TopologyGraph attribute store + Codable snapshot
+    // MARK: - v1.2.0: BRepGraph attribute store + Codable snapshot
 
-    /// Demonstrates v1.2.0's pure-Swift attribute sidecar on `TopologyGraph`:
+    /// Demonstrates v1.2.0's pure-Swift attribute sidecar on `BRepGraph`:
     /// attach arbitrary typed metadata to any node, then round-trip it through a
     /// canonical `GraphSnapshot` (the graph *structure* is re-derived from the
     /// source BREP — only the attributes + source shape are serialized).
@@ -17163,13 +17163,13 @@ enum OCCT8Gallery {
         var lines: [String] = []
 
         guard let box = Shape.box(width: 4, height: 3, depth: 2),
-              let graph = TopologyGraph(shape: box) else {
+              let graph = BRepGraph(shape: box) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
 
         // Attach typed metadata to a few face nodes. The store never touches the
         // C++ graph — keys are caller-namespaced strings.
-        let faces = (0..<3).map { TopologyGraph.NodeRef(kind: .face, index: $0) }
+        let faces = (0..<3).map { BRepGraph.NodeRef(kind: .face, index: $0) }
         graph.setAttribute("demo.material", .string("6061-T6"), for: faces[0])
         graph.setAttribute("demo.finishRa", .double(0.8), for: faces[1])
         graph.setAttribute("demo.region", .ints([3, 7, 11]), for: faces[2])
@@ -17180,7 +17180,7 @@ enum OCCT8Gallery {
             let snap = try graph.snapshot()
             let data = try GraphSnapshot.canonicalEncoder().encode(snap)
             let decoded = try JSONDecoder().decode(GraphSnapshot.self, from: data)
-            let rebuilt = try TopologyGraph(snapshot: decoded)
+            let rebuilt = try BRepGraph(snapshot: decoded)
             let mat = rebuilt.attribute("demo.material", for: faces[0])?.stringValue ?? "?"
             let region = rebuilt.attribute("demo.region", for: faces[2])?.intsValue ?? []
             lines.append("snapshot \(data.count)B → rebuilt material=\(mat) region=\(region)")
@@ -17708,7 +17708,7 @@ enum OCCT8Gallery {
         var lines: [String] = []
 
         guard let cyl = Shape.cylinder(radius: 4, height: 8),
-              let graph = TopologyGraph(shape: cyl) else {
+              let graph = BRepGraph(shape: cyl) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
 
