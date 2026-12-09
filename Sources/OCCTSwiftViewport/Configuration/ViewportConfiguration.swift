@@ -211,6 +211,8 @@ public enum UniformTessellationFactor: Sendable, Equatable {
     /// The live renderer lowers the factor when the smoothed GPU frame time nears the frame
     /// budget (`1 / preferredFramesPerSecond`), under thermal pressure, or in Low Power Mode,
     /// and raises it again when there is headroom, with hysteresis so it does not oscillate.
+    /// Low Power Mode halves the ceiling; a `LowPowerModeResponse.maximumTessellationFactor`
+    /// bounds the same ceiling rather than scaling it again, so the lower of the two applies.
     ///
     /// GPU frame time is longer for a frame that follows an idle GPU, which is every frame of a
     /// debug build (its CPU-side encoding leaves the GPU idle) and the first frame after a pause
@@ -406,9 +408,9 @@ public struct ViewportConfiguration: Sendable {
     ///
     /// `MTKView` picks the supported display rate closest to this, so the default runs at 120 Hz
     /// on ProMotion displays and at 60 Hz on 60 Hz ones. Set 60 to cap the frame rate and save
-    /// power. The camera's animation and inertia timer runs at the same rate. On iPhone, rates
-    /// above 60 also need `CADisableMinimumFrameDurationOnPhone` set to `YES` in the app's
-    /// Info.plist.
+    /// power. The camera's animation and inertia timer runs at the same rate. In Low Power Mode
+    /// `lowPowerModeResponse` may cap both. On iPhone, rates above 60 also need
+    /// `CADisableMinimumFrameDurationOnPhone` set to `YES` in the app's Info.plist.
     public var preferredFramesPerSecond: Int = 120
 
     // MARK: - Edge Silhouettes
@@ -547,6 +549,10 @@ public struct ViewportConfiguration: Sendable {
     // MARK: - Rendering Quality
 
     /// Rendering quality level (tessellation, normal smoothing, mesh shaders).
+    ///
+    /// The renderer builds the pipelines for this quality when it is created. The controller's
+    /// starting value; `ViewportController.renderingQuality` changes it live, down from this and
+    /// back, never above it.
     public var renderingQuality: RenderingQuality
 
     /// Maximum tessellation factor for hardware tessellation (default 32).
@@ -556,6 +562,9 @@ public struct ViewportConfiguration: Sendable {
     /// value. The tessellated pipelines are built with the value in effect when the renderer is
     /// created; a later increase is capped to that value. The mesh-shader path of `.maximum`
     /// subdivides each edge into at most 16 segments, so it caps the factor there (#175).
+    ///
+    /// The controller's starting value; `ViewportController.tessellationMaxFactor` changes it
+    /// live, down from this and back, never above it.
     public var tessellationMaxFactor: Int
 
     /// Whether tessellation adapts to screen-space edge length (default `true`).
@@ -564,6 +573,8 @@ public struct ViewportConfiguration: Sendable {
     /// and surface curvature, capped at `tessellationMaxFactor`. `false` tessellates every patch
     /// uniformly, regardless of size on screen, at the factor `uniformTessellationFactor`
     /// chooses. A uniform factor `f` costs roughly `f²` triangles per input triangle.
+    ///
+    /// The controller's starting value; `ViewportController.adaptiveTessellation` changes it live.
     public var adaptiveTessellation: Bool
 
     /// The factor used when `adaptiveTessellation` is `false` (default `.loadAdaptive()`).
@@ -573,7 +584,20 @@ public struct ViewportConfiguration: Sendable {
     /// while the GPU is saturated), the thermal state and Low Power Mode. `.fixed(_:)` pins it.
     /// Off-screen renders always use the configured factor (`tessellationMaxFactor` for
     /// `.loadAdaptive`), so their output stays deterministic.
+    ///
+    /// The controller's starting value; `ViewportController.uniformTessellationFactor` changes it
+    /// live.
     public var uniformTessellationFactor: UniformTessellationFactor
+
+    // MARK: - Low Power Mode
+
+    /// What the live viewport gives up while the device is in Low Power Mode
+    /// (`LowPowerModeResponse.default` unless set), or `nil` to opt out (#290).
+    ///
+    /// It caps what is drawn without changing any setting here or on the controller, and does not
+    /// touch off-screen renders. The controller's starting value;
+    /// `ViewportController.lowPowerModeResponse` changes it live.
+    public var lowPowerModeResponse: LowPowerModeResponse? = .default
 
     // MARK: - Temporal Anti-Aliasing
 
@@ -637,7 +661,8 @@ public struct ViewportConfiguration: Sendable {
         dynamicPivotConfiguration: DynamicPivotConfiguration = .default,
         showOrientationGnomon: Bool = false,
         showScaleBar: Bool = false,
-        scaleBarUnitLabel: String = ""
+        scaleBarUnitLabel: String = "",
+        lowPowerModeResponse: LowPowerModeResponse? = .default
     ) {
         self.initialCameraState = initialCameraState
         self.rotationStyle = rotationStyle
@@ -684,6 +709,7 @@ public struct ViewportConfiguration: Sendable {
         self.showOrientationGnomon = showOrientationGnomon
         self.showScaleBar = showScaleBar
         self.scaleBarUnitLabel = scaleBarUnitLabel
+        self.lowPowerModeResponse = lowPowerModeResponse
     }
 
     // MARK: - Presets

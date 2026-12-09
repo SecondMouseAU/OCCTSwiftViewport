@@ -128,12 +128,17 @@ extension ViewportRenderer {
     /// TAA resolve and the SSAO/silhouette composite — runs here too, because both entry points call
     /// the same `encodeFrame(into:)`. Render more than one frame to warm up TAA history.
     ///
+    /// With a `frameBudget` the frames are encoded as the live view's are, which is what the load
+    /// governor and the Low Power Mode response (#290) act on; without one they are off-screen
+    /// frames, which neither touches.
+    ///
     /// - Returns: Row-major BGRA8 bytes, or `nil` if the targets or command buffers cannot be made.
     func renderHeadlessBGRA(
         width: Int,
         height: Int,
         backgroundColor: SIMD4<Float>,
-        frameCount: Int = 1
+        frameCount: Int = 1,
+        frameBudget: Double? = nil
     ) -> [UInt8]? {
         guard frameCount > 0 else { return nil }
 
@@ -159,7 +164,8 @@ extension ViewportRenderer {
                     mainPassDescriptor: passDescriptor,
                     finalColorTexture: resolve,
                     size: CGSize(width: width, height: height),
-                    presentable: nil
+                    presentable: nil,
+                    frameBudget: frameBudget
                 ))
         }
 

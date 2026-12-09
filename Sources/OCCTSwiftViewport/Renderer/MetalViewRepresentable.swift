@@ -30,7 +30,15 @@ import SwiftUI
         }
 
         func updateUIView(_ uiView: MTKView, context: Context) {
-            uiView.clearColor = mtlClearColor(from: backgroundColor)
+            apply(to: uiView)
+        }
+
+        /// What can change while the view exists: the background and the frame rate (#290).
+        func apply(to view: MTKView) {
+            view.clearColor = mtlClearColor(from: backgroundColor)
+            if view.preferredFramesPerSecond != preferredFramesPerSecond {
+                view.preferredFramesPerSecond = preferredFramesPerSecond
+            }
         }
     }
 
@@ -228,13 +236,21 @@ import SwiftUI
         }
 
         func updateNSView(_ nsView: MTKView, context: Context) {
-            nsView.clearColor = mtlClearColor(from: backgroundColor)
+            apply(to: nsView)
             if let scView = nsView as? ScrollCaptureMTKView {
                 scView.onScrollWheel = onScrollWheel
                 scView.onMouseDown = onMouseDown
                 scView.onKeyCombination = onKeyCombination
                 scView.takesKeyFocusOnClick = takesKeyFocusOnClick
                 install(on: scView)
+            }
+        }
+
+        /// What can change while the view exists: the background and the frame rate (#290).
+        func apply(to view: MTKView) {
+            view.clearColor = mtlClearColor(from: backgroundColor)
+            if view.preferredFramesPerSecond != preferredFramesPerSecond {
+                view.preferredFramesPerSecond = preferredFramesPerSecond
             }
         }
 

@@ -253,7 +253,7 @@ Convenience constants backed by the corresponding `StandardView` case.
 
 ## CameraController
 
-`CameraController` is a `@MainActor` `ObservableObject` that owns a `CameraState` and handles interactive orbit, pan, zoom, roll, focus, and animated transitions. It drives a timer for inertia decay and state-interpolation animations, running at `preferredFramesPerSecond` (default 120; `ViewportController` sets it from `ViewportConfiguration.preferredFramesPerSecond`). Inertia and animation are time-based, so the tick rate changes only smoothness, not speed.
+`CameraController` is a `@MainActor` `ObservableObject` that owns a `CameraState` and handles interactive orbit, pan, zoom, roll, focus, and animated transitions. It drives a timer for inertia decay and state-interpolation animations, running at `preferredFramesPerSecond` (default 120; `ViewportController` sets it from `ViewportConfiguration.preferredFramesPerSecond`, and in Low Power Mode its response may cap the timer below it without changing the property, see [`LowPowerModeResponse`](Configuration.md#lowpowermoderesponse-1)). Inertia and animation are time-based, so the tick rate changes only smoothness, not speed.
 
 Obtain it from `ViewportController.cameraController`, or create a standalone instance for headless use.
 

@@ -460,15 +460,19 @@ public struct OffscreenRenderOptions: Sendable {
     /// `gridSubdivisions`, `gridStyle`, `axisLength`, `axisRadius`, `axisStyle`, `pickRadius`,
     /// `pickFollowsDisplayMode`, `pickableKinds`, `enableSilhouettes`, `silhouetteThickness`,
     /// `silhouetteIntensity`, `selectionTint`, `hoverTint`, `selectionOutline`, `hoverOutline`,
-    /// `backgroundColor`, `darkModeBackgroundColor`) the options take its current value, not the
-    /// one the controller was created with. So does the edge line style (`edgeLineConfiguration`:
-    /// width, dash pattern, quad expansion). The background keeps its appearance rule:
-    /// `appearance` is `.system`, so `resolvedBackgroundColor` is the live dark colour in a dark
-    /// appearance. Measurements are not copied; pass resolved ones in `measurements` to draw
-    /// them.
+    /// `backgroundColor`, `darkModeBackgroundColor`, `renderingQuality`, `tessellationMaxFactor`,
+    /// `adaptiveTessellation`, `uniformTessellationFactor`) the options take its current value,
+    /// not the one the controller was created with. So does the edge line style
+    /// (`edgeLineConfiguration`: width, dash pattern, quad expansion). The background keeps its
+    /// appearance rule: `appearance` is `.system`, so `resolvedBackgroundColor` is the live dark
+    /// colour in a dark appearance. Measurements are not copied; pass resolved ones in
+    /// `measurements` to draw them.
     ///
-    /// With `debugDisableTessellation` on, which switches the live view's tessellation and mesh
-    /// shaders off, the options use `.standard`.
+    /// Quality and the maximum tessellation factor are never above the values the controller was
+    /// created with, as the live view takes them. With `debugDisableTessellation` on, which
+    /// switches the live view's tessellation and mesh shaders off, the options use `.standard`.
+    /// The Low Power Mode response (`lowPowerModeResponse`) is for the live view and is not
+    /// applied.
     @MainActor
     public init(matching controller: ViewportController, width: Int, height: Int) {
         let config = controller.configuration
@@ -508,10 +512,12 @@ public struct OffscreenRenderOptions: Sendable {
             enableSilhouettes: controller.enableSilhouettes,
             silhouetteThickness: controller.silhouetteThickness,
             silhouetteIntensity: controller.silhouetteIntensity,
-            renderingQuality: config.renderingQuality,
-            tessellationMaxFactor: config.tessellationMaxFactor,
-            adaptiveTessellation: config.adaptiveTessellation,
-            uniformTessellationFactor: config.uniformTessellationFactor,
+            // Down-only, as the live view takes them: never above the created values (#290).
+            renderingQuality: controller.renderingQuality.capped(at: config.renderingQuality),
+            tessellationMaxFactor: min(
+                controller.tessellationMaxFactor, config.tessellationMaxFactor),
+            adaptiveTessellation: controller.adaptiveTessellation,
+            uniformTessellationFactor: controller.uniformTessellationFactor,
             pickRadius: controller.pickRadius,
             pickFollowsDisplayMode: controller.pickFollowsDisplayMode,
             selectionFilter: controller.selectionFilter,
