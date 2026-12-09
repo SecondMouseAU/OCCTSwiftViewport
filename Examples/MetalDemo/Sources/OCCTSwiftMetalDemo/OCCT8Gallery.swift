@@ -6188,11 +6188,21 @@ enum OCCT8Gallery {
                                          color: SIMD4(0.8, 0.4, 0.4, 1)))
 
             // Analyze continuity at the junction
-            if let analysis = line.continuityWith(arc, u1: 0, u2: Double.pi, order: .c2) {
-                // A class the requested order does not measure is nil, not false.
-                func flag(_ measured: Bool?) -> String { measured.map { $0 ? "true" : "false" } ?? "n/a" }
-                descriptions.append("Continuity: C0=\(flag(analysis.isC0)) G1=\(flag(analysis.isG1)) C1=\(flag(analysis.isC1)) G2=\(flag(analysis.isG2))")
-                descriptions.append("gap=\(String(format: "%.4f", analysis.c0Value)) angle=\(String(format: "%.1f", analysis.g1Angle * 180 / .pi))°")
+            // Each order measures only its own classes (.g1: C0, G1; .c1: C0, C1; .g2: C0, G1, G2) and
+            // the default .c2 never looks at G1 or G2, so ask once per class. A class an order skips
+            // reads nil, not false, and an angle it did not measure (or that does not hold) is -1.
+            // .g2 answers nil against a line (it has no curvature), so G2 stays n/a.
+            func flag(_ measured: Bool?) -> String { measured.map { $0 ? "true" : "false" } ?? "n/a" }
+            let geometric = line.continuityWith(arc, u1: 0, u2: Double.pi, order: .g1)
+            let parametric = line.continuityWith(arc, u1: 0, u2: Double.pi, order: .c1)
+            let curvature = line.continuityWith(arc, u1: 0, u2: Double.pi, order: .g2)
+            if let geometric, let parametric {
+                descriptions.append("Continuity: C0=\(flag(geometric.isC0)) G1=\(flag(geometric.isG1)) C1=\(flag(parametric.isC1)) G2=\(flag(curvature?.isG2))")
+                let radians = geometric.g1Angle >= 0 ? geometric.g1Angle : parametric.c1Angle
+                let angle = radians >= 0 ? String(format: "%.1f°", radians * 180 / .pi) : "n/a"
+                descriptions.append("gap=\(String(format: "%.4f", geometric.c0Value)) angle=\(angle)")
+            } else {
+                descriptions.append("Continuity: not analysable for this junction")
             }
         }
 
@@ -7254,9 +7264,7 @@ enum OCCT8Gallery {
            let box2 = Shape.box(width: 2, height: 2, depth: 2) {
             let moved = box2.translated(by: SIMD3(5, 0, 0))
             if let movedShape = moved {
-                // `deflection: 100` is the old default, kept so this reports what it always did;
-                // since OCCTSwift 4 the default is OCCT's own 1e-7.
-                let distResult = box1.distanceSS(to: movedShape, deflection: 100)
+                let distResult = box1.distanceSS(to: movedShape)
                 descriptions.append("DistSS: \(String(format: "%.2f", distResult.distance)) (\(distResult.solutionCount) sols)")
 
                 if let b1 = CADFileLoader.shapeToBodyAndMetadata(
