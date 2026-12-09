@@ -1,6 +1,7 @@
-# Full demo project. Needs OCCTSwift checked out next to this repo (`../OCCTSwift`): XcodeGen
-# validates every local package path and fails without it. For the OCCT-free DirectMeshVerify
-# rig alone, use `xcodegen --spec project-verify.yml`, which needs only this repo.
+# Full demo project. OCCTSwift and OCCTSwiftInteraction (which ships the OCCTSwiftTools product)
+# resolve from their published URLs, the same pins as Examples/MetalDemo/Package.swift, so no
+# sibling checkout is needed. For the OCCT-free DirectMeshVerify rig alone, use
+# `xcodegen --spec project-verify.yml`.
 name: OCCTSwiftViewport
 include:
   - path: Examples/DirectMeshVerify/target.yml
@@ -18,10 +19,11 @@ packages:
   OCCTSwiftViewport:
     path: .
   OCCTSwift:
-    path: ../OCCTSwift
-  OCCTSwiftTools:
-    url: https://github.com/SecondMouseAU/OCCTSwiftTools.git
-    from: 1.0.0
+    url: https://github.com/SecondMouseAU/OCCTSwift.git
+    from: 4.0.1
+  OCCTSwiftInteraction:
+    url: https://github.com/SecondMouseAU/OCCTSwiftInteraction.git
+    from: 3.0.0
 
 targets:
   OCCTSwiftMetalDemo:
@@ -31,7 +33,7 @@ targets:
       - path: Examples/MetalDemo/Sources/OCCTSwiftMetalDemo
     dependencies:
       - package: OCCTSwiftViewport
-      - package: OCCTSwiftTools
+      - package: OCCTSwiftInteraction
         product: OCCTSwiftTools
       - package: OCCTSwift
         product: OCCTSwift

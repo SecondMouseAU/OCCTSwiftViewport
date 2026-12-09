@@ -542,7 +542,7 @@ The `OCCTSwiftMetalDemo` app exercises 60+ OCCTSwift features through interactiv
 # macOS (the demo is its own SwiftPM package)
 cd Examples/MetalDemo && swift run OCCTSwiftMetalDemo
 
-# iOS (requires Xcode project; needs ../OCCTSwift checked out, see Build)
+# iOS (requires the Xcode project generated from project.yml, see Build)
 xcodegen                    # Generate from project.yml
 open OCCTSwiftViewport.xcodeproj
 # Select OCCTSwiftMetalDemo_iOS scheme → Run
@@ -574,17 +574,11 @@ xcodegen --spec project-verify.yml   # DirectMeshVerify rig only (no OCCTSwift n
 swift build --package-path Samples/CADInterface   # Compile the CAD interface sample
 ```
 
-The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo project does: `project.yml` takes OCCTSwift as a local path dependency (`../OCCTSwift`), and `xcodegen` refuses to generate without it. Clone both repositories as siblings:
+The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo project does: `project.yml` takes OCCTSwift (`from: 4.0.1`) and OCCTSwiftInteraction (`from: 3.0.0`, which ships the OCCTSwiftTools product) from their published URLs, the same pins as `Examples/MetalDemo/Package.swift`, so no sibling checkout is needed. The first resolve downloads the OCCT xcframework (about 1.3 GB).
 
-```bash
-git clone https://github.com/SecondMouseAU/OCCTSwift.git
-git clone https://github.com/SecondMouseAU/OCCTSwiftViewport.git
-# They should be at the same directory level
-```
+`project-verify.yml` generates the OCCT-free `DirectMeshVerify` rig on its own, with no OCCT download at all.
 
-`project-verify.yml` generates the OCCT-free `DirectMeshVerify` rig on its own, so it works without the sibling checkout (for example from a git worktree).
-
-The example packages under `Examples/` take the viewport as `.package(name: "OCCTSwiftViewport", path: "../..")`, so `DocFigures` and `DirectMeshLiveDemo` build from any checkout directory name. `MetalDemo` and `CookbookRender` also pull in OCCTSwiftTools, which depends on the viewport itself; the local copy only replaces Tools' copy when the checkout directory is named `OCCTSwiftViewport`, so build those two from a checkout with that name, not from a worktree or a renamed clone.
+The example packages under `Examples/` take the viewport as `.package(name: "OCCTSwiftViewport", path: "../..")`, so `DocFigures` and `DirectMeshLiveDemo` build from any checkout directory name. `MetalDemo` and `CookbookRender` also pull in OCCTSwiftTools (a product of OCCTSwiftInteraction), which depends on the viewport itself; the local copy only replaces Tools' copy when the checkout directory is named `OCCTSwiftViewport`, so build those two from a checkout with that name, not from a worktree or a renamed clone.
 
 ## Changelog
 
