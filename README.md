@@ -11,7 +11,7 @@ Part of the [OCCTSwift ecosystem](https://github.com/SecondMouseAU/OCCTSwift/blo
 Your App
   ├── OCCTSwift          (geometry kernel — B-Rep, STEP, booleans, etc.)
   ├── OCCTSwiftViewport  (Metal rendering, camera, picking — no OCCT dependency)
-  ├── OCCTSwiftTools     (Shape→ViewportBody bridge, file I/O, export)
+  ├── OCCTSwiftTools     (Shape→ViewportBody bridge, file I/O, export; from OCCTSwiftInteraction)
   └── displays geometry in the viewport
 ```
 
@@ -41,12 +41,15 @@ Your App
 
 ## Installation
 
-This package provides two library products:
+This package provides one library product, `OCCTSwiftViewport`. The bridge to OCCTSwift, `OCCTSwiftTools`,
+is a product of a separate package, [OCCTSwiftInteraction](https://github.com/SecondMouseAU/OCCTSwiftInteraction):
 
-| Product | Dependencies | Purpose |
-|---------|-------------|---------|
-| `OCCTSwiftViewport` | None | Pure Metal viewport — geometry-agnostic rendering |
-| `OCCTSwiftTools` | OCCTSwift + OCCTSwiftViewport | Shape→ViewportBody bridge, CAD file I/O, export |
+| Product | Package | Dependencies | Purpose |
+|---------|---------|-------------|---------|
+| `OCCTSwiftViewport` | this one | None | Pure Metal viewport — geometry-agnostic rendering |
+| `OCCTSwiftTools` | OCCTSwiftInteraction | OCCTSwift + OCCTSwiftViewport + OCCTSwiftIO | Shape→ViewportBody bridge, CAD file I/O, export |
+
+For the viewport alone:
 
 ```swift
 // Package.swift
@@ -57,9 +60,29 @@ targets: [
     .target(
         name: "YourApp",
         dependencies: [
-            // Pick what you need:
-            .product(name: "OCCTSwiftViewport", package: "OCCTSwiftViewport"),  // viewport only
-            .product(name: "OCCTSwiftTools", package: "OCCTSwiftViewport"),     // + OCCTSwift bridge
+            .product(name: "OCCTSwiftViewport", package: "OCCTSwiftViewport")
+        ]
+    )
+]
+```
+
+With the OCCTSwift bridge, add OCCTSwift and OCCTSwiftInteraction as well. OCCTSwift downloads the OCCT
+xcframework (about 1.3 GB) on the first resolve, and that framework has iOS and macOS slices only:
+
+```swift
+// Package.swift
+dependencies: [
+    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftViewport.git", from: "1.3.6"),
+    .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", from: "4.0.1"),
+    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftInteraction.git", from: "3.0.0"),
+],
+targets: [
+    .target(
+        name: "YourApp",
+        dependencies: [
+            .product(name: "OCCTSwiftViewport", package: "OCCTSwiftViewport"),
+            .product(name: "OCCTSwift", package: "OCCTSwift"),
+            .product(name: "OCCTSwiftTools", package: "OCCTSwiftInteraction"),
         ]
     )
 ]
@@ -87,9 +110,12 @@ struct ContentView: View {
 
 ### OCCTSwiftTools (recommended)
 
-`OCCTSwiftTools` provides ready-made converters for all OCCTSwift geometry types:
+`OCCTSwiftTools` (from OCCTSwiftInteraction, see [Installation](#installation)) provides ready-made converters
+for OCCTSwift geometry types. It re-exports OCCTSwiftIO, which is where the file formats, `ExportManager` and
+`ScriptManifest` come from:
 
 ```swift
+import OCCTSwift
 import OCCTSwiftTools
 
 // Load a CAD file (STEP, STL, OBJ, BREP)
