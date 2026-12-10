@@ -11,7 +11,6 @@ options:
   deploymentTarget:
     iOS: "18.0"
     macOS: "15.0"
-    visionOS: "1.0"
   xcodeVersion: "16.0"
   generateEmptyDirectories: false
 
@@ -28,7 +27,7 @@ packages:
 targets:
   OCCTSwiftMetalDemo:
     type: application
-    platform: [macOS, iOS, visionOS]
+    platform: [macOS, iOS]
     sources:
       - path: Examples/MetalDemo/Sources/OCCTSwiftMetalDemo
     dependencies:
