@@ -9,7 +9,7 @@ import simd
 
 #if os(macOS)
     import AppKit
-#elseif os(iOS)
+#elseif os(iOS) || os(visionOS)
     import UIKit
 #endif
 
@@ -477,7 +477,7 @@ public final class ViewportController: ObservableObject {
                 NSWindow.didChangeScreenNotification,
                 NSWindow.didChangeBackingPropertiesNotification,
             ]
-        #elseif os(iOS)
+        #elseif os(iOS) || os(visionOS)
             names += [
                 UIApplication.willEnterForegroundNotification,
                 UIApplication.didBecomeActiveNotification,
@@ -679,12 +679,14 @@ public final class ViewportController: ObservableObject {
             .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
             .store(in: &cancellables)
 
-        // Notifications after which the screen may no longer show the last frame, or the next
-        // one would differ (#303). Some are posted off the main thread.
+        // Notifications after which the screen may no longer show the last frame (#303). They
+        // change no picture, so TAA keeps its history; what a new screen or thermal state does
+        // change is seen as a new size or tessellation factor. Some are posted off the main
+        // thread.
         let center = powerState.notificationCenter()
         Publishers.MergeMany(Self.redrawNotifications.map { center.publisher(for: $0) })
             .sink { @Sendable [redrawSignal] _ in
-                redrawSignal.raise()
+                redrawSignal.present()
             }
             .store(in: &cancellables)
 

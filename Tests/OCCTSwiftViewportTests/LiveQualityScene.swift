@@ -17,6 +17,7 @@ import simd
 final class FakePowerState: @unchecked Sendable {
     private let lock = NSLock()
     private var lowPower: Bool
+    private var thermal = ProcessInfo.ThermalState.nominal
     let center = NotificationCenter()
 
     init(lowPower: Bool = false) {
@@ -26,8 +27,13 @@ final class FakePowerState: @unchecked Sendable {
     var source: SystemPowerState {
         SystemPowerState(
             isLowPowerModeEnabled: { [self] in lock.withLock { lowPower } },
-            thermalState: { .nominal },
+            thermalState: { [self] in lock.withLock { thermal } },
             notificationCenter: { [self] in center })
+    }
+
+    /// Changes the thermal state and posts nothing.
+    func setThermalState(_ state: ProcessInfo.ThermalState) {
+        lock.withLock { thermal = state }
     }
 
     /// Changes the state and posts the notification off the main thread, as the system does, then

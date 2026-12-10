@@ -526,14 +526,14 @@ What asks for a frame:
 - The bodies behind the `bodies` binding, compared at every refresh, so a `Binding` that changes without telling SwiftUI is seen. Geometry arrays are compared by the body's generation, the other fields by value.
 - A heightfield edit (`replace`, `skirt`, `ramp`, `rampColorSpace`, `recomputeHeightRange()`), from any thread.
 - The view's size, drawable size, background colour (which is how an appearance change arrives) and window.
-- The app or a window coming back, a change of screen, and a change of thermal state.
+- The app or a window coming back, a change of screen, and a change of thermal state. These draw the same picture again, so TAA keeps its history.
 - The renderer's environment map loads, `clearEnvironmentMap()`, `invalidateBuffers()`, and a frame the GPU failed to draw.
 - `setNeedsRedraw()`.
 
 Some pictures take several frames, and the view goes on drawing until they are done:
 
 - TAA draws 16 frames, progressive accumulation 256, and the view then holds that picture. A view that drew at every refresh would go on blending the last jitter sample into it, so the two differ at edge pixels. With TAA off (the default) they are the same bytes.
-- With `adaptiveTessellation == false` and `.loadAdaptive`, while the load governor's factor is below `tessellationMaxFactor`, frames go on until it has held for 60, or for 600 frames at most.
+- With `adaptiveTessellation == false` and `.loadAdaptive`, while the load governor's factor is below `tessellationMaxFactor`, frames go on until it has held for 60, or for 600 frames at most. Within those 600, a step of the factor starts TAA again, so that the held picture is of the factor it ends on.
 
 `performPick` and `performRegionPick` read the pick texture of the last frame drawn, which is the picture on screen, so they answer on an idle view.
 

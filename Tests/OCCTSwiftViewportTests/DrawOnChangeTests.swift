@@ -506,16 +506,61 @@ struct DrawOnChangeTests {
         }
     }
 
+    /// Listed here too, so that dropping one from the controller's list fails.
+    nonisolated static var notificationNames: [String] {
+        var names: [Notification.Name] = [ProcessInfo.thermalStateDidChangeNotification]
+        #if os(macOS)
+            names += [
+                NSApplication.didBecomeActiveNotification,
+                NSApplication.didChangeScreenParametersNotification,
+                NSWindow.didChangeOcclusionStateNotification,
+                NSWindow.didDeminiaturizeNotification,
+                NSWindow.didChangeScreenNotification,
+                NSWindow.didChangeBackingPropertiesNotification,
+            ]
+        #else
+            names += [
+                UIApplication.willEnterForegroundNotification,
+                UIApplication.didBecomeActiveNotification,
+                UIScene.willEnterForegroundNotification,
+                UIScene.didActivateNotification,
+            ]
+        #endif
+        return names.map(\.rawValue)
+    }
+
+    @Test("The controller observes exactly the notifications tested here")
+    func observedNotifications() {
+        #expect(
+            ViewportController.redrawNotifications.map(\.rawValue) == Self.notificationNames)
+    }
+
     @Test(
-        "A system notification asks for a frame, from any thread",
-        arguments: ViewportController.redrawNotifications.map(\.rawValue))
+        "A system notification asks for a frame, from any thread, and TAA keeps its history",
+        arguments: notificationNames)
     func notification(name: String) async throws {
-        let viewport = try DrawingViewport.settled()
+        var config = DrawingViewport.configuration()
+        config.enableTAA = true
+        let viewport = try DrawingViewport(config)
+        viewport.settle()
+        let accumulated = viewport.renderer.taaFrameIndex
+        #expect(accumulated == 16)
         let center = viewport.power.center
         await Task.detached { center.post(name: Notification.Name(name), object: nil) }.value
         #expect(viewport.tick(), "\(name)")
-        viewport.settle()
+        #expect(viewport.renderer.taaFrameIndex == accumulated, "\(name) restarted TAA")
         #expect(!viewport.tick())
+    }
+
+    @Test("A live frame reports how the GPU ended it")
+    func frameReported() async throws {
+        let viewport = try DrawingViewport.settled()
+        let signal = viewport.controller.redrawSignal
+        for _ in 0..<500 where signal.framesReported < viewport.renderer.liveFramesDrawn {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(signal.framesReported == viewport.renderer.liveFramesDrawn)
+        #expect(signal.framesReported > 0)
     }
 
     @Test("A frame the GPU failed to draw is due again")
@@ -525,6 +570,26 @@ struct DrawOnChangeTests {
         #expect(signal.revision == 0)
         signal.frameEnded(.error)
         #expect(signal.revision == 1)
+    }
+
+    @Test("A step of the governed tessellation factor starts the TAA history again")
+    func governorStepRestartsHistory() throws {
+        var config = DrawingViewport.configuration()
+        config.renderingQuality = .enhanced
+        config.adaptiveTessellation = false
+        config.uniformTessellationFactor = .loadAdaptive(minimum: 4)
+        config.lowPowerModeResponse = nil
+        config.enableTAA = true
+        let viewport = try DrawingViewport(config)
+        viewport.controller.enableProgressiveAccumulation = true
+        for _ in 0..<10 { viewport.tick() }
+        #expect(viewport.renderer.taaFrameIndex == 10)
+        let factor = try #require(viewport.renderer.lastUniformTessellationFactor)
+        // The device gets hot and nothing is announced: only the factor moves.
+        viewport.power.setThermalState(.serious)
+        viewport.tick()
+        #expect(try #require(viewport.renderer.lastUniformTessellationFactor) < factor)
+        #expect(viewport.renderer.taaFrameIndex == 1)
     }
 
     // MARK: Convergence

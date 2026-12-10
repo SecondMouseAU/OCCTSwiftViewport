@@ -12,31 +12,51 @@ import Metal
 import os
 import simd
 
-/// Counts the changes to a picture that comparing its inputs cannot show.
+/// Counts what comparing a picture's inputs cannot show.
 ///
-/// Any thread may raise it. `ViewportController` raises it for each of its published changes, so that a new published
+/// Any thread may raise it. A change of the picture draws a frame and restarts TAA:
+/// `ViewportController` raises it for each of its published changes, so that a new published
 /// property is covered without being listed anywhere, and takes the raise back for the few the
 /// renderer does not draw. The renderer raises it for what it is told to load or rebuild and for
 /// a frame the GPU failed to draw, and `ViewportController.setNeedsRedraw()` for what the host
-/// knows and the library does not.
+/// knows and the library does not. A request to present only draws a frame: the screen may have
+/// lost the picture, which is as it was.
 final class RedrawSignal: Sendable {
-    private let count = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+    private struct Counts {
+        var changes: UInt64 = 0
+        var presents: UInt64 = 0
+        var framesReported = 0
+    }
+    private let counts = OSAllocatedUnfairLock(initialState: Counts())
 
-    /// Compared for equality only: any difference means draw again.
-    var revision: UInt64 { count.withLock { $0 } }
+    /// Changes of the picture: compared for equality only.
+    var revision: UInt64 { counts.withLock { $0.changes } }
+    /// Requests to present the picture again: compared for equality only.
+    var presentation: UInt64 { counts.withLock { $0.presents } }
+    /// Live frames the GPU has reported on; for tests.
+    var framesReported: Int { counts.withLock { $0.framesReported } }
 
     func raise() {
-        count.withLock { $0 &+= 1 }
+        counts.withLock { $0.changes &+= 1 }
     }
 
     /// Takes back the raise of a change that is not drawn.
     func excuse() {
-        count.withLock { $0 &-= 1 }
+        counts.withLock { $0.changes &-= 1 }
     }
 
-    /// A frame the GPU failed to draw leaves the view as it was, so it asks for another.
+    /// The same picture is due on screen again.
+    func present() {
+        counts.withLock { $0.presents &+= 1 }
+    }
+
+    /// A frame the GPU failed to draw leaves the view as it was, so it asks for another, and
+    /// what it left in the TAA history is not to be built on.
     func frameEnded(_ status: MTLCommandBufferStatus) {
-        if status == .error { raise() }
+        counts.withLock {
+            $0.framesReported += 1
+            if status == .error { $0.changes &+= 1 }
+        }
     }
 }
 

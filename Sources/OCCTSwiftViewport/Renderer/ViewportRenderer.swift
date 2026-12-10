@@ -539,6 +539,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
     // Draw only on changes (#303): what `draw(in:)` last drew, and where.
     private var drawnPicture: PictureState?
+    private var drawnPresentation: UInt64 = 0
     private weak var drawnView: MTKView?
     private weak var drawnWindow: AnyObject?
     private var drawnBoundsSize: CGSize = .zero
@@ -1290,9 +1291,14 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 revision: controller.redrawSignal.revision, bodies: bodiesBinding.wrappedValue,
                 size: view.drawableSize, contentScale: contentScale,
                 clearColor: view.clearColor) == true
+        let presentation = controller.redrawSignal.presentation
         // Nothing to draw while the view shows this picture and the next frame would be the
         // same (#303). Asked before the drawable is taken, so an idle view takes none.
-        if controller.drawsOnlyOnChanges, isShown, !isStillSettling { return }
+        if controller.drawsOnlyOnChanges, isShown, presentation == drawnPresentation,
+            !isStillSettling
+        {
+            return
+        }
 
         guard let drawable = view.currentDrawable,
             let renderPassDescriptor = view.currentRenderPassDescriptor
@@ -1318,6 +1324,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         guard committed else { return }
         framesSincePictureChange = isShown ? framesSincePictureChange + 1 : 0
         drawnPicture = picture
+        drawnPresentation = presentation
         drawnView = view
         drawnWindow = view.window
         drawnBoundsSize = view.bounds.size
@@ -1665,6 +1672,15 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     factor = uniformTessellationFactor(
                         controller: controller, maxFactor: maxFactor, factorCap: factorCap,
                         frameBudget: targets.frameBudget, commandBuffer: commandBuffer)
+                    // The factor shapes the surface but is no part of PictureState, so a step of
+                    // the governor starts the TAA history again here (#305). Not past the
+                    // settling cap, so that a factor that never holds cannot keep the view
+                    // drawing.
+                    if let previous = lastUniformTessellationFactor, factor != previous,
+                        framesSincePictureChange < TessellationLoadGovernor.maximumSettlingFrames
+                    {
+                        taaFrameIndex = 0
+                    }
                     lastUniformTessellationFactor = factor
                     if isGoverned {
                         // The governor moves the factor over many frames, so they must go on
