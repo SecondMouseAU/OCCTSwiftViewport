@@ -46,7 +46,7 @@ is a product of a separate package, [OCCTSwiftInteraction](https://github.com/Se
 
 | Product | Package | Dependencies | Purpose |
 |---------|---------|-------------|---------|
-| `OCCTSwiftViewport` | this one | None | Pure Metal viewport — geometry-agnostic rendering |
+| `OCCTSwiftViewport` | this one | None | Pure Metal viewport: geometry-agnostic rendering |
 | `OCCTSwiftTools` | OCCTSwiftInteraction | OCCTSwift + OCCTSwiftViewport + OCCTSwiftIO | Shape→ViewportBody bridge, CAD file I/O, export |
 
 For the viewport alone:
@@ -67,7 +67,7 @@ targets: [
 ```
 
 With the OCCTSwift bridge, add OCCTSwift and OCCTSwiftInteraction as well. OCCTSwift downloads the OCCT
-xcframework (about 1.3 GB) on the first resolve, and that framework has iOS and macOS slices only:
+xcframework on the first resolve (about 150 MB to download, 600 MB unpacked), and that framework has iOS and macOS slices only:
 
 ```swift
 // Package.swift
@@ -600,7 +600,7 @@ xcodegen --spec project-verify.yml   # DirectMeshVerify rig only (no OCCTSwift n
 swift build --package-path Samples/CADInterface   # Compile the CAD interface sample
 ```
 
-The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo project does: `project.yml` takes OCCTSwift (`from: 4.0.1`) and OCCTSwiftInteraction (`from: 3.0.0`, which ships the OCCTSwiftTools product) from their published URLs, the same pins as `Examples/MetalDemo/Package.swift`, so no sibling checkout is needed. The first resolve downloads the OCCT xcframework (about 1.3 GB).
+The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo project does: `project.yml` takes OCCTSwift (`from: 4.0.1`) and OCCTSwiftInteraction (`from: 3.0.0`, which ships the OCCTSwiftTools product) from their published URLs, the same pins as `Examples/MetalDemo/Package.swift`, so no sibling checkout is needed. The first resolve downloads the OCCT xcframework (about 150 MB to download, 600 MB unpacked).
 
 `project-verify.yml` generates the OCCT-free `DirectMeshVerify` rig on its own, with no OCCT download at all.
 
