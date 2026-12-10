@@ -525,7 +525,7 @@ What asks for a frame:
 - A change to a published property of the controller, the camera, `isAnimating` and Low Power Mode included, except the pick results (`pickResult`, `widgetPickResult`, `lastPickNDC`), which nothing draws. Setting a property to the value it already holds counts.
 - The bodies behind the `bodies` binding, compared at every refresh, so a `Binding` that changes without telling SwiftUI is seen. Geometry arrays are compared by the body's generation, the other fields by value.
 - A heightfield edit (`replace`, `skirt`, `ramp`, `rampColorSpace`, `recomputeHeightRange()`), from any thread.
-- The view's size, drawable size, background colour (which is how an appearance change arrives) and window.
+- The view's size, drawable size, background colour (which is how an appearance change arrives) and window, and its return to a window.
 - The app or a window coming back, a change of screen, and a change of thermal state. These draw the same picture again, so TAA keeps its history.
 - The renderer's environment map loads, `clearEnvironmentMap()`, `invalidateBuffers()`, and a frame the GPU failed to draw.
 - `setNeedsRedraw()`.

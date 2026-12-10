@@ -8,6 +8,14 @@ import SwiftUI
 
 #if os(iOS) || os(visionOS)
 
+    /// MTKView that asks for its picture again when it comes back to a window (#303).
+    final class PresentingMTKView: MTKView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { (delegate as? ViewportRenderer)?.viewEnteredWindow() }
+        }
+    }
+
     /// UIKit (iOS / visionOS) wrapper for MTKView. visionOS runs this in a window /
     /// volume (shared space); the same `MTKView` + SwiftUI gesture path applies.
     struct MetalViewRepresentable: UIViewRepresentable {
@@ -17,7 +25,7 @@ import SwiftUI
         var preferredFramesPerSecond: Int = 120
 
         func makeUIView(context: Context) -> MTKView {
-            let view = MTKView()
+            let view = PresentingMTKView()
             view.device = renderer.metalDevice
             view.delegate = renderer
             view.colorPixelFormat = .bgra8Unorm
@@ -77,6 +85,12 @@ import SwiftUI
         private var dragSamples: [(time: TimeInterval, location: CGPoint)] = []
 
         override var acceptsFirstResponder: Bool { true }
+
+        /// Asks for the picture again when the view comes back to a window (#303).
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { (delegate as? ViewportRenderer)?.viewEnteredWindow() }
+        }
 
         override func keyDown(with event: NSEvent) {
             if handleKeyCombination(event) { return }

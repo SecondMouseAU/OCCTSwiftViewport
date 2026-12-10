@@ -62,6 +62,11 @@ final class DrawingViewport: CustomTestStringConvertible {
     static func makeView(for renderer: ViewportRenderer) -> MTKView {
         let view = MTKView(
             frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: renderer.metalDevice)
+        configure(view, for: renderer)
+        return view
+    }
+
+    static func configure(_ view: MTKView, for renderer: ViewportRenderer) {
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float_stencil8
         view.sampleCount = renderer.pipelineSampleCount
@@ -71,7 +76,6 @@ final class DrawingViewport: CustomTestStringConvertible {
         view.isPaused = true
         view.enableSetNeedsDisplay = false
         view.delegate = renderer
-        return view
     }
 
     /// One display refresh: whether it encoded a frame.
@@ -467,6 +471,30 @@ struct DrawOnChangeTests {
             window.contentView?.addSubview(viewport.view)
             #expect(viewport.tick())
             viewport.view.removeFromSuperview()
+        }
+
+        @Test("The library's view, taken out of its window and put back, is drawn again")
+        func returnedToWindow() throws {
+            let viewport = try DrawingViewport.settled()
+            let renderer = viewport.renderer
+            let view = ScrollCaptureMTKView(
+                frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: renderer.metalDevice)
+            DrawingViewport.configure(view, for: renderer)
+            let window = NSWindow(
+                contentRect: view.frame, styleMask: [.borderless], backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView?.addSubview(view)
+            view.draw()
+            let drawn = renderer.liveFramesDrawn
+            view.draw()
+            #expect(renderer.liveFramesDrawn == drawn)
+            // No refresh happens while it is away, and nothing else differs on its return.
+            view.removeFromSuperview()
+            window.contentView?.addSubview(view)
+            view.draw()
+            #expect(renderer.liveFramesDrawn == drawn + 1)
+            view.removeFromSuperview()
         }
     #endif
 

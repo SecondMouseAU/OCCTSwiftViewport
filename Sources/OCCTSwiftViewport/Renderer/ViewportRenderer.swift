@@ -1278,6 +1278,11 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         pickDepthHeight = height
     }
 
+    /// The view came back to a window, which need not have kept its last frame (#303).
+    func viewEnteredWindow() {
+        controller?.redrawSignal.present()
+    }
+
     private func drawOnMainActor(in view: MTKView) {
         guard let controller = controller else { return }
         liveDrawCalls += 1
