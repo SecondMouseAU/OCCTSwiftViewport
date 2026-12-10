@@ -4,10 +4,11 @@ import PackageDescription
 // Standalone package for the interactive Metal demo.
 //
 // This lives outside the root OCCTSwiftViewport package on purpose: the demo
-// uses both the kernel (OCCTSwift) and the bridge layer (OCCTSwiftTools), and
-// OCCTSwiftTools depends back on OCCTSwiftViewport. If the demo target were
-// declared in the root manifest, that manifest would gain an upward dependency
-// on Tools and form a Viewport -> Tools -> Viewport package cycle.
+// uses both the kernel (OCCTSwift) and the bridge layer (OCCTSwiftTools, a product
+// of the OCCTSwiftInteraction package), and OCCTSwiftTools depends back on
+// OCCTSwiftViewport. If the demo target were declared in the root manifest, that
+// manifest would gain an upward dependency on Tools and form a
+// Viewport -> Tools -> Viewport package cycle.
 //
 // The Viewport dependency is taken via `path: "../.."`, so SwiftPM resolves
 // the demo against this working copy of Viewport and uses it to satisfy Tools'
@@ -30,15 +31,17 @@ let package = Package(
     ],
     dependencies: [
         .package(name: "OCCTSwiftViewport", path: "../.."),
-        .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", from: "1.7.1"),
-        .package(url: "https://github.com/SecondMouseAU/OCCTSwiftTools.git", from: "1.1.0"),
+        .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", from: "4.0.1"),
+        // OCCTSwiftTools is a product of OCCTSwiftInteraction (the standalone OCCTSwiftTools
+        // package stopped at 1.6.4, on OCCTSwift < 4.0.0). Interaction 3.0.0 needs OCCTSwift 4.0.0+.
+        .package(url: "https://github.com/SecondMouseAU/OCCTSwiftInteraction.git", from: "3.0.0"),
     ],
     targets: [
         .executableTarget(
             name: "OCCTSwiftMetalDemo",
             dependencies: [
                 .product(name: "OCCTSwiftViewport", package: "OCCTSwiftViewport"),
-                .product(name: "OCCTSwiftTools", package: "OCCTSwiftTools"),
+                .product(name: "OCCTSwiftTools", package: "OCCTSwiftInteraction"),
                 .product(name: "OCCTSwift", package: "OCCTSwift"),
             ],
             path: "Sources/OCCTSwiftMetalDemo",

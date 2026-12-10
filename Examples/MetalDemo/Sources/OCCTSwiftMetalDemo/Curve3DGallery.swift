@@ -160,9 +160,7 @@ enum Curve3DGallery {
         for i in 0...sampleCount {
             let t = domain.lowerBound + Double(i) * dt
             let p = curve.point(at: t)
-            let k = curve.curvature(at: t)
-
-            guard let normal = curve.normal(at: t) else { continue }
+            guard let k = curve.curvature(at: t), let normal = curve.normal(at: t) else { continue }
 
             // Comb tooth: line from curve point along normal, length = curvature * scale
             let toothLength = k * combScale
@@ -178,8 +176,7 @@ enum Curve3DGallery {
         for i in 0...sampleCount {
             let t = domain.lowerBound + Double(i) * dt
             let p = curve.point(at: t)
-            let k = curve.curvature(at: t)
-            if let normal = curve.normal(at: t) {
+            if let k = curve.curvature(at: t), let normal = curve.normal(at: t) {
                 let end = p + normal * (k * combScale)
                 tipPoints.append(SIMD3<Float>(Float(end.x), Float(end.y), Float(end.z)))
             }

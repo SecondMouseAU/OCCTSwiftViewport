@@ -5,7 +5,8 @@ sweeps, projections, annotations, selection, and the `DemoTestRunner` stress
 harness.
 
 It is a **separate package** from the root `OCCTSwiftViewport` library because
-it depends on the kernel (`OCCTSwift`) and the bridge layer (`OCCTSwiftTools`),
+it depends on the kernel (`OCCTSwift`, `from: 4.0.1`) and the bridge layer
+(`OCCTSwiftTools`, a product of the `OCCTSwiftInteraction` package, `from: 3.0.0`),
 and `OCCTSwiftTools` depends back on `OCCTSwiftViewport`. Keeping the demo here
 prevents that cycle from leaking into the published Viewport manifest, which
 stays dependency-free. See the comment in `Package.swift`.

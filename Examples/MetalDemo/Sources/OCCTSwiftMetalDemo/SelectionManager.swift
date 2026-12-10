@@ -577,8 +577,9 @@ final class SelectionManager: ObservableObject {
         var info = ""
 
         // Check self-intersection of first shape
-        let selfIntersects = shapes[0].selfIntersects
-        info += "Shape 0 self-intersects: \(selfIntersects)"
+        // nil when the check could not complete, which `false` used to hide.
+        let selfIntersects = shapes[0].isSelfIntersecting()
+        info += "Shape 0 self-intersects: \(selfIntersects.map { String($0) } ?? "unknown")"
 
         // Check proximity between first two shapes
         let pairs = shapes[0].proximityFaces(with: shapes[1], tolerance: tolerance)

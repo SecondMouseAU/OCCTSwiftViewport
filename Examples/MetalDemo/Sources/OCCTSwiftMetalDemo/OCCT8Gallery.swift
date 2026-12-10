@@ -1226,7 +1226,7 @@ enum OCCT8Gallery {
            let profile = Wire.circle(radius: 0.5) {
 
             // Transformed (smooth)
-            if let smooth = Shape.pipeShellWithTransition(
+            if let smooth = Shape.pipeShell(
                 spine: spine, profile: profile, transition: .transformed
             ) {
                 let (body, _) = CADFileLoader.shapeToBodyAndMetadata(
@@ -1236,7 +1236,7 @@ enum OCCT8Gallery {
             }
 
             // Right corner (sharp)
-            if let sharp = Shape.pipeShellWithTransition(
+            if let sharp = Shape.pipeShell(
                 spine: spine, profile: profile, transition: .rightCorner
             ) {
                 let (body, _) = CADFileLoader.shapeToBodyAndMetadata(
@@ -1249,7 +1249,7 @@ enum OCCT8Gallery {
             }
 
             // Round corner (filleted)
-            if let round = Shape.pipeShellWithTransition(
+            if let round = Shape.pipeShell(
                 spine: spine, profile: profile, transition: .roundCorner
             ) {
                 let (body, _) = CADFileLoader.shapeToBodyAndMetadata(
@@ -2832,7 +2832,8 @@ enum OCCT8Gallery {
 
             // Pick edge 0 and highlight its adjacent faces
             if let edge0 = box.edge(at: 0),
-               let (face1, face2) = edge0.adjacentFaces(in: box) {
+               let adjacent = edge0.adjacentFaces(in: box), let face1 = adjacent.first {
+                let face2: Face? = adjacent.count > 1 ? adjacent[1] : nil
                 // Highlight face1 in red
                 let face1Shape = box.subShape(type: .face, index: face1.index)
                 if let f1s = face1Shape {
@@ -2882,7 +2883,8 @@ enum OCCT8Gallery {
             let allEdges = box.edges()
             var angleCount = 0
             for (i, edge) in allEdges.enumerated() {
-                if let (f1, f2) = edge.adjacentFaces(in: box), let f2 = f2 {
+                if let adjacent = edge.adjacentFaces(in: box), adjacent.count > 1 {
+                    let (f1, f2) = (adjacent[0], adjacent[1])
                     if let _ = edge.dihedralAngle(between: f1, and: f2) {
                         angleCount += 1
                     }
@@ -2958,7 +2960,7 @@ enum OCCT8Gallery {
             if allEdges.count >= 4 {
                 let filling = FillingSurface()
                 for i in 0..<4 {
-                    filling.add(edge: allEdges[i], continuity: .c0)
+                    filling.add(edge: allEdges[i], continuity: .g0)
                 }
                 // Add a raised interior point to make it interesting
                 filling.add(point: SIMD3(5, 5, 4))
@@ -2988,7 +2990,7 @@ enum OCCT8Gallery {
             if triEdges.count >= 3 {
                 let filling = FillingSurface()
                 for edge in triEdges {
-                    filling.add(edge: edge, continuity: .c0)
+                    filling.add(edge: edge, continuity: .g0)
                 }
                 filling.add(point: SIMD3(4, 2.5, 3))
 
@@ -3269,6 +3271,12 @@ enum OCCT8Gallery {
             edges: polylines,
             color: color
         )
+    }
+
+    /// Formats a value OCCTSwift 4 reports as `Double?`, printing `n/a` where the kernel
+    /// computed none (these used to read as `0`, which is also a real answer).
+    private static func formatted(_ value: Double?, _ format: String = "%.2f") -> String {
+        value.map { String(format: format, $0) } ?? "n/a"
     }
 
     private static func makeMarker(
@@ -3690,7 +3698,7 @@ enum OCCT8Gallery {
         if let box = Shape.box(width: 4, height: 4, depth: 4),
            let filleted = box.filleted(radius: 0.8) {
             let edgesBefore = filleted.edges().count
-            if let divided = filleted.dividedByContinuity(criterion: .c2) {
+            if let divided = filleted.divided(at: .c2) {
                 let edgesAfter = divided.edges().count
                 let (body, _) = CADFileLoader.shapeToBodyAndMetadata(
                     divided, id: "divided-cont", color: SIMD4(0.5, 0.8, 0.6, 0.85),
@@ -4455,7 +4463,7 @@ enum OCCT8Gallery {
         // Approx_Curve2d: approximate a circle as BSpline
         if let circle = Curve2D.circle(center: .zero, radius: 3) {
             let dom = circle.domain
-            if let approx = circle.approximated(
+            if let approx = circle.approximatedInRange(
                 first: dom.lowerBound, last: dom.upperBound, maxDegree: 6
             ) {
                 let pts = approx.drawAdaptive()
@@ -6180,9 +6188,21 @@ enum OCCT8Gallery {
                                          color: SIMD4(0.8, 0.4, 0.4, 1)))
 
             // Analyze continuity at the junction
-            if let analysis = line.continuityWith(arc, u1: 0, u2: Double.pi, order: 4) {
-                descriptions.append("Continuity: C0=\(analysis.isC0) G1=\(analysis.isG1) C1=\(analysis.isC1) G2=\(analysis.isG2)")
-                descriptions.append("gap=\(String(format: "%.4f", analysis.c0Value)) angle=\(String(format: "%.1f", analysis.g1Angle * 180 / .pi))°")
+            // Each order measures only its own classes (.g1: C0, G1; .c1: C0, C1; .g2: C0, G1, G2) and
+            // the default .c2 never looks at G1 or G2, so ask once per class. A class an order skips
+            // reads nil, not false, and an angle it did not measure (or that does not hold) is -1.
+            // .g2 answers nil against a line (it has no curvature), so G2 stays n/a.
+            func flag(_ measured: Bool?) -> String { measured.map { $0 ? "true" : "false" } ?? "n/a" }
+            let geometric = line.continuityWith(arc, u1: 0, u2: Double.pi, order: .g1)
+            let parametric = line.continuityWith(arc, u1: 0, u2: Double.pi, order: .c1)
+            let curvature = line.continuityWith(arc, u1: 0, u2: Double.pi, order: .g2)
+            if let geometric, let parametric {
+                descriptions.append("Continuity: C0=\(flag(geometric.isC0)) G1=\(flag(geometric.isG1)) C1=\(flag(parametric.isC1)) G2=\(flag(curvature?.isG2))")
+                let radians = geometric.g1Angle >= 0 ? geometric.g1Angle : parametric.c1Angle
+                let angle = radians >= 0 ? String(format: "%.1f°", radians * 180 / .pi) : "n/a"
+                descriptions.append("gap=\(String(format: "%.4f", geometric.c0Value)) angle=\(angle)")
+            } else {
+                descriptions.append("Continuity: not analysable for this junction")
             }
         }
 
@@ -6385,7 +6405,7 @@ enum OCCT8Gallery {
                                          color: SIMD4(0.3, 0.9, 0.6, 1)))
 
             // Knot splitting
-            let knots = composite.knotSplitting(continuityOrder: 1)
+            let knots = composite.knotSplitting(continuityOrder: .c1)
             descriptions.append("Law composite: \(knots.count) knot splits")
         }
 
@@ -6526,8 +6546,9 @@ enum OCCT8Gallery {
             if let intersections = box.edgeEdgeIntersection(with: cyl) {
                 descriptions.append("Edge-Edge: \(intersections.count) common parts")
                 for (i, part) in intersections.prefix(10).enumerated() {
+                    guard let point = part.point else { continue }
                     bodies.append(makeMarker(
-                        at: SIMD3(Float(part.point.x), Float(part.point.y), Float(part.point.z)),
+                        at: SIMD3(Float(point.x), Float(point.y), Float(point.z)),
                         radius: 0.1, id: "ee-\(i)", color: SIMD4(1, 1, 0, 1)))
                 }
             }
@@ -6536,8 +6557,9 @@ enum OCCT8Gallery {
             if let efIntersections = box.edgeFaceIntersection(with: cyl) {
                 descriptions.append("Edge-Face: \(efIntersections.count) parts")
                 for (i, part) in efIntersections.prefix(10).enumerated() {
+                    guard let point = part.point else { continue }
                     bodies.append(makeMarker(
-                        at: SIMD3(Float(part.point.x), Float(part.point.y), Float(part.point.z)),
+                        at: SIMD3(Float(point.x), Float(point.y), Float(point.z)),
                         radius: 0.12, id: "ef-\(i)", color: SIMD4(0, 1, 1, 1)))
                 }
             }
@@ -6972,9 +6994,9 @@ enum OCCT8Gallery {
                                   radius: 0.15, id: "gp2", color: SIMD4(0.3, 1, 0.3, 1)))
 
         // --- GeomDirection & GeomVector3D ---
-        let d1 = GeomDirection(x: 1, y: 0, z: 0)
-        let d2 = GeomDirection(x: 0, y: 1, z: 0)
-        if let crossed = d1.crossed(with: d2) {
+        if let d1 = GeomDirection(x: 1, y: 0, z: 0),
+           let d2 = GeomDirection(x: 0, y: 1, z: 0),
+           let crossed = d1.crossed(with: d2) {
             descriptions.append("Cross: (\(String(format: "%.0f", crossed.coordinates.x)),\(String(format: "%.0f", crossed.coordinates.y)),\(String(format: "%.0f", crossed.coordinates.z)))")
         }
 
@@ -8242,14 +8264,14 @@ enum OCCT8Gallery {
         var bodies: [ViewportBody] = []
         var descriptions: [String] = []
 
-        // --- PathParser ---
-        if let trek = PathParser.trek("/home/user/models/bracket.step") {
+        // --- OSDPath (was PathParser) ---
+        if let trek = OSDPath.trek("/home/user/models/bracket.step") {
             descriptions.append("Trek=\(trek)")
         }
-        if let name = PathParser.name("bracket_v2.step") {
+        if let name = OSDPath.name("bracket_v2.step") {
             descriptions.append("Name=\(name)")
         }
-        if let ext = PathParser.fileExtension("model.step") {
+        if let ext = OSDPath.fileExtension("model.step") {
             descriptions.append("Ext=\(ext)")
         }
 
@@ -8305,7 +8327,7 @@ enum OCCT8Gallery {
 
             // --- Assembly item count ---
             let itemCount = doc.assemblyItemCount()
-            descriptions.append("AsmItems=\(itemCount)")
+            descriptions.append("AsmItems=\(itemCount.map { String($0) } ?? "truncated")")
 
             // --- Translator copy ---
             if let box = Shape.box(width: 3, height: 3, depth: 3) {
@@ -8821,8 +8843,9 @@ enum OCCT8Gallery {
         m.setValue(row: 1, col: 1, value: 2); m.setValue(row: 1, col: 2, value: 1); m.setValue(row: 1, col: 3, value: 0)
         m.setValue(row: 2, col: 1, value: 0); m.setValue(row: 2, col: 2, value: 3); m.setValue(row: 2, col: 3, value: 1)
         m.setValue(row: 3, col: 1, value: 1); m.setValue(row: 3, col: 2, value: 0); m.setValue(row: 3, col: 3, value: 4)
-        let det = m.determinant
-        descriptions.append("Det=\(String(format: "%.1f", det))")
+        if let det = m.determinant {
+            descriptions.append("Det=\(String(format: "%.1f", det))")
+        }
 
         // Transpose
         let m2 = MathMatrix(rows: 2, cols: 3, initialValue: 1.0)
@@ -9061,8 +9084,9 @@ enum OCCT8Gallery {
         }
 
         // --- MathCrout (symmetric) ---
-        let croutDet = MathCrout.determinant(matrix: [4, 2, 2, 5], n: 2)
-        descriptions.append("Crout det=\(String(format: "%.0f", croutDet))")
+        if let croutDet = MathCrout.determinant(matrix: [4, 2, 2, 5], n: 2) {
+            descriptions.append("Crout det=\(String(format: "%.0f", croutDet))")
+        }
 
         // --- fixIntersectingWires ---
         if let box = Shape.box(width: 5, height: 5, depth: 5) {
@@ -9881,26 +9905,32 @@ enum OCCT8Gallery {
         descriptions.append("Xform2D: rot45°→(\(String(format: "%.1f", p2d.x)),\(String(format: "%.1f", p2d.y)))")
 
         // --- GeometryProperties ---
-        let seg = GeometryProperties.lineSegment(from: SIMD3(0, 0, 0), to: SIMD3(10, 0, 0))
-        descriptions.append("LineSeg: len=\(String(format: "%.1f", seg.length))")
+        if let seg = GeometryProperties.lineSegment(from: SIMD3(0, 0, 0), to: SIMD3(10, 0, 0)) {
+            descriptions.append("LineSeg: len=\(String(format: "%.1f", seg.length))")
+        }
 
-        let arc = GeometryProperties.circularArc(
-            center: .zero, normal: SIMD3(0, 0, 1), radius: 5, u1: 0, u2: .pi)
-        descriptions.append("Arc: len=\(String(format: "%.2f", arc.arcLength))")
+        if let arc = GeometryProperties.circularArc(
+            center: .zero, normal: SIMD3(0, 0, 1), radius: 5, u1: 0, u2: .pi) {
+            descriptions.append("Arc: len=\(String(format: "%.2f", arc.arcLength))")
+        }
 
         let centroid = GeometryProperties.pointSetCentroid([
             SIMD3(0, 0, 0), SIMD3(10, 0, 0), SIMD3(10, 10, 0), SIMD3(0, 10, 0)
         ])
-        descriptions.append("Centroid: (\(String(format: "%.0f", centroid.centroid.x)),\(String(format: "%.0f", centroid.centroid.y)))")
+        if let c = centroid.centroid {
+            descriptions.append("Centroid: (\(String(format: "%.0f", c.x)),\(String(format: "%.0f", c.y)))")
+        }
 
         let sArea = GeometryProperties.sphereSurfaceArea(radius: 5)
         let sVol = GeometryProperties.sphereVolume(radius: 5)
         descriptions.append("Sphere r=5: A=\(String(format: "%.0f", sArea)) V=\(String(format: "%.0f", sVol))")
 
         // Centroid marker
-        bodies.append(makeMarker(
-            at: SIMD3<Float>(Float(centroid.centroid.x), Float(centroid.centroid.y), 0),
-            radius: 0.4, id: "centroid", color: SIMD4(1, 0.5, 0.8, 1)))
+        if let c = centroid.centroid {
+            bodies.append(makeMarker(
+                at: SIMD3<Float>(Float(c.x), Float(c.y), 0),
+                radius: 0.4, id: "centroid", color: SIMD4(1, 0.5, 0.8, 1)))
+        }
         // Square outline
         bodies.append(ViewportBody(id: "square", vertexData: [], indices: [],
             edges: [[SIMD3<Float>(0, 0, 0), SIMD3(10, 0, 0), SIMD3(10, 10, 0), SIMD3(0, 10, 0), SIMD3(0, 0, 0)]],
@@ -10261,7 +10291,7 @@ enum OCCT8Gallery {
                 let hasPCurve = EdgeAnalysis.hasPCurve(edge, face: face)
                 let sameParam = EdgeAnalysis.checkSameParameter(edge)
                 let firstV = EdgeAnalysis.firstVertex(edge)
-                descriptions.append("SAEdge: 3d=\(has3d) pcurve=\(hasPCurve) sameP=\(sameParam.ok)")
+                descriptions.append("SAEdge: 3d=\(has3d) pcurve=\(hasPCurve) sameP=\(!sameParam.problemFound)")
                 descriptions.append("EdgeV: (\(String(format: "%.0f", firstV.x)),\(String(format: "%.0f", firstV.y)),\(String(format: "%.0f", firstV.z)))")
             }
         }
@@ -10640,11 +10670,12 @@ enum OCCT8Gallery {
             bodies.append(ViewportBody(id: "ext-line", vertexData: [], indices: [],
                 edges: [[SIMD3<Float>(-5, 0, 0), SIMD3<Float>(15, 0, 0)]],
                 color: SIMD4(0.5, 0.5, 0.5, 0.6)))
-            let cp = r.point2
-            bodies.append(ViewportBody(id: "ext-connector", vertexData: [], indices: [],
-                edges: [[SIMD3<Float>(5, 5, 0),
-                         SIMD3<Float>(Float(cp.x), Float(cp.y), Float(cp.z))]],
-                color: SIMD4(1, 0.8, 0, 1)))
+            if let cp = r.point2 {
+                bodies.append(ViewportBody(id: "ext-connector", vertexData: [], indices: [],
+                    edges: [[SIMD3<Float>(5, 5, 0),
+                             SIMD3<Float>(Float(cp.x), Float(cp.y), Float(cp.z))]],
+                    color: SIMD4(1, 0.8, 0, 1)))
+            }
         }
 
         // --- Extrema: point to circle ---
@@ -10653,7 +10684,7 @@ enum OCCT8Gallery {
             normal: SIMD3(0, 0, 1), radius: 5)
         descriptions.append("Pt→Circle: \(ptCircleResults.count) extrema")
         for (i, r) in ptCircleResults.prefix(2).enumerated() {
-            let p = r.point2
+            guard let p = r.point2 else { continue }
             bodies.append(makeMarker(at: SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z)),
                 radius: 0.25, id: "ext-pc\(i)", color: SIMD4(0, 1, 0.5, 1)))
         }
@@ -10677,12 +10708,12 @@ enum OCCT8Gallery {
         let pp = ExtremaElSS.planeToPlane(
             plane1Point: SIMD3(0, 0, 0), plane1Normal: SIMD3(0, 0, 1),
             plane2Point: SIMD3(0, 0, 5), plane2Normal: SIMD3(0, 0, 1))
-        if let r = pp.results.first {
-            descriptions.append("P→P: d=\(String(format: "%.1f", sqrt(r.squareDistance))) par=\(pp.isParallel)")
+        if let squareDistance = pp.squareDistance {
+            descriptions.append("P→P: d=\(String(format: "%.1f", sqrt(squareDistance))) par=\(pp.isParallel)")
         }
 
         // --- TrigRoots: solve cos(x) = 0 in [0, 2π] ---
-        let roots = TrigRoots.solve(A: 1, B: 0, C: 0, D: 0, E: 0, from: 0, to: 2 * .pi)
+        let roots = TrigRoots.solve(a: 1, b: 0, c: 0, d: 0, e: 0, from: 0, to: 2 * .pi)
         descriptions.append("TrigRoots cos=0: \(roots.count) roots")
 
         // --- Conic2D: line-circle intersection ---
@@ -10806,7 +10837,7 @@ enum OCCT8Gallery {
 
             // Batch eval
             let params = stride(from: 0.0, through: 2 * .pi, by: .pi / 20).map { $0 }
-            let batch = circle.evalBatchD0(params: params)
+            let batch = circle.evaluateGrid(params)
             let pts: [SIMD3<Float>] = batch.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) }
             bodies.append(ViewportBody(id: "eval-circle", vertexData: [], indices: [],
                 edges: [pts], color: SIMD4(0.3, 0.8, 1, 1)))
@@ -10831,7 +10862,7 @@ enum OCCT8Gallery {
             if let edge = edges.first {
                 let curv = edge.edgeCurvatureLP(at: 0.5)
                 if let tang = edge.edgeTangent(at: 0.5) {
-                    descriptions.append("EdgeLP: curv=\(String(format: "%.2f", curv)) tang=(\(String(format: "%.1f", tang.x)),\(String(format: "%.1f", tang.y)))")
+                    descriptions.append("EdgeLP: curv=\(formatted(curv)) tang=(\(String(format: "%.1f", tang.x)),\(String(format: "%.1f", tang.y)))")
                 }
             }
 
@@ -10841,7 +10872,7 @@ enum OCCT8Gallery {
                 let gauss = face.faceLPropGaussianCurvature(u: 0.5, v: 0.5)
                 let mean = face.faceLPropMeanCurvature(u: 0.5, v: 0.5)
                 let umbilic = face.faceLPropIsUmbilic(u: 0.5, v: 0.5)
-                descriptions.append("FaceLP: gauss=\(String(format: "%.2f", gauss)) mean=\(String(format: "%.2f", mean)) umb=\(umbilic)")
+                descriptions.append("FaceLP: gauss=\(formatted(gauss)) mean=\(formatted(mean)) umb=\(umbilic.map { String($0) } ?? "n/a")")
             }
         }
 
@@ -10899,8 +10930,8 @@ enum OCCT8Gallery {
         // --- Curve3D type & parameterAtPoint ---
         if let line = Curve3D.line(through: SIMD3(0, 0, 0), direction: SIMD3(1, 0, 0)) {
             let ctype = line.curveType
-            let param = line.parameterAtPoint(SIMD3(5, 0, 0))
-            descriptions.append("CurveType: \(ctype) param@(5,0,0)=\(String(format: "%.1f", param))")
+            let param = line.nearestParameter(to: SIMD3(5, 0, 0))
+            descriptions.append("CurveType: \(ctype) param@(5,0,0)=\(formatted(param, "%.1f"))")
         }
 
         // --- ProjectionOnCurve ---
@@ -11103,8 +11134,12 @@ enum OCCT8Gallery {
             let lp = box.linearProperties()
             let inertia = box.momentOfInertia()
             let _ = box.principalAxes()
-            descriptions.append("LinProp: len=\(String(format: "%.1f", lp.length)) com=(\(String(format: "%.0f", lp.centerOfMass.x)),\(String(format: "%.0f", lp.centerOfMass.y)))")
-            descriptions.append("Inertia: Ixx=\(String(format: "%.0f", inertia.ixx))")
+            if let lp {
+                descriptions.append("LinProp: len=\(String(format: "%.1f", lp.length)) com=(\(String(format: "%.0f", lp.centerOfMass.x)),\(String(format: "%.0f", lp.centerOfMass.y)))")
+            }
+            if let inertia {
+                descriptions.append("Inertia: Ixx=\(String(format: "%.0f", inertia.ixx))")
+            }
         }
 
         // --- Unique subshape counts ---
@@ -11248,7 +11283,9 @@ enum OCCT8Gallery {
             let totalLen = box.totalEdgeLength
             let obbVol = box.obbVolume
             descriptions.append("Diag=\(String(format: "%.1f", diag)) totalEdge=\(String(format: "%.0f", totalLen))")
-            descriptions.append("Centroid=(\(String(format: "%.0f", centroid.x)),\(String(format: "%.0f", centroid.y)),\(String(format: "%.0f", centroid.z)))")
+            if let centroid {
+                descriptions.append("Centroid=(\(String(format: "%.0f", centroid.x)),\(String(format: "%.0f", centroid.y)),\(String(format: "%.0f", centroid.z)))")
+            }
             descriptions.append("OBB vol=\(String(format: "%.0f", obbVol))")
         }
 
@@ -11338,9 +11375,10 @@ enum OCCT8Gallery {
         descriptions.append("CSRot45: xDir=(\(String(format: "%.2f", rotated.xDirection.x)),\(String(format: "%.2f", rotated.xDirection.y)))")
 
         // --- GeneralTransform2D: affinity ---
-        let affine = GeneralTransform2D.affinity(axisOrigin: SIMD2(0, 0), axisDirection: SIMD2(1, 0), ratio: 2.0)
-        let transformed = affine.transformPoint(SIMD2(3, 4))
-        descriptions.append("GTrsf2d: (3,4)→(\(String(format: "%.1f", transformed.x)),\(String(format: "%.1f", transformed.y)))")
+        if let affine = GeneralTransform2D.affinity(axisOrigin: SIMD2(0, 0), axisDirection: SIMD2(1, 0), ratio: 2.0) {
+            let transformed = affine.transformPoint(SIMD2(3, 4))
+            descriptions.append("GTrsf2d: (3,4)→(\(String(format: "%.1f", transformed.x)),\(String(format: "%.1f", transformed.y)))")
+        }
 
         // --- Matrix2D ---
         let rotMat = Matrix2D.rotation(angle: .pi / 2)
@@ -11359,7 +11397,7 @@ enum OCCT8Gallery {
         descriptions.append("SLERP t=0.5: (\(String(format: "%.2f", qMid.x)),\(String(format: "%.2f", qMid.y)),\(String(format: "%.2f", qMid.z)),\(String(format: "%.2f", qMid.w)))")
 
         // --- Eigenvalues ---
-        if let eigs = MathSolver.eigenvalues(diagonal: [2, 3, 5], subdiagonal: [0, 0]) {
+        if let eigs = MathSolver.eigenvalues(diagonal: [2, 3, 5], offDiagonal: [0, 0]) {
             descriptions.append("Eig: \(eigs.map { String(format: "%.1f", $0) }.joined(separator: ","))")
         }
 
@@ -11866,29 +11904,30 @@ enum OCCT8Gallery {
                 bodies.append(b)
             }
 
-            // AABB
-            let bounds = rotated.bounds
-            let aabbSize = bounds.max - bounds.min
-            let aabbVol = aabbSize.x * aabbSize.y * aabbSize.z
+            // AABB (nil when the shape has no bounding box)
+            if let bounds = rotated.bounds {
+                let aabbSize = bounds.max - bounds.min
+                let aabbVol = aabbSize.x * aabbSize.y * aabbSize.z
 
-            // Show AABB as wireframe box
-            let mn = SIMD3<Float>(Float(bounds.min.x) + 70, Float(bounds.min.y), Float(bounds.min.z))
-            let mx = SIMD3<Float>(Float(bounds.max.x) + 70, Float(bounds.max.y), Float(bounds.max.z))
-            let aabbEdges: [[SIMD3<Float>]] = [
-                [SIMD3(mn.x,mn.y,mn.z), SIMD3(mx.x,mn.y,mn.z), SIMD3(mx.x,mx.y,mn.z), SIMD3(mn.x,mx.y,mn.z), SIMD3(mn.x,mn.y,mn.z)],
-                [SIMD3(mn.x,mn.y,mx.z), SIMD3(mx.x,mn.y,mx.z), SIMD3(mx.x,mx.y,mx.z), SIMD3(mn.x,mx.y,mx.z), SIMD3(mn.x,mn.y,mx.z)],
-                [SIMD3(mn.x,mn.y,mn.z), SIMD3(mn.x,mn.y,mx.z)],
-                [SIMD3(mx.x,mn.y,mn.z), SIMD3(mx.x,mn.y,mx.z)],
-                [SIMD3(mx.x,mx.y,mn.z), SIMD3(mx.x,mx.y,mx.z)],
-                [SIMD3(mn.x,mx.y,mn.z), SIMD3(mn.x,mx.y,mx.z)],
-            ]
-            bodies.append(ViewportBody(id: "aabb-wire", vertexData: [], indices: [],
-                edges: aabbEdges, color: SIMD4(1, 0.3, 0.3, 1)))
+                // Show AABB as wireframe box
+                let mn = SIMD3<Float>(Float(bounds.min.x) + 70, Float(bounds.min.y), Float(bounds.min.z))
+                let mx = SIMD3<Float>(Float(bounds.max.x) + 70, Float(bounds.max.y), Float(bounds.max.z))
+                let aabbEdges: [[SIMD3<Float>]] = [
+                    [SIMD3(mn.x,mn.y,mn.z), SIMD3(mx.x,mn.y,mn.z), SIMD3(mx.x,mx.y,mn.z), SIMD3(mn.x,mx.y,mn.z), SIMD3(mn.x,mn.y,mn.z)],
+                    [SIMD3(mn.x,mn.y,mx.z), SIMD3(mx.x,mn.y,mx.z), SIMD3(mx.x,mx.y,mx.z), SIMD3(mn.x,mx.y,mx.z), SIMD3(mn.x,mn.y,mx.z)],
+                    [SIMD3(mn.x,mn.y,mn.z), SIMD3(mn.x,mn.y,mx.z)],
+                    [SIMD3(mx.x,mn.y,mn.z), SIMD3(mx.x,mn.y,mx.z)],
+                    [SIMD3(mx.x,mx.y,mn.z), SIMD3(mx.x,mx.y,mx.z)],
+                    [SIMD3(mn.x,mx.y,mn.z), SIMD3(mn.x,mx.y,mx.z)],
+                ]
+                bodies.append(ViewportBody(id: "aabb-wire", vertexData: [], indices: [],
+                    edges: aabbEdges, color: SIMD4(1, 0.3, 0.3, 1)))
 
-            // OBB
-            if let obb = rotated.orientedBoundingBox(optimal: true) {
-                let obbVol = 8.0 * obb.halfSizes.x * obb.halfSizes.y * obb.halfSizes.z
-                descriptions.append("OBB vol=\(String(format: "%.0f", obbVol)) vs AABB=\(String(format: "%.0f", aabbVol))")
+                // OBB
+                if let obb = rotated.orientedBoundingBox(optimal: true) {
+                    let obbVol = 8.0 * obb.halfSizes.x * obb.halfSizes.y * obb.halfSizes.z
+                    descriptions.append("OBB vol=\(String(format: "%.0f", obbVol)) vs AABB=\(String(format: "%.0f", aabbVol))")
+                }
             }
         }
 
@@ -11920,7 +11959,7 @@ enum OCCT8Gallery {
                 bodies.append(marker)
                 let gauss = sphere.gaussianCurvature(atU: u, v: v)
                 if i == 0 {
-                    descriptions.append("Sphere K=\(String(format: "%.4f", gauss)) (expect \(String(format: "%.4f", 1.0/(radius*radius))))")
+                    descriptions.append("Sphere K=\(formatted(gauss, "%.4f")) (expect \(String(format: "%.4f", 1.0/(radius*radius))))")
                 }
             }
 
@@ -11948,7 +11987,8 @@ enum OCCT8Gallery {
                     let u = dom.uMin + (dom.uMax - dom.uMin) * (Double(ui) + 0.5) / 5.0
                     let v = dom.vMin + (dom.vMax - dom.vMin) * (Double(vi) + 0.5) / 5.0
                     let pt = bezSurf.point(atU: u, v: v)
-                    let gauss = bezSurf.gaussianCurvature(atU: u, v: v)
+                    // nil (no defined curvature) falls through to the near-zero colour
+                    let gauss = bezSurf.gaussianCurvature(atU: u, v: v) ?? 0
                     // Color by curvature sign: positive=green, negative=red, near-zero=yellow
                     let color: SIMD4<Float>
                     if gauss > 0.001 {
@@ -12120,8 +12160,8 @@ enum OCCT8Gallery {
                         radius: 0.3, id: "v117-coc-\(i)", color: SIMD4(1, 0, 0, 1)))
                 }
             }
-            let k = circle.localCurvature(at: 0)
-            descriptions.append("Circle κ=\(String(format: "%.3f", k)) (=1/R)")
+            let k = circle.curvature(at: 0)
+            descriptions.append("Circle κ=\(formatted(k, "%.3f")) (=1/R)")
         }
 
         // --- Surface curvature directions ---
@@ -12165,8 +12205,9 @@ enum OCCT8Gallery {
             }
 
             // Standard bounds
-            let bounds = cyl.bounds
-            descriptions.append("AABB: [\(String(format: "%.0f", bounds.min.x)),\(String(format: "%.0f", bounds.max.x))]")
+            if let bounds = cyl.bounds {
+                descriptions.append("AABB: [\(String(format: "%.0f", bounds.min.x)),\(String(format: "%.0f", bounds.max.x))]")
+            }
 
             // Optimal bounding box
             if let optimal = cyl.boundingBoxOptimal() {
@@ -12306,9 +12347,9 @@ enum OCCT8Gallery {
 
         // --- Curve continuity ---
         if let circle = Curve3D.circle(center: .zero, normal: SIMD3(0, 0, 1), radius: 8) {
-            let cn = circle.continuityOrder
+            let cn = circle.continuityClass
             let isC2 = circle.isCN(2)
-            descriptions.append("Circle: C\(cn) isCN(2)=\(isC2)")
+            descriptions.append("Circle: \(cn) isCN(2)=\(isC2)")
 
             // Reversed parameter
             let t = 1.0
@@ -12329,8 +12370,8 @@ enum OCCT8Gallery {
 
         // --- 2D curve continuity ---
         if let line2d = Curve2D.line(through: SIMD2(0, 0), direction: SIMD2(1, 1)) {
-            let cn2d = line2d.continuityOrder
-            descriptions.append("Line2D: C\(cn2d)")
+            let cn2d = line2d.continuityClass
+            descriptions.append("Line2D: \(cn2d)")
         }
 
         // --- Surface continuity ---
@@ -12492,9 +12533,9 @@ enum OCCT8Gallery {
             }
         }
 
-        // --- BRepLib: buildCurves3dAll, sameParameter ---
+        // --- BRepLib: buildCurves3d, sameParameter ---
         if let box = Shape.box(width: 15, height: 15, depth: 15) {
-            let built = box.buildCurves3dAll()
+            let built = box.buildCurves3d()
             descriptions.append("BuildCurves3d: \(built)")
         }
 
@@ -12883,24 +12924,25 @@ enum OCCT8Gallery {
         var helixPts: [SIMD3<Float>] = []
         for i in 0...100 {
             let u = Double(i) * 0.1
-            let pt = GeomEval.circularHelixD0(radius: 5, pitch: 3, u: u)
+            guard let pt = GeomEval.circularHelixD0(radius: 5, pitch: 3, u: u) else { continue }
             helixPts.append(SIMD3<Float>(Float(pt.x) - 20, Float(pt.y), Float(pt.z)))
         }
         bodies.append(ViewportBody(id: "v130-helix", vertexData: [], indices: [],
             edges: [helixPts], color: SIMD4(0.3, 0.7, 1, 1)))
         // Show derivative at midpoint
-        let helixD1 = GeomEval.circularHelixD1(radius: 5, pitch: 3, u: 5.0)
-        let base = SIMD3<Float>(Float(helixD1.point.x) - 20, Float(helixD1.point.y), Float(helixD1.point.z))
-        let tip = base + SIMD3<Float>(Float(helixD1.d1.x), Float(helixD1.d1.y), Float(helixD1.d1.z)) * 2
-        bodies.append(ViewportBody(id: "v130-helix-d1", vertexData: [], indices: [],
-            edges: [[base, tip]], color: SIMD4(1, 0.5, 0, 1)))
+        if let helixD1 = GeomEval.circularHelixD1(radius: 5, pitch: 3, u: 5.0) {
+            let base = SIMD3<Float>(Float(helixD1.point.x) - 20, Float(helixD1.point.y), Float(helixD1.point.z))
+            let tip = base + SIMD3<Float>(Float(helixD1.d1.x), Float(helixD1.d1.y), Float(helixD1.d1.z)) * 2
+            bodies.append(ViewportBody(id: "v130-helix-d1", vertexData: [], indices: [],
+                edges: [[base, tip]], color: SIMD4(1, 0.5, 0, 1)))
+        }
         descriptions.append("Helix: r=5 p=3")
 
         // --- GeomEval: sine wave ---
         var sinePts: [SIMD3<Float>] = []
         for i in 0...80 {
             let u = Double(i) * 0.1
-            let pt = GeomEval.sineWaveD0(amplitude: 3, omega: 2, phase: 0, u: u)
+            guard let pt = GeomEval.sineWaveD0(amplitude: 3, omega: 2, phase: 0, u: u) else { continue }
             sinePts.append(SIMD3<Float>(Float(pt.x) - 20, Float(pt.y) + 15, Float(pt.z)))
         }
         bodies.append(ViewportBody(id: "v130-sine", vertexData: [], indices: [],
@@ -12914,7 +12956,7 @@ enum OCCT8Gallery {
             let u = Double(ui) * 2.0 * .pi / 16.0
             for vi in 0...8 {
                 let v = -Double.pi / 2.0 + Double(vi) * .pi / 8.0
-                let pt = GeomEval.ellipsoidD0(a: 8, b: 5, c: 3, u: u, v: v)
+                guard let pt = GeomEval.ellipsoidD0(a: 8, b: 5, c: 3, u: u, v: v) else { continue }
                 row.append(SIMD3<Float>(Float(pt.x) + 20, Float(pt.y), Float(pt.z)))
             }
             ellPts.append(row)
@@ -12929,7 +12971,7 @@ enum OCCT8Gallery {
         var spiralPts: [SIMD3<Float>] = []
         for i in 0...60 {
             let u = Double(i) * 0.2
-            let pt = Geom2dEval.archimedeanSpiralD0(initialRadius: 1, growthRate: 0.5, u: u)
+            guard let pt = Geom2dEval.archimedeanSpiralD0(initialRadius: 1, growthRate: 0.5, u: u) else { continue }
             spiralPts.append(SIMD3<Float>(Float(pt.x) + 20, Float(pt.y) + 20, 0))
         }
         bodies.append(ViewportBody(id: "v130-spiral", vertexData: [], indices: [],
@@ -12940,7 +12982,7 @@ enum OCCT8Gallery {
         var invPts: [SIMD3<Float>] = []
         for i in 0...40 {
             let u = Double(i) * 0.15
-            let pt = Geom2dEval.circleInvoluteD0(radius: 3, u: u)
+            guard let pt = Geom2dEval.circleInvoluteD0(radius: 3, u: u) else { continue }
             invPts.append(SIMD3<Float>(Float(pt.x) - 20, Float(pt.y) + 20, 0))
         }
         bodies.append(ViewportBody(id: "v130-involute", vertexData: [], indices: [],
@@ -13101,7 +13143,7 @@ enum OCCT8Gallery {
 
     // MARK: - v0.132: BRepGraph Topology Graph — Core
 
-    /// Demonstrates TopologyGraph: build from shape, adjacency queries, boundary/manifold
+    /// Demonstrates BRepGraph: build from shape, adjacency queries, boundary/manifold
     /// edge classification, validation, compaction, deduplication, and stats.
     static func v132TopologyGraphCore() -> Curve2DGallery.GalleryResult {
         var bodies: [ViewportBody] = []
@@ -13113,8 +13155,8 @@ enum OCCT8Gallery {
         }
         let filleted = box.filleted(radius: 0.8) ?? box
 
-        guard let graph = TopologyGraph(shape: filleted) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: filleted) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         let st = graph.stats
@@ -13197,8 +13239,8 @@ enum OCCT8Gallery {
         }
         let drilled = cyl.subtracting(hole) ?? cyl
 
-        guard let graph = TopologyGraph(shape: drilled) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: drilled) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         // Show original shape (translucent gray)
@@ -13309,8 +13351,8 @@ enum OCCT8Gallery {
         let bossUp = boss.translated(by: SIMD3<Double>(3, 1, 0)) ?? boss
         let assembly = plate.union(bossUp) ?? plate
 
-        guard let graph = TopologyGraph(shape: assembly) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: assembly) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         descriptions.append("Products: \(graph.productCount) Occ: \(graph.occurrenceCount)")
@@ -13398,8 +13440,8 @@ enum OCCT8Gallery {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Box creation failed")
         }
 
-        guard let graph = TopologyGraph(shape: box) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: box) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         let initialStats = graph.stats
@@ -13932,6 +13974,17 @@ enum OCCT8Gallery {
                 lines.append([dim3D(b.centre), dim3D(leader)])
             }
             return lines
+        case .arc(let a):
+            // Arc sampled counter-clockwise from startAngle to endAngle (radians); this is what
+            // the ISO 6410 cosmetic-thread end view is made of.
+            var sweep = a.endAngle - a.startAngle
+            if sweep < 0 { sweep += 2 * .pi }
+            let segments = 24
+            let points = (0...segments).map { i -> SIMD3<Float> in
+                let t = a.startAngle + sweep * Double(i) / Double(segments)
+                return dim3D(a.centre + SIMD2(cos(t), sin(t)) * a.radius)
+            }
+            return [points]
         }
     }
 
@@ -14248,7 +14301,7 @@ enum OCCT8Gallery {
     /// Demonstrates the v0.140 GD&T authoring path: Document.createDimension,
     /// createGeomTolerance, createDatum with the new typed enums
     /// (DimensionType / GeomToleranceType), and typed read-back via
-    /// typedDimensions / typedGeomTolerances / typedDatums.
+    /// dimensions / geomTolerances / datums (Document.Dimension / .GeomTolerance / .Datum).
     ///
     /// Authors a small machined-plate drawing package: three datums,
     /// four dimensions (one linear with ±tol, one diameter with ±tol,
@@ -14312,16 +14365,15 @@ enum OCCT8Gallery {
         }
 
         // Typed read-back — proves round-trip through XCAFDoc attributes
-        let typedDims = doc.typedDimensions
-        let typedGTols = doc.typedGeomTolerances
-        let typedDatums = doc.typedDatums
+        let typedDims = doc.dimensions
+        let typedGTols = doc.geomTolerances
+        let typedDatums = doc.datums
         descriptions.append("Read: \(typedDims.count) dims, \(typedGTols.count) gtols, \(typedDatums.count) datums")
 
         for d in typedDims {
             let t = String(describing: d.type).replacingOccurrences(of: "size", with: "s.")
                                                .replacingOccurrences(of: "location", with: "l.")
-            descriptions.append(String(format: "  %@=%.2f[%+.3f,%+.3f]",
-                                       t, d.value, d.lowerTolerance, d.upperTolerance))
+            descriptions.append("  \(t)=\(formatted(d.value))[\(formatted(d.lowerTolerance, "%+.3f")),\(formatted(d.upperTolerance, "%+.3f"))]")
         }
         for g in typedGTols {
             descriptions.append(String(format: "  \(g.type)=%.3f", g.value))
@@ -14371,8 +14423,8 @@ enum OCCT8Gallery {
         guard let box = Shape.box(width: 6, height: 4, depth: 3) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Box creation failed")
         }
-        guard let graph = TopologyGraph(shape: box) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: box) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         graph.isHistoryEnabled = true
@@ -14387,11 +14439,11 @@ enum OCCT8Gallery {
         // Record a synthetic "notch" operation: face 0 becomes face 2 and face 3
         // (split); edge 1 becomes edge 4 (modified in place). These are made-up
         // mappings — the point is to show the recipe API, not the split itself.
-        let face0 = TopologyGraph.NodeRef(kind: .face, index: 0)
-        let face2 = TopologyGraph.NodeRef(kind: .face, index: 2)
-        let face3 = TopologyGraph.NodeRef(kind: .face, index: 3)
-        let edge1 = TopologyGraph.NodeRef(kind: .edge, index: 1)
-        let edge4 = TopologyGraph.NodeRef(kind: .edge, index: 4)
+        let face0 = BRepGraph.NodeRef(kind: .face, index: 0)
+        let face2 = BRepGraph.NodeRef(kind: .face, index: 2)
+        let face3 = BRepGraph.NodeRef(kind: .face, index: 3)
+        let edge1 = BRepGraph.NodeRef(kind: .edge, index: 1)
+        let edge4 = BRepGraph.NodeRef(kind: .edge, index: 4)
 
         graph.recordHistory(operationName: "notch",
                             original: face0, replacements: [face2, face3])
@@ -14418,7 +14470,7 @@ enum OCCT8Gallery {
         // TopologyRef resolution — the money case for agent workflows.
 
         // 1. Literal to a valid face
-        let litResult = graph.resolve(.literal(TopologyGraph.NodeRef(kind: .face, index: 1)))
+        let litResult = graph.resolve(.literal(BRepGraph.NodeRef(kind: .face, index: 1)))
         descriptions.append("resolve(.literal face1): \(describe(litResult))")
 
         // 2. .createdBy — first face produced by "notch"
@@ -14430,7 +14482,7 @@ enum OCCT8Gallery {
         descriptions.append("resolve(.createdBy notch face[1]): \(describe(createdBy1Result))")
 
         // 4. .containedIn — second face of solid 0
-        let solidRef = TopologyRef.literal(TopologyGraph.NodeRef(kind: .solid, index: 0))
+        let solidRef = TopologyRef.literal(BRepGraph.NodeRef(kind: .solid, index: 0))
         let containedResult = graph.resolve(.containedIn(parent: solidRef, kind: .face, occurrence: 1))
         descriptions.append("resolve(.containedIn solid0 face[1]): \(describe(containedResult))")
 
@@ -14464,7 +14516,7 @@ enum OCCT8Gallery {
     }
 
     /// One-line formatter for a TopologyRef resolve result.
-    private static func describe<E: Error>(_ result: Result<TopologyGraph.NodeRef, E>) -> String {
+    private static func describe<E: Error>(_ result: Result<BRepGraph.NodeRef, E>) -> String {
         switch result {
         case .success(let n): return "\(n.kind)\(n.index)"
         case .failure(let e): return "ERR(\(e))"
@@ -14475,7 +14527,7 @@ enum OCCT8Gallery {
 
     /// Demonstrates the v0.142 construction-entity recipes: ConstructionPlane,
     /// ConstructionAxis, ConstructionPoint — each built from TopologyRefs and
-    /// resolved against a TopologyGraph to produce Placement / direction / SIMD3.
+    /// resolved against a BRepGraph to produce Placement / direction / SIMD3.
     /// Registers them in a ConstructionContext and walks allBroken to show
     /// broken-reference detection when the entity is evaluated against a
     /// different graph (simulating a model edit).
@@ -14486,8 +14538,8 @@ enum OCCT8Gallery {
         guard let box = Shape.box(width: 6, height: 4, depth: 3) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Box creation failed")
         }
-        guard let graph = TopologyGraph(shape: box) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph init failed")
+        guard let graph = BRepGraph(shape: box) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph init failed")
         }
 
         // Show the source box, translucent
@@ -14501,9 +14553,9 @@ enum OCCT8Gallery {
         // Reference a specific face / edge / vertex by literal index. In a real
         // recipe these would come from .createdBy / .containedIn — .literal here
         // keeps the demo self-contained.
-        let face0Ref = TopologyRef.literal(TopologyGraph.NodeRef(kind: .face, index: 0))
-        let edge0Ref = TopologyRef.literal(TopologyGraph.NodeRef(kind: .edge, index: 0))
-        let edge1Ref = TopologyRef.literal(TopologyGraph.NodeRef(kind: .edge, index: 1))
+        let face0Ref = TopologyRef.literal(BRepGraph.NodeRef(kind: .face, index: 0))
+        let edge0Ref = TopologyRef.literal(BRepGraph.NodeRef(kind: .edge, index: 0))
+        let edge1Ref = TopologyRef.literal(BRepGraph.NodeRef(kind: .edge, index: 1))
 
         // Construction plane — offset 1.5 units along face 0's normal
         let planeRecipe = ConstructionPlane.offsetFromFace(face: face0Ref, distance: 1.5)
@@ -14579,7 +14631,7 @@ enum OCCT8Gallery {
         // Broken-reference detection: evaluate the context against a different
         // (smaller) graph where those literal indices may not exist.
         if let smallBox = Shape.box(width: 1, height: 1, depth: 1),
-           let smallGraph = TopologyGraph(shape: smallBox) {
+           let smallGraph = BRepGraph(shape: smallBox) {
             let broken = context.allBroken(in: smallGraph)
             descriptions.append("allBroken(small graph): \(broken.totalCount) total (\(broken.planes.count)P \(broken.axes.count)A \(broken.points.count)Pt)")
         }
@@ -14613,7 +14665,7 @@ enum OCCT8Gallery {
 
         // A graph is required for resolution even though the plane is absolute.
         guard let anchor = Shape.box(width: 1, height: 1, depth: 1),
-              let anchorGraph = TopologyGraph(shape: anchor) else {
+              let anchorGraph = BRepGraph(shape: anchor) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Anchor shape/graph failed")
         }
 
@@ -14838,7 +14890,7 @@ enum OCCT8Gallery {
         let context = ConstructionContext()
         let planeID = context.add(.absolute(origin: SIMD3(0, 0, 0), normal: SIMD3(0, 0, 1)))
         guard let anchor = Shape.box(width: 1, height: 1, depth: 1),
-              let anchorGraph = TopologyGraph(shape: anchor) else {
+              let anchorGraph = BRepGraph(shape: anchor) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "Anchor failed")
         }
 
@@ -15077,7 +15129,7 @@ enum OCCT8Gallery {
             scale: "1:1"
         )
         let sheet = Sheet(
-            size: .A3,
+            size: .a3,
             orientation: .landscape,
             projection: .first,
             title: title,
@@ -15555,7 +15607,7 @@ enum OCCT8Gallery {
 
         // --- Sheet.standardLayout: 4-view 2×2 composition ---
         let sheet = Sheet(
-            size: .A3,
+            size: .a3,
             orientation: .landscape,
             projection: .first,
             title: TitleBlock(title: "v0.149 AUTO", drawingNumber: "OSV-149"),
@@ -15713,7 +15765,7 @@ enum OCCT8Gallery {
         descriptions.append("BOM rows: \(bom.items.count)")
 
         let sheet = Sheet(
-            size: .A4,
+            size: .a4,
             orientation: .landscape,
             projection: .first,
             title: TitleBlock(title: "BOM DEMO", drawingNumber: "OSV-150"),
@@ -16639,7 +16691,7 @@ enum OCCT8Gallery {
 
     // MARK: - v0.158: BRepGraph MeshView read API
 
-    /// Demonstrates v0.158's two-tier mesh storage read surface on `TopologyGraph`.
+    /// Demonstrates v0.158's two-tier mesh storage read surface on `BRepGraph`.
     /// The MeshView splits algorithm-derived mesh caches from persistent (definition)
     /// triangulations. This demo builds a graph from a meshed box and walks the
     /// counters + per-face / per-edge cache lookups.
@@ -16653,8 +16705,8 @@ enum OCCT8Gallery {
         // Trigger mesh generation so the cache tier has something in it.
         _ = box.mesh(linearDeflection: 0.05)
 
-        guard let graph = TopologyGraph(shape: box) else {
-            return Curve2DGallery.GalleryResult(bodies: [], description: "TopologyGraph build FAILED")
+        guard let graph = BRepGraph(shape: box) else {
+            return Curve2DGallery.GalleryResult(bodies: [], description: "BRepGraph build FAILED")
         }
 
         descriptions.append("Persistent: tri=\(graph.triangulationCount) poly3D=\(graph.polygon3DCount) poly2D=\(graph.polygon2DCount) polyOnTri=\(graph.polygonOnTriCount)")
@@ -16694,7 +16746,7 @@ enum OCCT8Gallery {
     // MARK: - v0.160: Triangulation class + MeshCache write API
 
     /// Demonstrates v0.160's `Triangulation` Swift class and the MeshCache write helpers
-    /// on `TopologyGraph`. Builds a procedural tetrahedron triangulation, registers it as
+    /// on `BRepGraph`. Builds a procedural tetrahedron triangulation, registers it as
     /// a rep, binds it to face #1's algorithm-derived cache, and reads the count back via
     /// the v0.158 MeshView surface.
     static func v160TriangulationCacheWrite() -> Curve2DGallery.GalleryResult {
@@ -16727,7 +16779,7 @@ enum OCCT8Gallery {
 
         // Build a small graph to bind into.
         guard let box = Shape.box(width: 2, height: 2, depth: 2),
-              let graph = TopologyGraph(shape: box) else {
+              let graph = BRepGraph(shape: box) else {
             return Curve2DGallery.GalleryResult(bodies: bodies, description: "graph build FAILED")
         }
 
@@ -16764,7 +16816,7 @@ enum OCCT8Gallery {
         var descriptions: [String] = []
 
         guard let box = Shape.box(width: 3, height: 3, depth: 3),
-              let graph = TopologyGraph(shape: box) else {
+              let graph = BRepGraph(shape: box) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
         descriptions.append("Initial: products=\(graph.productCount) occurrences=\(graph.occurrenceCount)")
@@ -16779,7 +16831,7 @@ enum OCCT8Gallery {
         descriptions.append("Created products A=\(leafA) B=\(leafB) root=\(root)")
 
         // Link the leaves under the root with translated placements.
-        let identity = TopologyGraph.identityLocationMatrix
+        let identity = BRepGraph.identityLocationMatrix
         // Translate +X / -X for the two leaves so they're not coincident.
         var placeA = identity; placeA[3] = 5    // tx=+5 (column 3 row 0 in row-major 3x4)
         var placeB = identity; placeB[3] = -5   // tx=-5
@@ -17063,7 +17115,7 @@ enum OCCT8Gallery {
         var descriptions: [String] = []
 
         guard let box = Shape.box(width: 2, height: 2, depth: 2),
-              let graph = TopologyGraph(shape: box) else {
+              let graph = BRepGraph(shape: box) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
 
@@ -17104,7 +17156,7 @@ enum OCCT8Gallery {
 
     /// Demonstrates the OCCTSwift v1.0 GA changes:
     ///
-    /// 1. `TopologyGraph.NodeKind` now covers `product=10` and `occurrence=11`. Pre-1.0.1
+    /// 1. `BRepGraph.NodeKind` now covers `product=10` and `occurrence=11`. Pre-1.0.1
     ///    this was missing, so `rootNodes` silently returned `[]` for graphs whose roots
     ///    are products — which became the norm after OCCT 8.0.0 beta1 reshaped root
     ///    iteration to "Products only".
@@ -17117,7 +17169,7 @@ enum OCCT8Gallery {
         var descriptions: [String] = []
 
         guard let cyl = Shape.cylinder(radius: 2.0, height: 4.0),
-              let graph = TopologyGraph(shape: cyl) else {
+              let graph = BRepGraph(shape: cyl) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
 
@@ -17152,9 +17204,9 @@ enum OCCT8Gallery {
         )
     }
 
-    // MARK: - v1.2.0: TopologyGraph attribute store + Codable snapshot
+    // MARK: - v1.2.0: BRepGraph attribute store + Codable snapshot
 
-    /// Demonstrates v1.2.0's pure-Swift attribute sidecar on `TopologyGraph`:
+    /// Demonstrates v1.2.0's pure-Swift attribute sidecar on `BRepGraph`:
     /// attach arbitrary typed metadata to any node, then round-trip it through a
     /// canonical `GraphSnapshot` (the graph *structure* is re-derived from the
     /// source BREP — only the attributes + source shape are serialized).
@@ -17163,13 +17215,13 @@ enum OCCT8Gallery {
         var lines: [String] = []
 
         guard let box = Shape.box(width: 4, height: 3, depth: 2),
-              let graph = TopologyGraph(shape: box) else {
+              let graph = BRepGraph(shape: box) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
 
         // Attach typed metadata to a few face nodes. The store never touches the
         // C++ graph — keys are caller-namespaced strings.
-        let faces = (0..<3).map { TopologyGraph.NodeRef(kind: .face, index: $0) }
+        let faces = (0..<3).map { BRepGraph.NodeRef(kind: .face, index: $0) }
         graph.setAttribute("demo.material", .string("6061-T6"), for: faces[0])
         graph.setAttribute("demo.finishRa", .double(0.8), for: faces[1])
         graph.setAttribute("demo.region", .ints([3, 7, 11]), for: faces[2])
@@ -17180,7 +17232,7 @@ enum OCCT8Gallery {
             let snap = try graph.snapshot()
             let data = try GraphSnapshot.canonicalEncoder().encode(snap)
             let decoded = try JSONDecoder().decode(GraphSnapshot.self, from: data)
-            let rebuilt = try TopologyGraph(snapshot: decoded)
+            let rebuilt = try BRepGraph(snapshot: decoded)
             let mat = rebuilt.attribute("demo.material", for: faces[0])?.stringValue ?? "?"
             let region = rebuilt.attribute("demo.region", for: faces[2])?.intsValue ?? []
             lines.append("snapshot \(data.count)B → rebuilt material=\(mat) region=\(region)")
@@ -17708,12 +17760,14 @@ enum OCCT8Gallery {
         var lines: [String] = []
 
         guard let cyl = Shape.cylinder(radius: 4, height: 8),
-              let graph = TopologyGraph(shape: cyl) else {
+              let graph = BRepGraph(shape: cyl) else {
             return Curve2DGallery.GalleryResult(bodies: [], description: "graph build FAILED")
         }
 
         // Durable identity for the first face node, then resolve it back.
-        lines.append("generation=\(graph.generation)")
+        // `generation` (always a constant) is gone; `instanceID` names the graph, and a copy shares it.
+        let copyShares = graph.copy().map { $0.instanceID == graph.instanceID } ?? false
+        lines.append("instanceID shared by copy=\(copyShares)")
         if let uid = graph.uid(ofNodeKind: 2 /* face */, index: 0) {
             let resolved = graph.node(forUID: uid)
             lines.append("face[0] uid=(k\(uid.kind),#\(uid.counter)) contains=\(graph.contains(uid: uid)) → \(resolved.map { "(k\($0.kind),i\($0.index))" } ?? "nil")")
