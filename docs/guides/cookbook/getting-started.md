@@ -26,7 +26,7 @@ In `Package.swift` (or via Xcode's package manager UI):
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/gsdali/OCCTSwiftViewport.git", from: "1.0.0"),
+    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftViewport.git", from: "1.3.6"),
 ],
 targets: [
     .target(
@@ -38,9 +38,25 @@ targets: [
 ]
 ```
 
-If you also need to load STEP/STL files or work with OCCTSwift geometry, depend on
-`OCCTSwiftTools` instead — it provides `CADFileLoader` and converter utilities on top
-of the viewport.
+If you also need to load STEP/STL files or work with OCCTSwift geometry, add
+`OCCTSwiftTools` as well. It provides `CADFileLoader` and converter utilities on top
+of the viewport, and it is a product of a separate package,
+[OCCTSwiftInteraction](https://github.com/SecondMouseAU/OCCTSwiftInteraction). Add
+these to the same manifest:
+
+```swift
+// in `dependencies`
+.package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", from: "4.0.1"),
+.package(url: "https://github.com/SecondMouseAU/OCCTSwiftInteraction.git", from: "3.0.0"),
+
+// in the target's `dependencies`
+.product(name: "OCCTSwift", package: "OCCTSwift"),
+.product(name: "OCCTSwiftTools", package: "OCCTSwiftInteraction"),
+```
+
+OCCTSwift downloads the OCCT xcframework on the first resolve (about 150 MB to download,
+600 MB unpacked). That framework has iOS and macOS slices only, so the bridge does not
+build for visionOS.
 
 **Requirements:** iOS 18+ / macOS 15+ / visionOS 1+, Swift 6, Xcode 16.
 
