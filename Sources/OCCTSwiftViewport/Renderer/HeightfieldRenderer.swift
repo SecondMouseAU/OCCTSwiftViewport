@@ -451,8 +451,6 @@ final class HeightfieldRenderCache {
         let draw: HeightfieldDrawSet
         /// The tiles whose shadows the camera can see; `nil` when shadows are off.
         let shadowDraw: HeightfieldDrawSet?
-        /// Whether the field changed since this renderer last drew it.
-        let changed: Bool
     }
 
     private let device: MTLDevice
@@ -619,7 +617,7 @@ final class HeightfieldRenderCache {
                 }
             }
             guard let state = states[body.id] else { continue }
-            let changed = state.encodeUpdates(commandBuffer: commandBuffer)
+            state.encodeUpdates(commandBuffer: commandBuffer)
             let planView = HeightfieldView(
                 model: body.transform, view: view, projection: projection,
                 viewportHeight: viewportHeight, targetPixels: targetPixels,
@@ -655,7 +653,7 @@ final class HeightfieldRenderCache {
             entries.append(
                 Entry(
                     body: body, objectIndex: index, state: state, draw: draw,
-                    shadowDraw: shadowDraw, changed: changed))
+                    shadowDraw: shadowDraw))
         }
         for id in states.keys where !active.contains(id) { states.removeValue(forKey: id) }
         return entries
@@ -801,19 +799,14 @@ final class HeightfieldGPU {
 
     /// Encodes the uploads and pyramid rebuild for every edit since this renderer last drew, at
     /// the head of `commandBuffer`.
-    ///
-    /// - Returns: Whether anything changed since the last draw: an edit or a ramp change.
-    @discardableResult
-    func encodeUpdates(commandBuffer: MTLCommandBuffer) -> Bool {
+    func encodeUpdates(commandBuffer: MTLCommandBuffer) {
         let started = DispatchTime.now().uptimeNanoseconds
         defer {
             lastUpdateSeconds = Double(DispatchTime.now().uptimeNanoseconds - started) * 1e-9
         }
         let (version, changes, rampVersion) = field.changes(since: seenVersion)
-        var changed = version != seenVersion
         if rampVersion != seenRampVersion {
             updateRamp(commandBuffer: commandBuffer)
-            changed = true
         }
 
         var dirty: [SIMD2<Int>] = []
@@ -822,7 +815,7 @@ final class HeightfieldGPU {
         switch changes {
         case .none:
             seenVersion = version
-            return changed
+            return
         case .full:
             fullUploads += 1
             dirty.reserveCapacity(cols * rows)
@@ -845,10 +838,9 @@ final class HeightfieldGPU {
             }
         }
         seenVersion = version
-        guard !dirty.isEmpty else { return changed }
+        guard !dirty.isEmpty else { return }
         upload(tiles: dirty, commandBuffer: commandBuffer)
         buildPyramid(tiles: dirty, commandBuffer: commandBuffer)
-        return changed
     }
 
     private func updateRamp(commandBuffer: MTLCommandBuffer) {

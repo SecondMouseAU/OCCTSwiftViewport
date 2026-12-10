@@ -34,6 +34,7 @@ private final class RaisableBlock: InPlaceBodyContent, @unchecked Sendable {
     }
 
     var boundsVersion: UInt64 { state.withLock(\.version) }
+    var version: UInt64 { boundsVersion }
 }
 
 @Suite("Bounds key (#237)")

@@ -270,9 +270,8 @@ public final class ViewportController: ObservableObject {
 
     /// Whether progressive idle accumulation is enabled.
     ///
-    /// Requires `enableTAA`. When the camera is still, history weight grows as
-    /// `N/(N+1)` rather than the fixed `taaBlendFactor`, giving unbounded
-    /// supersampling. Disabled by default.
+    /// Requires `enableTAA`. While nothing in the picture changes, history weight grows as
+    /// `N/(N+1)` rather than the fixed `taaBlendFactor`, up to 256 frames. Disabled by default.
     @Published public var enableProgressiveAccumulation: Bool = false
 
     // MARK: - Pick Settings (runtime-tunable)
@@ -482,6 +481,10 @@ public final class ViewportController: ObservableObject {
     /// Cancellables for Combine subscriptions.
     private var cancellables = Set<AnyCancellable>()
 
+    /// What the live renderer cannot learn by comparing values: this controller's published
+    /// changes, and what the renderer and the host say changed (`PictureState`).
+    let redrawSignal = RedrawSignal()
+
     /// Dynamic pivot strategy for automatic orbit center adjustment.
     ///
     /// Internal so the input router's focus-on-point raycast and the public `sceneBounds(of:)`
@@ -606,6 +609,25 @@ public final class ViewportController: ObservableObject {
                 self?.isAnimating = animating
             }
             .store(in: &cancellables)
+
+        // Every published change is a reason to draw again and to restart TAA (#303, #305),
+        // except the pick results: nothing draws them, and a host that picks on hover publishes
+        // them with every move. Taking those back, rather than listing what is drawn, covers a
+        // new property without a line here.
+        objectWillChange
+            .sink { [redrawSignal] _ in
+                redrawSignal.raise()
+            }
+            .store(in: &cancellables)
+        Publishers.Merge3(
+            $pickResult.dropFirst().map { _ in () },
+            $widgetPickResult.dropFirst().map { _ in () },
+            $lastPickNDC.dropFirst().map { _ in () }
+        )
+        .sink { [redrawSignal] _ in
+            redrawSignal.excuse()
+        }
+        .store(in: &cancellables)
 
         // Posted on a global queue, so this one does need `.receive(on:)` (#290).
         powerState.notificationCenter()

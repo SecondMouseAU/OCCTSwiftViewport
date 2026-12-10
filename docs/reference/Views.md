@@ -496,7 +496,7 @@ TAA blend factor: `0` = no history, `1` = full history. Default `0.9`.
 @Published public var enableProgressiveAccumulation: Bool
 ```
 
-When `true` (requires `enableTAA`), history weight grows as `N/(N+1)` while the camera is still, giving unbounded supersampling during idle. Default `false`.
+When `true` (requires `enableTAA`), history weight grows as `N/(N+1)` while nothing in the picture changes, up to 256 frames, giving supersampling during idle. Any change of the picture starts it again (see [`enableTAA`](Configuration.md#enabletaa)). Default `false`.
 
 #### `debugDisableCurvature`
 

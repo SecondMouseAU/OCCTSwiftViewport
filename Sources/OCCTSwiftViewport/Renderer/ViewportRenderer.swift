@@ -469,15 +469,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     private var lastFrameWasLive = false
     private var lastLiveFrameWasCapped = false
 
-    /// What the quality and power settings (#290) decide about a frame's picture.
-    private struct PictureSettings: Equatable {
-        var response: LowPowerModeResponse?
-        var refinement: SurfaceRefinement
-        var adaptiveTessellation: Bool
-        var uniformTessellationFactor: UniformTessellationFactor
-        var tessellationMaxFactor: Int
-    }
-    private var lastPictureSettings: PictureSettings?
     /// The uniform tessellation factor the last frame used (`nil` when adaptive or untessellated).
     private(set) var lastUniformTessellationFactor: Float?
 
@@ -543,7 +534,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     private var taaHistoryTexture: MTLTexture?
     private var taaOutputTexture: MTLTexture?
     private(set) var taaFrameIndex: UInt32 = 0
-    private var lastCameraState: CameraState?
+    /// The picture the TAA history holds, or `nil` when the last frame ran without TAA.
+    private var accumulatedPicture: PictureState?
 
     // Environment map IBL
     private var environmentMapManager: EnvironmentMapManager?
@@ -1124,6 +1116,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// Legacy path; expects raw bytes with `Int32 width | Int32 height | RGBA32Float pixels`.
     public func loadEnvironmentMap(data: Data) {
         environmentMapManager?.loadEquirectangular(data: data, commandQueue: commandQueue)
+        controller?.redrawSignal.raise()
     }
 
     /// Loads an HDR environment map from a file URL (Radiance `.hdr`).
@@ -1131,17 +1124,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// Throws on parse failure; on success, generates the prefiltered/irradiance/cube maps.
     public func loadEnvironmentMap(url: URL) throws {
         try environmentMapManager?.loadHDR(url: url, commandQueue: commandQueue)
+        controller?.redrawSignal.raise()
     }
 
     /// Loads pre-decoded equirectangular RGBA32Float pixels into the IBL pipeline.
     public func loadEnvironmentMap(width: Int, height: Int, pixels: [Float]) {
         environmentMapManager?.loadEquirectangular(
             width: width, height: height, pixels: pixels, commandQueue: commandQueue)
+        controller?.redrawSignal.raise()
     }
 
     /// Clears the current environment map.
     public func clearEnvironmentMap() {
         environmentMapManager?.clear()
+        controller?.redrawSignal.raise()
     }
 
     /// The cached edge buffers for a body, or `nil` when it has none cached; for tests.
@@ -1170,6 +1166,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     public func invalidateBuffers() {
         bodyBufferCache.removeAll()
         bodyGeneration.removeAll()
+        controller?.redrawSignal.raise()
     }
 
     // MARK: - MTKViewDelegate
@@ -1282,11 +1279,22 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             ))
     }
 
+    /// What a frame into a target of `size` pixels, cleared to `clearColor`, would be drawn from
+    /// if it were encoded now.
+    func pictureState(size: CGSize, contentScale: Float, clearColor: MTLClearColor) -> PictureState
+    {
+        PictureState(
+            revision: controller?.redrawSignal.revision ?? 0, bodies: bodiesBinding.wrappedValue,
+            size: size, contentScale: contentScale, clearColor: clearColor)
+    }
+
     /// Encodes one complete frame — every pass `draw(in:)` runs — into `targets`.
     ///
     /// The live path and the off-screen path (`renderHeadless(...)`) both go through here, so the
     /// two can never drift apart in the way a parallel headless implementation would.
-    func encodeFrame(into targets: FrameRenderTargets) {
+    ///
+    /// `picture` is what the frame is drawn from, when the caller has already read it.
+    func encodeFrame(into targets: FrameRenderTargets, picture: PictureState? = nil) {
         guard let controller = controller else { return }
         let renderPassDescriptor = targets.mainPassDescriptor
 
@@ -1304,15 +1312,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }
         // The live `renderingQuality`, the response's cap and the debug toggle, per frame.
         let refinement = surfaceRefinement(of: controller, under: powerSaving)
-        // The TAA history is of one picture. When these settings change it, accumulation starts
-        // again, or progressive accumulation would fade the old one over hundreds of frames.
-        let pictureSettings = PictureSettings(
-            response: powerSaving, refinement: refinement,
-            adaptiveTessellation: controller.adaptiveTessellation,
-            uniformTessellationFactor: controller.uniformTessellationFactor,
-            tessellationMaxFactor: controller.tessellationMaxFactor)
-        if pictureSettings != lastPictureSettings { taaFrameIndex = 0 }
-        lastPictureSettings = pictureSettings
 
         // Scene-adaptive clip planes (issue #57): fit near/far to the visible
         // geometry so hyperbolic depth precision isn't crushed by a fixed
@@ -1378,6 +1377,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // TAA resolve pass below.
         let taaWillRun =
             controller.enableTAA && allows(.temporalAntiAliasing) && taaPipeline != nil
+        // The TAA history is of one picture. When anything it was drawn from has changed,
+        // accumulation starts again, or the old picture would fade out over hundreds of frames
+        // (#305). Decided before the jitter, so the frames after a change are the ones a new
+        // viewport would draw.
+        if taaWillRun {
+            let current =
+                picture
+                ?? pictureState(
+                    size: drawableSize, contentScale: pickContentScale, clearColor: clearColor)
+            if current != accumulatedPicture || controller.isAnimating { taaFrameIndex = 0 }
+            accumulatedPicture = current
+        } else {
+            accumulatedPicture = nil
+        }
         let jitterPx: SIMD2<Float>
         if taaWillRun {
             let jx = halton(index: taaFrameIndex + 1, base: 2) - 0.5
@@ -2641,17 +2654,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             let taaHistory = taaHistoryTexture
         {
 
-            // Reset accumulation when the scene changes (camera move or animation).
-            let cameraChanged = (lastCameraState == nil || lastCameraState! != cameraState)
-            let isAnimating = controller.isAnimating
-            // An edited heightfield changes the picture under a still camera, so its history is
-            // stale like an animated body's.
-            let heightfieldChanged = heightfieldEntries.contains { $0.changed }
-            if cameraChanged || isAnimating || heightfieldChanged {
-                taaFrameIndex = 0
-            }
-
-            let progressive = controller.enableProgressiveAccumulation && !isAnimating
+            let progressive =
+                controller.enableProgressiveAccumulation && !controller.isAnimating
             // Progressive mode: history weight = N/(N+1), unbounded N up to 256, no clamp.
             // Standard TAA mode: history weight = taaBlendFactor (0.9), 16-frame jitter cycle.
             let blendFactor: Float
@@ -2695,7 +2699,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 blitEncoder.endEncoding()
             }
 
-            lastCameraState = cameraState
             // Standard TAA cycles a 16-sample Halton sequence; progressive accumulates up to 256.
             let frameCap: UInt32 = progressive ? 256 : 16
             taaFrameIndex = min(taaFrameIndex + 1, frameCap)

@@ -348,6 +348,8 @@ public var enableTAA: Bool  // default: false
 
 Whether temporal anti-aliasing is composited over the rendered frame.
 
+The history is of one picture: it starts again whenever anything the frame is drawn from changes (the camera, a body, a heightfield edit, a controller setting, the drawable's size or the background), and on every frame of a camera animation. A change under a still camera is therefore not blended into the old picture (issue #305). The pick results (`pickResult`, `widgetPickResult`, `lastPickNDC`) are not drawn and restart nothing.
+
 TAA works with every display mode and with SSAO and silhouettes on or off. When the SSAO/silhouette composite does not run (SSAO and silhouettes both off, or an `.unlit` or `.wireframe` display mode), the TAA output is copied to the drawable by a final pass of its own. Before that pass existed (issue #244) such a frame never reached the drawable: the view stayed blank and a headless readback held uninitialised memory.
 
 ---
@@ -923,7 +925,7 @@ What the live view holds back while the device is in Low Power Mode (#290). What
 - It follows the system: the controller reads `ProcessInfo.isLowPowerModeEnabled` when it is created and again on `NSProcessInfoPowerStateDidChange`. `ViewportController.isLowPowerModeEnabled` reports it, and `activeLowPowerModeResponse` is the response in force.
 - It acts on the frames the live view draws. Off-screen renders (`OffscreenRenderer`, `renderHeadless(...)`, and `OffscreenRenderOptions(matching:)`) are not affected.
 - It builds no pipeline, so it can only lower quality.
-- When it starts or ends, as on any live change of quality or tessellation, temporal anti-aliasing starts its history again, so progressive accumulation does not fade the old picture out over hundreds of frames.
+- When it starts or ends, as on any change of the picture, temporal anti-aliasing starts its history again, so progressive accumulation does not fade the old picture out over hundreds of frames.
 - It works with the default `adaptiveTessellation == true`. With `adaptiveTessellation == false` and `.loadAdaptive`, the load governor also halves its ceiling in Low Power Mode; the lower of that ceiling and `maximumTessellationFactor` applies, never both one after the other. That halving is part of the governor, so opting out with `nil` leaves it.
 - A host that draws with its own `MTKView` sets that view's frame rate from `effectivePreferredFramesPerSecond`.
 - `msaaSampleCount` is not a lever: the sample count is fixed in the pipelines and the view when they are created.
