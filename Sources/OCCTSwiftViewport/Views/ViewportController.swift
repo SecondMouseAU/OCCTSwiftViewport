@@ -662,24 +662,25 @@ public final class ViewportController: ObservableObject {
         // except the pick results: nothing draws them, and a host that picks on hover publishes
         // them with every move. Taking those back, rather than listing what is drawn, covers a
         // new property without a line here.
+        // The closures are `@Sendable` so that a host publishing off the main thread does not
+        // trap in them: the signal takes a raise from any thread.
         objectWillChange
-            .sink { [redrawSignal] _ in
+            .sink { @Sendable [redrawSignal] _ in
                 redrawSignal.raise()
             }
             .store(in: &cancellables)
-        Publishers.Merge3(
-            $pickResult.dropFirst().map { _ in () },
-            $widgetPickResult.dropFirst().map { _ in () },
-            $lastPickNDC.dropFirst().map { _ in () }
-        )
-        .sink { [redrawSignal] _ in
-            redrawSignal.excuse()
-        }
-        .store(in: &cancellables)
+        $pickResult.dropFirst()
+            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
+            .store(in: &cancellables)
+        $widgetPickResult.dropFirst()
+            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
+            .store(in: &cancellables)
+        $lastPickNDC.dropFirst()
+            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
+            .store(in: &cancellables)
 
         // Notifications after which the screen may no longer show the last frame, or the next
-        // one would differ (#303). Some are posted off the main thread, so the closure is
-        // `@Sendable`; the signal takes a raise from any thread.
+        // one would differ (#303). Some are posted off the main thread.
         let center = powerState.notificationCenter()
         Publishers.MergeMany(Self.redrawNotifications.map { center.publisher(for: $0) })
             .sink { @Sendable [redrawSignal] _ in
