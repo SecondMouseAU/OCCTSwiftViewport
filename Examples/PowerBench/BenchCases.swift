@@ -38,6 +38,8 @@ struct Lever: Sendable {
         var configuration = ViewportController.defaultConfiguration
         configuration.initialCameraState = camera
         configuration.preferredFramesPerSecond = fps
+        // The levers are measured per frame, so a still scene must go on being drawn (#303).
+        configuration.drawsOnlyOnChanges = false
         configuration.renderingQuality = quality
         configuration.tessellationMaxFactor = maxFactor
         if let uniformFactor {

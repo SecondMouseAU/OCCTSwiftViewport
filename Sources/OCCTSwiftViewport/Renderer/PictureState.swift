@@ -33,6 +33,11 @@ final class RedrawSignal: Sendable {
     func excuse() {
         count.withLock { $0 &-= 1 }
     }
+
+    /// A frame the GPU failed to draw leaves the view as it was, so it asks for another.
+    func frameEnded(_ status: MTLCommandBufferStatus) {
+        if status == .error { raise() }
+    }
 }
 
 /// What of one body is drawn or picked.
@@ -112,5 +117,21 @@ struct PictureState: Equatable {
         self.contentScale = contentScale
         self.clearColor = SIMD4(
             clearColor.red, clearColor.green, clearColor.blue, clearColor.alpha)
+    }
+
+    /// Whether this is still what a frame would be drawn from: the same answer as comparing with
+    /// a new value, without building one, since an idle view asks at every refresh.
+    func matches(
+        revision: UInt64, bodies current: [ViewportBody], size: CGSize, contentScale: Float,
+        clearColor: MTLClearColor
+    ) -> Bool {
+        guard revision == self.revision, size == self.size, contentScale == self.contentScale,
+            self.clearColor
+                == SIMD4(clearColor.red, clearColor.green, clearColor.blue, clearColor.alpha),
+            current.count == bodies.count
+        else { return false }
+        return current.withUnsafeBufferPointer { current in
+            bodies.indices.allSatisfy { BodyPictureState(current[$0]) == bodies[$0] }
+        }
     }
 }

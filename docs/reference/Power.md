@@ -69,34 +69,33 @@ Also measured, and left out:
   scene with no visible change, but it removes picking. The saving points at a change that would lose
   nothing: the pick pass is encoded with every frame, whether or not anything picks.
 
-## Pause when idle: worth its own issue
+## Pause when idle
 
 A paused view ran no command buffers and used at most 17 ms of CPU time a second. The same still
 picture at the default 120 fps took 61 to 99% of the GPU and 55 to 825 ms of CPU a second. Pausing
 changes no pixel and helps whether or not Low Power Mode is on.
 
-The measurement paused the `MTKView` from outside; the library was not changed. A view that draws on
-demand has to redraw for:
+The measurement paused the `MTKView` from outside. The library now does the equivalent by default
+(issue #303, [Drawing only on changes](Views.md#drawing-only-on-changes)): the view's timer keeps
+running and a refresh with nothing new encodes no frame. Of the two shapes, asking for a redraw
+with `setNeedsDisplay` on each change would save the timer's own cost as well, but it draws only
+what is announced, and a hand-made `Binding` or a heightfield edit announces nothing. Comparing at
+each refresh sees both.
 
-1. **The camera**: gestures, inertia and animations (`cameraState`, `isAnimating`).
-2. **Controller settings.** The properties the renderer reads from `ViewportController` are
-   `@Published` (display mode, grid and axes, lighting, clip planes, selection and hover, tints,
-   outlines, edge style, silhouettes, TAA, depth of field, `pickableKinds`, the background colours),
-   so `objectWillChange` covers them. It fires before the value changes, so the redraw has to happen
-   on a later turn of the run loop, which `setNeedsDisplay` does.
-3. **Bodies**: a change behind the `bodies` binding. SwiftUI re-evaluates the view for `@State` and
-   observed models, but a hand-made `Binding` can change without SwiftUI knowing, so a host also
-   needs a call that says "redraw".
-4. **Heightfield edits.** `replace`, `skirt`, `ramp` and `rampColorSpace` change a shared object in
-   place and publish nothing. This is the case that would leave a stale surface on screen without any
-   error: the field needs a change notification, or the host has to ask for the redraw.
-5. **The view itself**: drawable size, display scale, colour scheme, a move to another screen, a
-   return to the foreground.
-6. **Frames that converge**: TAA (16 frames) and progressive accumulation (256) must go on drawing
-   until they have converged after any of the above.
+The cost of comparing, on a 13-inch M4 MacBook Air (`Mac16,12`), release build, one process, 60
+calls to `draw()` a second from a timer (the screen was locked, so not from the display link), CPU
+time of the whole process:
 
-Picking keeps working on a paused view: `performPick` and `performRegionPick` read the last pick
-texture on a command buffer of their own, so they are right as long as every change above redrew.
+| | ms of CPU a second | frames a second |
+|---|---|---|
+| Drawing every call, 3 bodies | 45 to 98 | 60 |
+| Nothing changed, 3 bodies | 2.5 to 4.4 | 0 |
+| Nothing changed, 2000 bodies | 7 | 0 |
+| No calls at all | 0.1 | 0 |
+
+These are not comparable with the device figures on this page, which come from the harness below,
+and nothing here has been measured on an iPhone or iPad. The levers in the tables are measured with
+`drawsOnlyOnChanges = false`, which is what the harness sets.
 
 ## Results
 

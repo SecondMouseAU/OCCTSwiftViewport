@@ -7,6 +7,12 @@ import Combine
 import Foundation
 import simd
 
+#if os(macOS)
+    import AppKit
+#elseif os(iOS)
+    import UIKit
+#endif
+
 /// Observable controller managing viewport state and interactions.
 ///
 /// ViewportController is the main interface for controlling the viewport.
@@ -438,8 +444,48 @@ public final class ViewportController: ObservableObject {
     /// Where the power state comes from; the renderer reads the thermal state from it too.
     let powerState: SystemPowerState
 
+    // MARK: - Drawing
+
+    /// Whether the live view draws a frame only when the picture has changed, adjustable live.
+    ///
+    /// Starts at `configuration.drawsOnlyOnChanges` (`true`). With `false` the view draws a frame
+    /// at every display refresh. See `docs/reference/Views.md#drawing-only-on-changes`.
+    @Published public var drawsOnlyOnChanges: Bool
+
+    /// Asks the live view for a frame, for a change the library cannot see.
+    ///
+    /// Published properties, the bodies behind the view's binding and heightfield edits are seen
+    /// without it.
+    public func setNeedsRedraw() {
+        redrawSignal.raise()
+    }
+
     private func applyLowPowerFrameRate() {
         cameraController.frameRateCap = activeLowPowerModeResponse?.maximumFramesPerSecond
+    }
+
+    /// The system notifications that ask for a new frame: the app or a window coming back, a
+    /// change of screen, and thermal pressure, which the tessellation governor reads.
+    nonisolated static var redrawNotifications: [Notification.Name] {
+        var names: [Notification.Name] = [ProcessInfo.thermalStateDidChangeNotification]
+        #if os(macOS)
+            names += [
+                NSApplication.didBecomeActiveNotification,
+                NSApplication.didChangeScreenParametersNotification,
+                NSWindow.didChangeOcclusionStateNotification,
+                NSWindow.didDeminiaturizeNotification,
+                NSWindow.didChangeScreenNotification,
+                NSWindow.didChangeBackingPropertiesNotification,
+            ]
+        #elseif os(iOS)
+            names += [
+                UIApplication.willEnterForegroundNotification,
+                UIApplication.didBecomeActiveNotification,
+                UIScene.willEnterForegroundNotification,
+                UIScene.didActivateNotification,
+            ]
+        #endif
+        return names
     }
 
     private func refreshPowerState() {
@@ -466,6 +512,7 @@ public final class ViewportController: ObservableObject {
     /// - Picking: `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`.
     /// - Quality and power: `renderingQuality`, `tessellationMaxFactor`, `adaptiveTessellation`,
     ///   `uniformTessellationFactor`, `lowPowerModeResponse`.
+    /// - Drawing: `drawsOnlyOnChanges`.
     /// - Depth of field and anti-aliasing: `enableDepthOfField`, `dofAperture`,
     ///   `dofFocalDistance`, `dofMaxBlurRadius`, `enableTAA`, `taaBlendFactor`.
     ///
@@ -573,6 +620,7 @@ public final class ViewportController: ObservableObject {
         self.uniformTessellationFactor = configuration.uniformTessellationFactor
         self.lowPowerModeResponse = configuration.lowPowerModeResponse
         self.isLowPowerModeEnabled = false  // read below, once subscribed
+        self.drawsOnlyOnChanges = configuration.drawsOnlyOnChanges
 
         self.cameraController = CameraController(
             initialState: configuration.effectiveInitialCameraState)
@@ -628,6 +676,16 @@ public final class ViewportController: ObservableObject {
             redrawSignal.excuse()
         }
         .store(in: &cancellables)
+
+        // Notifications after which the screen may no longer show the last frame, or the next
+        // one would differ (#303). Some are posted off the main thread, so the closure is
+        // `@Sendable`; the signal takes a raise from any thread.
+        let center = powerState.notificationCenter()
+        Publishers.MergeMany(Self.redrawNotifications.map { center.publisher(for: $0) })
+            .sink { @Sendable [redrawSignal] _ in
+                redrawSignal.raise()
+            }
+            .store(in: &cancellables)
 
         // Posted on a global queue, so this one does need `.receive(on:)` (#290).
         powerState.notificationCenter()

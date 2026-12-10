@@ -599,6 +599,13 @@ public struct ViewportConfiguration: Sendable {
     /// `ViewportController.lowPowerModeResponse` changes it live.
     public var lowPowerModeResponse: LowPowerModeResponse? = .default
 
+    // MARK: - Drawing
+
+    /// Whether the live view draws a frame only when the picture has changed (default `true`).
+    ///
+    /// `ViewportController.drawsOnlyOnChanges` changes it live. Off-screen renders ignore it.
+    public var drawsOnlyOnChanges: Bool = true
+
     // MARK: - Temporal Anti-Aliasing
 
     /// Whether temporal anti-aliasing is enabled.
@@ -662,7 +669,8 @@ public struct ViewportConfiguration: Sendable {
         showOrientationGnomon: Bool = false,
         showScaleBar: Bool = false,
         scaleBarUnitLabel: String = "",
-        lowPowerModeResponse: LowPowerModeResponse? = .default
+        lowPowerModeResponse: LowPowerModeResponse? = .default,
+        drawsOnlyOnChanges: Bool = true
     ) {
         self.initialCameraState = initialCameraState
         self.rotationStyle = rotationStyle
@@ -710,6 +718,7 @@ public struct ViewportConfiguration: Sendable {
         self.showScaleBar = showScaleBar
         self.scaleBarUnitLabel = scaleBarUnitLabel
         self.lowPowerModeResponse = lowPowerModeResponse
+        self.drawsOnlyOnChanges = drawsOnlyOnChanges
     }
 
     // MARK: - Presets

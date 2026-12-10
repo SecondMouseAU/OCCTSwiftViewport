@@ -340,6 +340,16 @@ Earlier releases hard-coded 60 FPS for both the view and the camera timer.
 
 ---
 
+#### `drawsOnlyOnChanges`
+
+```swift
+public var drawsOnlyOnChanges: Bool  // default: true
+```
+
+Whether the live view draws a frame only when the picture has changed. `ViewportController.drawsOnlyOnChanges` changes it live. See [Drawing only on changes](Views.md#drawing-only-on-changes). Off-screen renders ignore it.
+
+---
+
 #### `enableTAA`
 
 ```swift
@@ -721,7 +731,8 @@ public init(
     showOrientationGnomon: Bool = false,
     showScaleBar: Bool = false,
     scaleBarUnitLabel: String = "",
-    lowPowerModeResponse: LowPowerModeResponse? = .default
+    lowPowerModeResponse: LowPowerModeResponse? = .default,
+    drawsOnlyOnChanges: Bool = true
 )
 ```
 

@@ -225,6 +225,13 @@ let controller = ViewportController(configuration: .performance)
 //   enableSilhouettes = false
 ```
 
+**Drawing only on changes.** A live view draws a frame only when something has
+changed (the camera, a setting, a body, a heightfield, the view itself) or a
+picture is still converging, so a still viewport runs no command buffers. For a
+change the library cannot see, call `controller.setNeedsRedraw()`; to draw at
+every refresh, set `drawsOnlyOnChanges = false`. See
+[Drawing only on changes](docs/reference/Views.md#drawing-only-on-changes).
+
 **Low Power Mode.** While the device is in Low Power Mode the live view holds
 itself back by default (30 frames per second, no tessellation or mesh shaders,
 no shadows or SSAO), without changing your settings. Change what it holds back,
