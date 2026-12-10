@@ -58,7 +58,7 @@ OCCTSwift downloads the OCCT xcframework on the first resolve (about 150 MB to d
 600 MB unpacked). That framework has iOS and macOS slices only, so the bridge does not
 build for visionOS.
 
-**Requirements:** iOS 18+ / macOS 15+ / visionOS 1+, Swift 6, Xcode 16.
+**Requirements:** iOS 18+ / macOS 15+ / visionOS 1+ for the viewport (the bridge is iOS and macOS only), Swift 6, Xcode 16.
 
 ---
 
