@@ -537,7 +537,7 @@ Some pictures take several frames, and the view goes on drawing until they are d
 
 `performPick` and `performRegionPick` read the pick texture of the last frame drawn, which is the picture on screen, so they answer on an idle view.
 
-The bodies are compared at each refresh, which costs CPU time that grows with the number of bodies. On an M4 MacBook Air an idle view cost 2.5 to 4 ms of CPU a second at 60 refreshes with three bodies and 7 ms with 2000, against 45 to 80 ms for drawing the three-body scene at every refresh. A getter that builds new bodies on every read gives them new generations each time, so such a view draws every refresh and TAA never accumulates; it already uploaded every buffer again each frame.
+The bodies are compared at each refresh, which costs CPU time that grows with the number of bodies. On an M4 MacBook Air an idle view cost 2.5 to 4 ms of CPU a second at 60 refreshes with three bodies and 7 to 16 ms with 2000, against 45 to 98 ms for drawing the three-body scene at every refresh. A getter that builds new bodies on every read gives them new generations each time, so such a view draws every refresh and TAA never accumulates; it already uploaded every buffer again each frame.
 
 A host that drives a `ViewportRenderer` from its own `MTKView` gets the same behaviour from every call of `draw(in:)`, its `draw()` and `setNeedsDisplay` calls included: a call with nothing new draws nothing. Set `drawsOnlyOnChanges = false` for every call to draw.
 

@@ -90,12 +90,13 @@ time of the whole process:
 |---|---|---|
 | Drawing every call, 3 bodies | 45 to 98 | 60 |
 | Nothing changed, 3 bodies | 2.5 to 4.4 | 0 |
-| Nothing changed, 2000 bodies | 7 | 0 |
+| Nothing changed, 2000 bodies | 7 to 16 | 0 |
 | No calls at all | 0.1 | 0 |
 
-These are not comparable with the device figures on this page, which come from the harness below,
-and nothing here has been measured on an iPhone or iPad. The levers in the tables are measured with
-`drawsOnlyOnChanges = false`, which is what the harness sets.
+The 2000-body figure varied between runs of the same build. These are not comparable with the device
+figures on this page, which come from the harness below, and nothing here has been measured on an
+iPhone or iPad. The levers in the tables are measured with `drawsOnlyOnChanges = false`, which is
+what the harness sets.
 
 ## Results
 
