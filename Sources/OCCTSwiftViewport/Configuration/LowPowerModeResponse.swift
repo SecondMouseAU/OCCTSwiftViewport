@@ -142,7 +142,8 @@ extension RenderingQuality {
 struct SystemPowerState: Sendable {
     var isLowPowerModeEnabled: @Sendable () -> Bool
     var thermalState: @Sendable () -> ProcessInfo.ThermalState
-    /// The center `NSProcessInfoPowerStateDidChange` is posted to.
+    /// The center `NSProcessInfoPowerStateDidChange` and the other system notifications the
+    /// controller observes are posted to.
     var notificationCenter: @Sendable () -> NotificationCenter
 
     /// The device's own, from `ProcessInfo`.

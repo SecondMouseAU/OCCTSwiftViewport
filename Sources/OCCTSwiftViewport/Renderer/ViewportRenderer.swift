@@ -469,15 +469,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     private var lastFrameWasLive = false
     private var lastLiveFrameWasCapped = false
 
-    /// What the quality and power settings (#290) decide about a frame's picture.
-    private struct PictureSettings: Equatable {
-        var response: LowPowerModeResponse?
-        var refinement: SurfaceRefinement
-        var adaptiveTessellation: Bool
-        var uniformTessellationFactor: UniformTessellationFactor
-        var tessellationMaxFactor: Int
-    }
-    private var lastPictureSettings: PictureSettings?
     /// The uniform tessellation factor the last frame used (`nil` when adaptive or untessellated).
     private(set) var lastUniformTessellationFactor: Float?
 
@@ -543,7 +534,27 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     private var taaHistoryTexture: MTLTexture?
     private var taaOutputTexture: MTLTexture?
     private(set) var taaFrameIndex: UInt32 = 0
-    private var lastCameraState: CameraState?
+    /// The picture the TAA history holds, or `nil` when the last frame ran without TAA.
+    private var accumulatedPicture: PictureState?
+
+    // Draw only on changes (#303): what `draw(in:)` last drew, and where.
+    private var drawnPicture: PictureState?
+    private var drawnPresentation: UInt64 = 0
+    private weak var drawnView: MTKView?
+    private weak var drawnWindow: AnyObject?
+    private var drawnBoundsSize: CGSize = .zero
+    /// Frames the live view has drawn since its picture last changed.
+    private var framesSincePictureChange = 0
+    /// Whether the next frame would differ from this one with nothing changed: the TAA history
+    /// is still filling, or the load governor has not settled on a tessellation factor.
+    private(set) var isTemporalAccumulating = false
+    private(set) var isGovernorSettling = false
+    /// The governed factor of the last live frame, and for how many frames it has held.
+    private var governedFactor: Float?
+    private var framesAtGovernedFactor = 0
+    /// Times `draw(in:)` was called and times it encoded and committed a frame; for tests.
+    private(set) var liveDrawCalls = 0
+    private(set) var liveFramesDrawn = 0
 
     // Environment map IBL
     private var environmentMapManager: EnvironmentMapManager?
@@ -1124,6 +1135,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// Legacy path; expects raw bytes with `Int32 width | Int32 height | RGBA32Float pixels`.
     public func loadEnvironmentMap(data: Data) {
         environmentMapManager?.loadEquirectangular(data: data, commandQueue: commandQueue)
+        controller?.redrawSignal.raise()
     }
 
     /// Loads an HDR environment map from a file URL (Radiance `.hdr`).
@@ -1131,17 +1143,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// Throws on parse failure; on success, generates the prefiltered/irradiance/cube maps.
     public func loadEnvironmentMap(url: URL) throws {
         try environmentMapManager?.loadHDR(url: url, commandQueue: commandQueue)
+        controller?.redrawSignal.raise()
     }
 
     /// Loads pre-decoded equirectangular RGBA32Float pixels into the IBL pipeline.
     public func loadEnvironmentMap(width: Int, height: Int, pixels: [Float]) {
         environmentMapManager?.loadEquirectangular(
             width: width, height: height, pixels: pixels, commandQueue: commandQueue)
+        controller?.redrawSignal.raise()
     }
 
     /// Clears the current environment map.
     public func clearEnvironmentMap() {
         environmentMapManager?.clear()
+        controller?.redrawSignal.raise()
     }
 
     /// The cached edge buffers for a body, or `nil` when it has none cached; for tests.
@@ -1170,6 +1185,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     public func invalidateBuffers() {
         bodyBufferCache.removeAll()
         bodyGeneration.removeAll()
+        controller?.redrawSignal.raise()
     }
 
     // MARK: - MTKViewDelegate
@@ -1262,32 +1278,91 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         pickDepthHeight = height
     }
 
+    /// The view came back to a window, which need not have kept its last frame (#303).
+    func viewEnteredWindow() {
+        controller?.redrawSignal.present()
+    }
+
     private func drawOnMainActor(in view: MTKView) {
-        guard controller != nil else { return }
+        guard let controller = controller else { return }
+        liveDrawCalls += 1
+        let contentScale =
+            view.bounds.width > 0
+            ? max(Float(view.drawableSize.width / view.bounds.width), 1) : pickContentScale
+        let isShown =
+            view === drawnView && view.window === drawnWindow
+            && view.bounds.size == drawnBoundsSize
+            && drawnPicture?.matches(
+                revision: controller.redrawSignal.revision, bodies: bodiesBinding.wrappedValue,
+                size: view.drawableSize, contentScale: contentScale,
+                clearColor: view.clearColor) == true
+        let presentation = controller.redrawSignal.presentation
+        // Nothing to draw while the view shows this picture and the next frame would be the
+        // same (#303). Asked before the drawable is taken, so an idle view takes none.
+        if controller.drawsOnlyOnChanges, isShown, presentation == drawnPresentation,
+            !isStillSettling
+        {
+            return
+        }
+
         guard let drawable = view.currentDrawable,
             let renderPassDescriptor = view.currentRenderPassDescriptor
         else { return }
-        if view.bounds.width > 0 {
-            pickContentScale = max(Float(view.drawableSize.width / view.bounds.width), 1)
-        }
+        // Read before encoding: an edit made while the frame is encoded then draws once more.
+        let picture = pictureState(
+            size: view.drawableSize, contentScale: contentScale, clearColor: view.clearColor)
+        pickContentScale = contentScale
+        // A changed picture gives the load governor its settling time again.
+        if !isShown { framesAtGovernedFactor = 0 }
 
         let framesPerSecond = view.preferredFramesPerSecond > 0 ? view.preferredFramesPerSecond : 60
-        encodeFrame(
+        let committed = encodeFrame(
             into: FrameRenderTargets(
                 mainPassDescriptor: renderPassDescriptor,
                 finalColorTexture: drawable.texture,
                 size: view.drawableSize,
                 presentable: drawable,
                 frameBudget: 1.0 / Double(framesPerSecond)
-            ))
+            ),
+            picture: picture)
+        // A frame that was not committed is tried again at the next refresh.
+        guard committed else { return }
+        framesSincePictureChange = isShown ? framesSincePictureChange + 1 : 0
+        drawnPicture = picture
+        drawnPresentation = presentation
+        drawnView = view
+        drawnWindow = view.window
+        drawnBoundsSize = view.bounds.size
+        liveFramesDrawn += 1
+    }
+
+    /// Whether frames are due although the picture has not changed.
+    private var isStillSettling: Bool {
+        isTemporalAccumulating
+            || (isGovernorSettling
+                && framesSincePictureChange < TessellationLoadGovernor.maximumSettlingFrames)
+    }
+
+    /// What a frame into a target of `size` pixels, cleared to `clearColor`, would be drawn from
+    /// if it were encoded now.
+    func pictureState(size: CGSize, contentScale: Float, clearColor: MTLClearColor) -> PictureState
+    {
+        PictureState(
+            revision: controller?.redrawSignal.revision ?? 0, bodies: bodiesBinding.wrappedValue,
+            size: size, contentScale: contentScale, clearColor: clearColor)
     }
 
     /// Encodes one complete frame — every pass `draw(in:)` runs — into `targets`.
     ///
     /// The live path and the off-screen path (`renderHeadless(...)`) both go through here, so the
     /// two can never drift apart in the way a parallel headless implementation would.
-    func encodeFrame(into targets: FrameRenderTargets) {
-        guard let controller = controller else { return }
+    ///
+    /// `picture` is what the frame is drawn from, when the caller has already read it.
+    ///
+    /// - Returns: Whether the frame was committed.
+    @discardableResult
+    func encodeFrame(into targets: FrameRenderTargets, picture: PictureState? = nil) -> Bool {
+        guard let controller = controller else { return false }
         let renderPassDescriptor = targets.mainPassDescriptor
 
         let drawableSize = targets.size
@@ -1304,15 +1379,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }
         // The live `renderingQuality`, the response's cap and the debug toggle, per frame.
         let refinement = surfaceRefinement(of: controller, under: powerSaving)
-        // The TAA history is of one picture. When these settings change it, accumulation starts
-        // again, or progressive accumulation would fade the old one over hundreds of frames.
-        let pictureSettings = PictureSettings(
-            response: powerSaving, refinement: refinement,
-            adaptiveTessellation: controller.adaptiveTessellation,
-            uniformTessellationFactor: controller.uniformTessellationFactor,
-            tessellationMaxFactor: controller.tessellationMaxFactor)
-        if pictureSettings != lastPictureSettings { taaFrameIndex = 0 }
-        lastPictureSettings = pictureSettings
 
         // Scene-adaptive clip planes (issue #57): fit near/far to the visible
         // geometry so hyperbolic depth precision isn't crushed by a fixed
@@ -1378,6 +1444,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // TAA resolve pass below.
         let taaWillRun =
             controller.enableTAA && allows(.temporalAntiAliasing) && taaPipeline != nil
+        // The TAA history is of one picture. When anything it was drawn from has changed,
+        // accumulation starts again, or the old picture would fade out over hundreds of frames
+        // (#305). Decided before the jitter, so the frames after a change are the ones a new
+        // viewport would draw.
+        if taaWillRun {
+            let current =
+                picture
+                ?? pictureState(
+                    size: drawableSize, contentScale: pickContentScale, clearColor: clearColor)
+            if current != accumulatedPicture || controller.isAnimating { taaFrameIndex = 0 }
+            accumulatedPicture = current
+        } else {
+            accumulatedPicture = nil
+        }
         let jitterPx: SIMD2<Float>
         if taaWillRun {
             let jx = halton(index: taaFrameIndex + 1, base: 2) - 0.5
@@ -1533,7 +1613,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             ensureTAATextures(width: w, height: h)
         }
 
-        guard let commandBuffer = commandQueue.makeCommandBuffer() else { return }
+        guard let commandBuffer = commandQueue.makeCommandBuffer() else { return false }
 
         // Heightfields: upload the tiles edited since the last frame, then choose each body's
         // levels of detail for this camera.
@@ -1568,6 +1648,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         if isLiveFrame { lastLiveFrameWasCapped = powerSaving != nil }
         if !isGoverned || responseEnded { resetTessellationGovernor() }
         if !useTessellation && !useMeshShaders { lastUniformTessellationFactor = nil }
+        isGovernorSettling = false
 
         // The mesh stage subdivides its triangles by the same factors (#175).
         if useTessellation || useMeshShaders, let tessMgr = tessellationManager {
@@ -1596,7 +1677,26 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     factor = uniformTessellationFactor(
                         controller: controller, maxFactor: maxFactor, factorCap: factorCap,
                         frameBudget: targets.frameBudget, commandBuffer: commandBuffer)
+                    // The factor shapes the surface but is no part of PictureState, so a step of
+                    // the governor starts the TAA history again here (#305). Not past the
+                    // settling cap, so that a factor that never holds cannot keep the view
+                    // drawing.
+                    if let previous = lastUniformTessellationFactor, factor != previous,
+                        framesSincePictureChange < TessellationLoadGovernor.maximumSettlingFrames
+                    {
+                        taaFrameIndex = 0
+                    }
                     lastUniformTessellationFactor = factor
+                    if isGoverned {
+                        // The governor moves the factor over many frames, so they must go on
+                        // being drawn until it holds or reaches its maximum.
+                        framesAtGovernedFactor =
+                            factor == governedFactor ? framesAtGovernedFactor + 1 : 0
+                        governedFactor = factor
+                        isGovernorSettling =
+                            factor < min(maxFactor, factorCap)
+                            && framesAtGovernedFactor < TessellationLoadGovernor.settledFrames
+                    }
                 }
                 tessMgr.updateTessFactors(
                     tessBuffers: tessBufferList,
@@ -1795,7 +1895,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         guard
             let mainEncoder = commandBuffer.makeRenderCommandEncoder(
                 descriptor: renderPassDescriptor)
-        else { return }
+        else { return false }
         mainEncoder.setDepthStencilState(depthState)
 
         // 0. Draw skybox background (HDR cubemap), if enabled.
@@ -2635,23 +2735,15 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // =========================================================
         // Pass 2.5: TAA resolve (if enabled)
         // =========================================================
+        isTemporalAccumulating = false
         if taaEnabled, let taaPipeline = taaPipeline,
             let resolvedColor = resolvedColorTexture,
             let taaOutput = taaOutputTexture,
             let taaHistory = taaHistoryTexture
         {
 
-            // Reset accumulation when the scene changes (camera move or animation).
-            let cameraChanged = (lastCameraState == nil || lastCameraState! != cameraState)
-            let isAnimating = controller.isAnimating
-            // An edited heightfield changes the picture under a still camera, so its history is
-            // stale like an animated body's.
-            let heightfieldChanged = heightfieldEntries.contains { $0.changed }
-            if cameraChanged || isAnimating || heightfieldChanged {
-                taaFrameIndex = 0
-            }
-
-            let progressive = controller.enableProgressiveAccumulation && !isAnimating
+            let progressive =
+                controller.enableProgressiveAccumulation && !controller.isAnimating
             // Progressive mode: history weight = N/(N+1), unbounded N up to 256, no clamp.
             // Standard TAA mode: history weight = taaBlendFactor (0.9), 16-frame jitter cycle.
             let blendFactor: Float
@@ -2695,10 +2787,11 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 blitEncoder.endEncoding()
             }
 
-            lastCameraState = cameraState
             // Standard TAA cycles a 16-sample Halton sequence; progressive accumulates up to 256.
             let frameCap: UInt32 = progressive ? 256 : 16
             taaFrameIndex = min(taaFrameIndex + 1, frameCap)
+            // The history is full once every sample of the cycle has gone in.
+            isTemporalAccumulating = taaFrameIndex < frameCap
         }
 
         // Determine which color texture to feed into SSAO
@@ -2900,9 +2993,16 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }
 
         if let presentable = targets.presentable {
+            let signal = controller.redrawSignal
+            commandBuffer.addCompletedHandler { @Sendable in signal.frameEnded($0.status) }
             commandBuffer.present(presentable)
+        } else {
+            // A frame drawn off screen on this renderer takes over its pick texture and TAA
+            // history, so the view draws again at its next refresh.
+            drawnPicture = nil
         }
         commandBuffer.commit()
+        return true
     }
 
     // MARK: - TAA present

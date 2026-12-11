@@ -50,6 +50,7 @@ private final class CountingContent: InPlaceBodyContent {
     }
 
     var boundsVersion: UInt64 { state.withLock(\.version) }
+    var version: UInt64 { boundsVersion }
 }
 
 private func translation(_ offset: SIMD3<Float>) -> simd_float4x4 {

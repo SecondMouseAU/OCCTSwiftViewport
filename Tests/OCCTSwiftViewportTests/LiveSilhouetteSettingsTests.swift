@@ -268,11 +268,11 @@ struct LiveSilhouetteSettingsTests {
             Issue.record("Metal device unavailable; skipping")
             return
         }
-        // TAA's history is the main pass's output, which the composite does not feed back into,
-        // so the same number of frames lands on the same history either way.
+        // Any change of the picture starts the TAA history again (#305), so the frames after the
+        // toggle are the frames a controller created with silhouettes draws from its first.
         _ = Self.frame(live.renderer, frames: 3)
         live.controller.enableSilhouettes = true
-        let toggled = try #require(Self.frame(live.renderer, frames: 1))
+        let toggled = try #require(Self.frame(live.renderer, frames: 4))
         let reference = try #require(Self.frame(created.renderer, frames: 4))
         #expect(toggled == reference)
         live.controller.enableSilhouettes = false

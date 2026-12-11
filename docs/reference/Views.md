@@ -106,7 +106,7 @@ public let configuration: ViewportConfiguration
 
 The configuration the controller was created with. Immutable after initialisation, and kept as it was: changing a live property does not change it.
 
-A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid and axes, edge line, silhouette, theme, quality and power settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`gridStyle`](#gridstyle), [`axisLength`](#axislength), [`axisRadius`](#axisradius), [`axisStyle`](#axisstyle), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness), [`silhouetteIntensity`](#silhouetteintensity), [`selectionTint`](#selectiontint), [`hoverTint`](#hovertint), [`selectionOutline`](#selectionoutline), [`hoverOutline`](#hoveroutline), [`backgroundColor`](#backgroundcolor), [`darkModeBackgroundColor`](#darkmodebackgroundcolor), [`renderingQuality`](#renderingquality), [`tessellationMaxFactor`](#tessellationmaxfactor), [`adaptiveTessellation`](#adaptivetessellation), [`uniformTessellationFactor`](#uniformtessellationfactor) and [`lowPowerModeResponse`](#lowpowermoderesponse). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
+A setting the controller publishes starts from the matching field of this value and is then read from the controller: `showGrid`, `displayMode` and the other `@Published` properties below, and, among the pick, grid and axes, edge line, silhouette, theme, quality and power settings, [`pickableKinds`](#pickablekinds), [`pickFollowsDisplayMode`](#pickfollowsdisplaymode), [`pickRadius`](#pickradius), [`gridSize`](#gridsize), [`gridBaseSpacing`](#gridbasespacing), [`gridSubdivisions`](#gridsubdivisions), [`gridStyle`](#gridstyle), [`axisLength`](#axislength), [`axisRadius`](#axisradius), [`axisStyle`](#axisstyle), [`edgeLineConfiguration`](#edgelineconfiguration), [`enableSilhouettes`](#enablesilhouettes), [`silhouetteThickness`](#silhouettethickness), [`silhouetteIntensity`](#silhouetteintensity), [`selectionTint`](#selectiontint), [`hoverTint`](#hovertint), [`selectionOutline`](#selectionoutline), [`hoverOutline`](#hoveroutline), [`backgroundColor`](#backgroundcolor), [`darkModeBackgroundColor`](#darkmodebackgroundcolor), [`renderingQuality`](#renderingquality), [`tessellationMaxFactor`](#tessellationmaxfactor), [`adaptiveTessellation`](#adaptivetessellation), [`uniformTessellationFactor`](#uniformtessellationfactor), [`lowPowerModeResponse`](#lowpowermoderesponse) and [`drawsOnlyOnChanges`](#drawsonlyonchanges). A configuration field with no live property is read from here for the controller's lifetime, so changing it means making a new controller; `selectionFilter` is the one picking setting that is a plain property.
 
 #### `cameraController`
 
@@ -496,7 +496,7 @@ TAA blend factor: `0` = no history, `1` = full history. Default `0.9`.
 @Published public var enableProgressiveAccumulation: Bool
 ```
 
-When `true` (requires `enableTAA`), history weight grows as `N/(N+1)` while the camera is still, giving unbounded supersampling during idle. Default `false`.
+When `true` (requires `enableTAA`), history weight grows as `N/(N+1)` while nothing in the picture changes, up to 256 frames, giving supersampling during idle. Any change of the picture starts it again (see [`enableTAA`](Configuration.md#enabletaa)). Default `false`.
 
 #### `debugDisableCurvature`
 
@@ -515,6 +515,52 @@ Debug toggle: disables screen-space curvature enhancement in the shaded fragment
 Debug toggle: disables GPU tessellation and mesh shaders and falls back to standard triangles, whatever `renderingQuality` says. Default `false`.
 
 ---
+
+### Drawing only on changes
+
+A live view draws a frame only when something that affects the picture has changed, or while a picture is still converging (issue #303). The view's timer still runs at `preferredFramesPerSecond`: at each refresh the renderer compares what a frame would be drawn from with what the last one was, and returns without taking a drawable or encoding a command buffer when nothing differs. The picture on screen is the last frame drawn.
+
+What asks for a frame:
+
+- A change to a published property of the controller, the camera, `isAnimating` and Low Power Mode included, except the pick results (`pickResult`, `widgetPickResult`, `lastPickNDC`), which nothing draws. Setting a property to the value it already holds counts.
+- The bodies behind the `bodies` binding, compared at every refresh, so a `Binding` that changes without telling SwiftUI is seen. Geometry arrays are compared by the body's generation, the other fields by value.
+- A heightfield edit (`replace`, `skirt`, `ramp`, `rampColorSpace`, `recomputeHeightRange()`), from any thread.
+- The view's size, drawable size, background colour (which is how an appearance change arrives) and window, and its return to a window.
+- The app or a window coming back, a change of screen, and a change of thermal state. These draw the same picture again, so TAA keeps its history.
+- The renderer's environment map loads, `clearEnvironmentMap()`, `invalidateBuffers()`, and a frame the GPU failed to draw.
+- `setNeedsRedraw()`.
+
+Some pictures take several frames, and the view goes on drawing until they are done:
+
+- TAA draws 16 frames, progressive accumulation 256, and the view then holds that picture. A view that drew at every refresh would go on blending the last jitter sample into it, so the two differ at edge pixels. With TAA off (the default) they are the same bytes.
+- With `adaptiveTessellation == false` and `.loadAdaptive`, while the load governor's factor is below `tessellationMaxFactor`, frames go on until it has held for 60, or for 600 frames at most. Within those 600, a step of the factor starts TAA again, so that the held picture is of the factor it ends on.
+
+`performPick` and `performRegionPick` read the pick texture of the last frame drawn, which is the picture on screen, so they answer on an idle view.
+
+The bodies are compared at each refresh, which costs CPU time that grows with the number of bodies. On an M4 MacBook Air an idle view cost 2.5 to 4 ms of CPU a second at 60 refreshes with three bodies and 7 to 16 ms with 2000, against 45 to 98 ms for drawing the three-body scene at every refresh. A getter that builds new bodies on every read gives them new generations each time, so such a view draws every refresh and TAA never accumulates; it already uploaded every buffer again each frame.
+
+A host that drives a `ViewportRenderer` from its own `MTKView` gets the same behaviour from every call of `draw(in:)`, its `draw()` and `setNeedsDisplay` calls included: a call with nothing new draws nothing. Set `drawsOnlyOnChanges = false` for every call to draw, which a wrapper that adds its own passes to the same drawable after `draw(in:)` needs: a skipped call leaves that drawable without the viewport in it.
+
+#### `drawsOnlyOnChanges`
+
+```swift
+@Published public var drawsOnlyOnChanges: Bool
+```
+
+Starts at `configuration.drawsOnlyOnChanges` (`true`). With `false` the view draws a frame at every refresh, as it did before issue #303: for a host that measures frame times, or that wants a frame per refresh. Off-screen renders ignore it.
+
+#### `setNeedsRedraw()`
+
+```swift
+public func setNeedsRedraw()
+```
+
+Asks the live view for one frame (and restarts TAA), for a change the library cannot see. Published properties, the bodies behind the binding and heightfield edits are seen without it.
+
+```swift
+controller.setNeedsRedraw()   // something outside the viewport's inputs changed
+controller.drawsOnlyOnChanges = false   // or draw at every refresh
+```
 
 ### Camera Control
 

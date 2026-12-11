@@ -7,6 +7,12 @@ import Combine
 import Foundation
 import simd
 
+#if os(macOS)
+    import AppKit
+#elseif os(iOS) || os(visionOS)
+    import UIKit
+#endif
+
 /// Observable controller managing viewport state and interactions.
 ///
 /// ViewportController is the main interface for controlling the viewport.
@@ -270,9 +276,8 @@ public final class ViewportController: ObservableObject {
 
     /// Whether progressive idle accumulation is enabled.
     ///
-    /// Requires `enableTAA`. When the camera is still, history weight grows as
-    /// `N/(N+1)` rather than the fixed `taaBlendFactor`, giving unbounded
-    /// supersampling. Disabled by default.
+    /// Requires `enableTAA`. While nothing in the picture changes, history weight grows as
+    /// `N/(N+1)` rather than the fixed `taaBlendFactor`, up to 256 frames. Disabled by default.
     @Published public var enableProgressiveAccumulation: Bool = false
 
     // MARK: - Pick Settings (runtime-tunable)
@@ -439,8 +444,48 @@ public final class ViewportController: ObservableObject {
     /// Where the power state comes from; the renderer reads the thermal state from it too.
     let powerState: SystemPowerState
 
+    // MARK: - Drawing
+
+    /// Whether the live view draws a frame only when the picture has changed, adjustable live.
+    ///
+    /// Starts at `configuration.drawsOnlyOnChanges` (`true`). With `false` the view draws a frame
+    /// at every display refresh. See `docs/reference/Views.md#drawing-only-on-changes`.
+    @Published public var drawsOnlyOnChanges: Bool
+
+    /// Asks the live view for a frame, for a change the library cannot see.
+    ///
+    /// Published properties, the bodies behind the view's binding and heightfield edits are seen
+    /// without it.
+    public func setNeedsRedraw() {
+        redrawSignal.raise()
+    }
+
     private func applyLowPowerFrameRate() {
         cameraController.frameRateCap = activeLowPowerModeResponse?.maximumFramesPerSecond
+    }
+
+    /// The system notifications that ask for a new frame: the app or a window coming back, a
+    /// change of screen, and thermal pressure, which the tessellation governor reads.
+    nonisolated static var redrawNotifications: [Notification.Name] {
+        var names: [Notification.Name] = [ProcessInfo.thermalStateDidChangeNotification]
+        #if os(macOS)
+            names += [
+                NSApplication.didBecomeActiveNotification,
+                NSApplication.didChangeScreenParametersNotification,
+                NSWindow.didChangeOcclusionStateNotification,
+                NSWindow.didDeminiaturizeNotification,
+                NSWindow.didChangeScreenNotification,
+                NSWindow.didChangeBackingPropertiesNotification,
+            ]
+        #elseif os(iOS) || os(visionOS)
+            names += [
+                UIApplication.willEnterForegroundNotification,
+                UIApplication.didBecomeActiveNotification,
+                UIScene.willEnterForegroundNotification,
+                UIScene.didActivateNotification,
+            ]
+        #endif
+        return names
     }
 
     private func refreshPowerState() {
@@ -467,6 +512,7 @@ public final class ViewportController: ObservableObject {
     /// - Picking: `pickableKinds`, `pickFollowsDisplayMode`, `pickRadius`.
     /// - Quality and power: `renderingQuality`, `tessellationMaxFactor`, `adaptiveTessellation`,
     ///   `uniformTessellationFactor`, `lowPowerModeResponse`.
+    /// - Drawing: `drawsOnlyOnChanges`.
     /// - Depth of field and anti-aliasing: `enableDepthOfField`, `dofAperture`,
     ///   `dofFocalDistance`, `dofMaxBlurRadius`, `enableTAA`, `taaBlendFactor`.
     ///
@@ -481,6 +527,10 @@ public final class ViewportController: ObservableObject {
 
     /// Cancellables for Combine subscriptions.
     private var cancellables = Set<AnyCancellable>()
+
+    /// What the live renderer cannot learn by comparing values: this controller's published
+    /// changes, and what the renderer and the host say changed (`PictureState`).
+    let redrawSignal = RedrawSignal()
 
     /// Dynamic pivot strategy for automatic orbit center adjustment.
     ///
@@ -570,6 +620,7 @@ public final class ViewportController: ObservableObject {
         self.uniformTessellationFactor = configuration.uniformTessellationFactor
         self.lowPowerModeResponse = configuration.lowPowerModeResponse
         self.isLowPowerModeEnabled = false  // read below, once subscribed
+        self.drawsOnlyOnChanges = configuration.drawsOnlyOnChanges
 
         self.cameraController = CameraController(
             initialState: configuration.effectiveInitialCameraState)
@@ -604,6 +655,38 @@ public final class ViewportController: ObservableObject {
         cameraController.$isAnimating
             .sink { [weak self] animating in
                 self?.isAnimating = animating
+            }
+            .store(in: &cancellables)
+
+        // Every published change is a reason to draw again and to restart TAA (#303, #305),
+        // except the pick results: nothing draws them, and a host that picks on hover publishes
+        // them with every move. Taking those back, rather than listing what is drawn, covers a
+        // new property without a line here.
+        // The closures are `@Sendable` so that a host publishing off the main thread does not
+        // trap in them: the signal takes a raise from any thread.
+        objectWillChange
+            .sink { @Sendable [redrawSignal] _ in
+                redrawSignal.raise()
+            }
+            .store(in: &cancellables)
+        $pickResult.dropFirst()
+            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
+            .store(in: &cancellables)
+        $widgetPickResult.dropFirst()
+            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
+            .store(in: &cancellables)
+        $lastPickNDC.dropFirst()
+            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
+            .store(in: &cancellables)
+
+        // Notifications after which the screen may no longer show the last frame (#303). They
+        // change no picture, so TAA keeps its history; what a new screen or thermal state does
+        // change is seen as a new size or tessellation factor. Some are posted off the main
+        // thread.
+        let center = powerState.notificationCenter()
+        Publishers.MergeMany(Self.redrawNotifications.map { center.publisher(for: $0) })
+            .sink { @Sendable [redrawSignal] _ in
+                redrawSignal.present()
             }
             .store(in: &cancellables)
 

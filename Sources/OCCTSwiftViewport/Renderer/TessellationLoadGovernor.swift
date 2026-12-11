@@ -99,6 +99,11 @@ struct TessellationLoadGovernor: Sendable, Equatable {
     /// when there is no average yet: the middle of the hold band, so it moves the factor neither
     /// way.
     static let neutralLoad = (highLoad + lowLoad) / 2
+    /// Frames a factor below the maximum must hold before a view that draws only on changes
+    /// stops drawing (#303): two cooldowns, so a step that was due has been taken.
+    static let settledFrames = 2 * cooldownFrames
+    /// The most frames drawn after a change for a factor that never holds.
+    static let maximumSettlingFrames = 20 * cooldownFrames
 
     /// The factor to tessellate with this frame; `nil` until the first step.
     private(set) var factor: Float?

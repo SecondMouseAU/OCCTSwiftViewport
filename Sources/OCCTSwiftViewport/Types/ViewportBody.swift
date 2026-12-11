@@ -27,6 +27,10 @@ protocol InPlaceBodyContent: AnyObject, Sendable {
 
     /// Changes whenever `contentBounds` changes, and may change more often.
     var boundsVersion: UInt64 { get }
+
+    /// Changes whenever what the content draws changes. The live renderer reads it to know that a
+    /// frame is due, since an edit through the handle publishes nothing (`PictureState`).
+    var version: UInt64 { get }
 }
 
 /// Render-time layering for a body.
