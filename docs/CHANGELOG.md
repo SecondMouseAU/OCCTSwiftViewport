@@ -4,6 +4,60 @@ All notable changes to OCCTSwiftViewport are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.7] - 2026-12-12
+
+Spends less battery. A still view now draws nothing, Low Power Mode holds the live view back, and
+rendering quality and tessellation change on a live controller. **Two defaults change; read "Changed"
+before upgrading.** Nothing is source-incompatible.
+
+### Changed (read before upgrading)
+- **The live view draws only when something changes** (#303), on by default. A still viewport takes no
+  drawable and encodes no frames; a camera move, a published controller property, a body changed behind
+  the view's binding, a heightfield edit, a new size or a new appearance draws again, and TAA and
+  progressive accumulation run to the end. `ViewportConfiguration.drawsOnlyOnChanges` and
+  `ViewportController.drawsOnlyOnChanges` turn it off, and `ViewportController.setNeedsRedraw()` asks for
+  a frame. A host that calls `draw()` on its own `MTKView` gets the same behaviour, and **one that adds
+  its own passes to the drawable after `draw(in:)` must turn it off**. Off-screen renders are unchanged.
+- **The live view holds itself back in Low Power Mode** (#290), on by default: at most 30 frames per
+  second, `.standard` quality (no tessellation or mesh shaders), and no shadows or ambient occlusion,
+  without changing any setting, so leaving Low Power Mode draws as before. MSAA and silhouettes are kept,
+  and off-screen renders are not affected. Opt out with `lowPowerModeResponse = nil` on the configuration
+  or the controller, or pass your own `LowPowerModeResponse`.
+- A still view with TAA holds the picture it converged to instead of blending the last jitter sample into
+  it. TAA is off by default.
+- `ViewportRenderer.effectiveRenderingQuality` follows the live quality, the Low Power Mode response and
+  `debugDisableTessellation`; it used to be fixed at creation.
+
+### Added
+- **Rendering quality and tessellation change on a live controller** (#290). `ViewportController`
+  publishes `renderingQuality`, `tessellationMaxFactor`, `adaptiveTessellation` and
+  `uniformTessellationFactor`. Quality and the maximum factor are down-only: they can go below the values
+  the controller was created with and come back, with no pipeline build.
+- `LowPowerModeResponse`, and on `ViewportController` `lowPowerModeResponse`, `isLowPowerModeEnabled`,
+  `activeLowPowerModeResponse` and `effectivePreferredFramesPerSecond` (#290).
+- `drawsOnlyOnChanges` (configuration and controller) and `ViewportController.setNeedsRedraw()` (#303).
+
+### Fixed
+- TAA and progressive accumulation start again after any change of the picture (#305). In 1.3.6 only a
+  camera move, an animation, an edited heightfield or a resize restarted them, so any other change under
+  a still camera was blended into the old picture, for hundreds of frames with progressive accumulation.
+
+### Not verified
+- Drawing only on changes was checked by hand on an iPhone 15 Pro with a static scene, and not against the
+  display link of a Mac, an iPad or a Vision Pro. Body, setting and heightfield changes on an idle view,
+  and TAA, rest on the tests.
+- The Low Power Mode response was never observed on a device in Low Power Mode: the tests inject the power
+  state. No energy was measured for either change.
+
+### Docs and demo
+- `docs/reference/Power.md` (new) records what a live viewport costs on a battery and what each setting
+  that draws less saves, measured on an iPhone 15 Pro and an iPad Pro (M2) with 1.3.6 (#300). The
+  benchmark app is `Examples/PowerBench`.
+- The README and the getting-started guide install `OCCTSwiftTools` from OCCTSwiftInteraction, not from
+  this package, and give the OCCT xcframework's real download size.
+- `Examples/MetalDemo` moves to OCCTSwift 4.0.1 and OCCTSwiftInteraction 3.0.0, and `project.yml` takes
+  the same pins by URL (#268). No library change.
+
 ## [1.3.6] - 2026-12-07
 
 Makes a heightfield's skirt about a tenth as costly, and lets the edge line style, the silhouettes, the

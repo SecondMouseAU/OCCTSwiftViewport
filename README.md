@@ -54,7 +54,7 @@ For the viewport alone:
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftViewport.git", from: "1.3.6")
+    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftViewport.git", from: "1.3.7")
 ],
 targets: [
     .target(
@@ -72,7 +72,7 @@ xcframework on the first resolve (about 150 MB to download, 600 MB unpacked), an
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftViewport.git", from: "1.3.6"),
+    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftViewport.git", from: "1.3.7"),
     .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", from: "4.0.1"),
     .package(url: "https://github.com/SecondMouseAU/OCCTSwiftInteraction.git", from: "3.0.0"),
 ],

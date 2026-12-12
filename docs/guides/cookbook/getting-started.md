@@ -26,7 +26,7 @@ In `Package.swift` (or via Xcode's package manager UI):
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftViewport.git", from: "1.3.6"),
+    .package(url: "https://github.com/SecondMouseAU/OCCTSwiftViewport.git", from: "1.3.7"),
 ],
 targets: [
     .target(

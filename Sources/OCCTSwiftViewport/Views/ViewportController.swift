@@ -377,6 +377,11 @@ public final class ViewportController: ObservableObject {
     /// ``effectiveRenderingQuality`` is what is drawn. Shadows, picks and highlights follow the
     /// surface drawn, and `OffscreenRenderOptions(matching:width:height:)` takes the lower of
     /// this and the created quality. See `ViewportConfiguration.renderingQuality`.
+    ///
+    /// ```swift
+    /// // Draw without tessellation from the next frame.
+    /// controller.renderingQuality = .standard
+    /// ```
     @Published public var renderingQuality: RenderingQuality
 
     /// Maximum tessellation factor, adjustable live: down from
@@ -415,6 +420,13 @@ public final class ViewportController: ObservableObject {
     /// cap on the frames drawn, the view's frame rate and the camera's animation timer; none of
     /// the controller's settings change, so leaving Low Power Mode, or setting this to `nil`,
     /// restores them. Off-screen renders ignore it. See `LowPowerModeResponse`.
+    ///
+    /// ```swift
+    /// // In Low Power Mode, cap the frame rate and keep shadows and ambient occlusion.
+    /// controller.lowPowerModeResponse = LowPowerModeResponse(maximumFramesPerSecond: 30)
+    /// // Or opt out altogether.
+    /// controller.lowPowerModeResponse = nil
+    /// ```
     @Published public var lowPowerModeResponse: LowPowerModeResponse? {
         didSet { applyLowPowerFrameRate() }
     }
@@ -450,12 +462,22 @@ public final class ViewportController: ObservableObject {
     ///
     /// Starts at `configuration.drawsOnlyOnChanges` (`true`). With `false` the view draws a frame
     /// at every display refresh. See `docs/reference/Views.md#drawing-only-on-changes`.
+    ///
+    /// ```swift
+    /// // A host that adds its own passes to the view's drawable after `draw(in:)`.
+    /// controller.drawsOnlyOnChanges = false
+    /// ```
     @Published public var drawsOnlyOnChanges: Bool
 
     /// Asks the live view for a frame, for a change the library cannot see.
     ///
     /// Published properties, the bodies behind the view's binding and heightfield edits are seen
     /// without it.
+    ///
+    /// ```swift
+    /// // Something outside the library changed what the frame should show.
+    /// controller.setNeedsRedraw()
+    /// ```
     public func setNeedsRedraw() {
         redrawSignal.raise()
     }
