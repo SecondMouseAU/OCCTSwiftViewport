@@ -595,6 +595,8 @@ final class HeightfieldRenderCache {
                     max($0, Heightfield.latticePixelsRange.lowerBound),
                     Heightfield.latticePixelsRange.upperBound)
         }
+        // The last frame's plan buffers go back once this frame has completed.
+        planPool.releaseHeld(after: commandBuffer)
         var entries: [Entry] = []
         var active = Set<String>()
         var objectIndex: UInt32 = 0
@@ -1206,7 +1208,8 @@ final class HeightfieldGPU {
                     }
                     offset += group.count * stride
                 }
-                pool.release(buffer, after: commandBuffer)
+                // Held past this frame: its pick pass reads them (#304).
+                pool.hold(buffer)
             }
         }
         var skirtPlan: HeightfieldSkirtPlan?

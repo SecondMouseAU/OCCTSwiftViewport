@@ -18,7 +18,7 @@ struct Lever: Sendable {
     var silhouettes = true
     var taa = false
     var shadowMapSize = 2048
-    /// `false` turns picking off, which drops the pick pass every frame draws.
+    /// `false` turns picking off. Since #304 a frame draws no pick pass either way.
     var picking = true
     /// The heightfield's widest mesh cell on screen, in pixels.
     var meshCellPixels: Float = Heightfield.defaultMeshCellPixels

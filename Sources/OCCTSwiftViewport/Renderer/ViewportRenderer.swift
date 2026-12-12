@@ -595,6 +595,21 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// overlapping region picks does not leave several full-screen readbacks allocated. Internal
     /// so tests can check reuse.
     lazy var pickReadbackPool = FrameBufferPool(device: device, maxRetainedBytes: 1 << 20)
+
+    /// The pick pass of the last committed frame, encoded when a pick asks for it (#304).
+    private struct FramePickPass {
+        /// What that frame drew from: its bodies' buffers, uniforms, pick rules and arcs.
+        let bodies: [PickPassBody]
+        let frame: PickPassFrame
+        let width: Int
+        let height: Int
+        /// Whether the pick texture holds this pass.
+        var isDrawn = false
+    }
+    /// `nil` before the first frame, and with picking disabled.
+    private var framePickPass: FramePickPass?
+    /// How many pick passes have been encoded; exposed for tests.
+    private(set) var pickPassesEncoded = 0
     /// Maps objectIndex → bodyID, rebuilt each frame.
     private var currentIndexMap: [Int: String] = [:]
     /// Maps bodyID → PickLayer, rebuilt each frame.
@@ -2289,6 +2304,9 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         var frameArcQuadBuffer: MTLBuffer?
         var frameArcLineBuffer: MTLBuffer?
 
+        // The last frame's arc buffers go back once this frame has completed.
+        arcBufferPool.releaseHeld(after: commandBuffer)
+
         /// Draws one of this frame's sampled arcs; the caller sets the depth-stencil state.
         func encodeArc(_ d: FrameArcDraw) {
             var uniforms = makeUniforms()
@@ -2340,7 +2358,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 let arcBuf = arcBufferPool.acquire(
                     byteCount: arcVerts.count * MemoryLayout<Float>.size)
             {
-                arcBufferPool.release(arcBuf, after: commandBuffer)
+                arcBufferPool.hold(arcBuf)
                 frameArcLineBuffer = arcBuf
                 arcVerts.withUnsafeBytes { raw in
                     arcBuf.contents().copyMemory(from: raw.baseAddress!, byteCount: raw.count)
@@ -2349,7 +2367,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     let quadBuf = arcBufferPool.acquire(
                         byteCount: arcQuadVerts.count * MemoryLayout<Float>.size)
                 {
-                    arcBufferPool.release(quadBuf, after: commandBuffer)
+                    arcBufferPool.hold(quadBuf)
                     arcQuadVerts.withUnsafeBytes { raw in
                         quadBuf.contents().copyMemory(from: raw.baseAddress!, byteCount: raw.count)
                     }
@@ -2695,41 +2713,32 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // =========================================================
         // Pass 2: 1x Pick pass (RG32Uint, no MSAA)
         // =========================================================
-        // Encoded by `RendererSharedSetup.encodePickPass`, which OffscreenRenderer's pick shares.
-        let pickingEnabled = controller.configuration.pickingConfiguration.isEnabled
-        if pickingEnabled {
-            let w = Int(drawableSize.width)
-            let h = Int(drawableSize.height)
-            pickTextureManager.ensureSize(width: w, height: h)
-            ensurePickDepthTexture(width: w, height: h)
-
-            if let pickTex = pickTextureManager.texture, let pickDepth = pickDepthTexture,
-                let pickEncoder = commandBuffer.makeRenderCommandEncoder(
-                    descriptor: RendererSharedSetup.makePickPassDescriptor(
-                        color: pickTex, depth: pickDepth))
-            {
-                RendererSharedSetup.encodePickPass(
-                    encoder: pickEncoder,
-                    bodies: frameVisibleBodies.map {
+        // Not encoded here (#304): only a pick reads it. The frame keeps what it draws from, and
+        // `currentPickTexture()` encodes it through `RendererSharedSetup.encodePickPass`, which
+        // OffscreenRenderer's pick shares, at most once per frame.
+        var pickPass: FramePickPass?
+        if controller.configuration.pickingConfiguration.isEnabled {
+            let pickUniforms = makeUniforms()
+            pickPass = FramePickPass(
+                bodies: frameVisibleBodies.map {
+                    PickPassBody(
+                        body: $0.body, objectIndex: $0.objectIndex,
+                        buffers: PickPassBuffers($0.buffers))
+                }
+                    + heightfieldEntries.map {
                         PickPassBody(
                             body: $0.body, objectIndex: $0.objectIndex,
-                            buffers: PickPassBuffers($0.buffers))
-                    }
-                        + heightfieldEntries.map {
-                            PickPassBody(
-                                body: $0.body, objectIndex: $0.objectIndex,
-                                buffers: PickPassBuffers(), heightfield: $0.draw)
-                        },
-                    frame: PickPassFrame(
-                        pipelines: pickPipelines, depthState: depthState,
-                        overlayDepthState: overlayDepthState, stamping: pickStamping,
-                        useMeshShaders: useMeshShaders, useTessellation: useTessellation,
-                        edgeConfiguration: frameEdgeConfig, viewportSize: edgeViewportSize,
-                        contentScale: pickContentScale, arcs: frameArcDraws,
-                        arcLineBuffer: frameArcLineBuffer, arcQuadBuffer: frameArcQuadBuffer,
-                        makeUniforms: makeUniforms))
-                pickEncoder.endEncoding()
-            }
+                            buffers: PickPassBuffers(), heightfield: $0.draw)
+                    },
+                frame: PickPassFrame(
+                    pipelines: pickPipelines, depthState: depthState,
+                    overlayDepthState: overlayDepthState, stamping: pickStamping,
+                    useMeshShaders: useMeshShaders, useTessellation: useTessellation,
+                    edgeConfiguration: frameEdgeConfig, viewportSize: edgeViewportSize,
+                    contentScale: pickContentScale, arcs: frameArcDraws,
+                    arcLineBuffer: frameArcLineBuffer, arcQuadBuffer: frameArcQuadBuffer,
+                    makeUniforms: { pickUniforms }),
+                width: Int(drawableSize.width), height: Int(drawableSize.height))
         }
 
         // =========================================================
@@ -3002,6 +3011,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             drawnPicture = nil
         }
         commandBuffer.commit()
+        framePickPass = pickPass
         return true
     }
 
@@ -3608,7 +3618,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     public func performPick(
         at pixel: SIMD2<Int>, completion: @escaping @Sendable (PickResult?) -> Void
     ) {
-        guard let pickTexture = pickTextureManager.texture else {
+        guard let pickTexture = currentPickTexture() else {
             completion(nil)
             return
         }
@@ -3629,6 +3639,38 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 texture: pickTexture,
                 completion: completion)
         }
+    }
+
+    /// The pick ID texture holding the last frame: draws that frame's pick pass into it first if
+    /// no pick has since the frame (#304). `nil` before the first frame, with picking disabled, or
+    /// if the pass cannot be encoded.
+    ///
+    /// The pass goes in a command buffer of its own, committed before the caller's blit on the
+    /// same queue, and before any later frame, which may rewrite what it reads.
+    private func currentPickTexture() -> MTLTexture? {
+        guard let pass = framePickPass else { return nil }
+        if pass.isDrawn { return pickTextureManager.texture }
+        pickTextureManager.ensureSize(width: pass.width, height: pass.height)
+        ensurePickDepthTexture(width: pass.width, height: pass.height)
+        guard let texture = pickTextureManager.texture, let depth = pickDepthTexture,
+            let commandBuffer = commandQueue.makeCommandBuffer(),
+            let encoder = commandBuffer.makeRenderCommandEncoder(
+                descriptor: RendererSharedSetup.makePickPassDescriptor(
+                    color: texture, depth: depth))
+        else { return nil }
+        RendererSharedSetup.encodePickPass(
+            encoder: encoder, bodies: pass.bodies, frame: pass.frame)
+        encoder.endEncoding()
+        commandBuffer.addCompletedHandler { @Sendable [weak self] buffer in
+            // A pass the GPU did not run (a lost device, work refused in the background) is
+            // drawn again by the next pick.
+            guard buffer.status == .error else { return }
+            Task { @MainActor in self?.framePickPass?.isDrawn = false }
+        }
+        commandBuffer.commit()
+        framePickPass?.isDrawn = true
+        pickPassesEncoded += 1
+        return texture
     }
 
     /// Exact 1x1 pixel pick (original implementation).
@@ -3852,7 +3894,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         decode: @escaping @Sendable (RegionReadback) -> [Output],
         completion: @escaping @Sendable ([Output]) -> Void
     ) {
-        guard let pickTexture = pickTextureManager.texture else {
+        guard let pickTexture = currentPickTexture() else {
             completion([])
             return
         }

@@ -5,7 +5,7 @@ parent: API Reference
 
 # Picking & Selection
 
-OCCTSwiftViewport provides two complementary picking paths. The **GPU pick path** resolves a single primitive per pixel from a dedicated RG32Uint pick-ID texture rendered each frame; it is fast and automatic, delivering a `PickResult` to `ViewportController.pickResult`. The **CPU raycast path** (`SceneRaycast`) performs broadphase AABB culling followed by Möller–Trumbore triangle intersection; it is distance-aware and useful when you need the world-space hit point independently of the GPU readback.
+OCCTSwiftViewport provides two complementary picking paths. The **GPU pick path** resolves a single primitive per pixel from a dedicated RG32Uint pick-ID texture of the frame last drawn, rendered when something picks; it is fast and automatic, delivering a `PickResult` to `ViewportController.pickResult`. The **CPU raycast path** (`SceneRaycast`) performs broadphase AABB culling followed by Möller–Trumbore triangle intersection; it is distance-aware and useful when you need the world-space hit point independently of the GPU readback.
 
 `PickResultFilter` sits on top of the GPU path as a composable predicate that accepts or rejects a decoded `PickResult` before it reaches your code. `Ray` and `ProjectionUtility` are shared utilities used by both paths and by measurement code.
 
@@ -84,7 +84,15 @@ The CPU keeps the texel as one `UInt64`, `pickValue = G << 32 | R` (Metal lays t
 
 For face picks the primitive ID is always the **input triangle index**, on every rendering quality: the standard pipeline uses `[[primitive_id]]`, the tessellated pipeline (`.enhanced`) uses the patch ID (one PN patch per input triangle), and the mesh-shader pipeline (`.maximum` on Apple9+ GPUs) passes the global triangle index as per-primitive data, the same for every sub-triangle of a subdivided input triangle (#175). Before v1.2.3 the tessellated path reported the B-Rep face index and the mesh-shader path a meshlet-local index (0–63).
 
-### Limits
+### When the pass is drawn
+
+The live viewport draws the pick pass when a pick asks for it, not with every frame (#304; before 1.3.8 it was drawn with every frame). A frame keeps what the pass would draw from: its camera, the bodies' GPU buffers, transforms, tessellation, clip planes and pick rules. The first `performPick` or `performRegionPick` after that frame draws the pass, and every later pick of the same frame reads the texture it left. So a pick answers for the frame last drawn, as before, even if the app has since changed the bodies or the camera and no frame has drawn yet, and picking on every pointer move costs one pass per frame drawn at most.
+
+What it costs: the first pick of a frame waits for the pass as well as for the readback, and encodes it on the main thread. A view nobody is picking in does neither. `OffscreenRenderer.renderPickMap(bodies:options:)` is unchanged.
+
+---
+
+## Limits
 
 | Limit | Value |
 |-------|-------|
@@ -104,7 +112,7 @@ The pick target is twice as wide as it was:
 | 1920 × 1080 | 8.3 MB | 16.6 MB |
 | 3840 × 2160 | 33.2 MB | 66.4 MB |
 
-It is a `.private` texture rendered in its own 1× pass (no MSAA), next to a `depth32Float` attachment of the same size, so the pick pass's tile (imageblock) footprint is 8 bytes per pixel for its single color attachment (4 before), well inside the per-pixel render-target budget of every Apple GPU family. Writing it costs one extra 4-byte store per pixel of pick-pass overdraw, and a single-pixel pick reads back 8 bytes instead of 4. Region and neighborhood readbacks double the same way (rows are padded to 256 bytes, so a 64-pixel-wide row is 512 bytes, not 256). Picking is off by default, and none of this is allocated or drawn until `PickingConfiguration.isEnabled` is set. Measured on an Apple Silicon Mac at 2048 × 2048 with 40 spheres, the whole pick pass adds roughly 2–4 ms per frame, and the move from R32Uint to RG32Uint changed it by about 1 ms, within run-to-run noise.
+It is a `.private` texture rendered in its own 1× pass (no MSAA), next to a `depth32Float` attachment of the same size, so the pick pass's tile (imageblock) footprint is 8 bytes per pixel for its single color attachment (4 before), well inside the per-pixel render-target budget of every Apple GPU family. Writing it costs one extra 4-byte store per pixel of pick-pass overdraw, and a single-pixel pick reads back 8 bytes instead of 4. Region and neighborhood readbacks double the same way (rows are padded to 256 bytes, so a 64-pixel-wide row is 512 bytes, not 256). With `PickingConfiguration.isEnabled` off, none of this is ever allocated or drawn; with it on, the live viewport allocates the textures at the first pick and draws the pass only for a frame that is picked ([When the pass is drawn](#when-the-pass-is-drawn)). Measured on an Apple Silicon Mac at 2048 × 2048 with 40 spheres, the whole pick pass adds roughly 2–4 ms to a frame it is drawn for, and the move from R32Uint to RG32Uint changed it by about 1 ms, within run-to-run noise.
 
 ### Properties
 
@@ -305,7 +313,7 @@ controller.pickableKinds = [.edge]     // the user chose "edges"
 controller.pickableKinds = Set(PrimitiveKind.allCases)   // back to the default
 ```
 
-The pick pass writes the pick texture on every frame drawn, from the values it reads then, and `performPick` reads that texture. A view that [draws only on changes](Views.md#drawing-only-on-changes) draws a frame for every change that alters the pick texture, so a pick on an idle view reads the picture on screen. So a change to `pickableKinds` or `pickFollowsDisplayMode` applies to the first pick taken after the next frame is drawn: in a running `MetalViewportView` that is the next display refresh, a few milliseconds, and in a headless use the next `renderHeadlessBGRA`. A pick taken in between reads the previous frame, except that the `pickRadius` neighbourhood choice already filters by the new set, since it runs at the pick. `pickRadius` is not baked into the texture, so it applies at once. A change to `pickFollowsDisplayMode` also decides which arcs the frame samples for the pick, because the arc sampling and the pass share one `PickStampRules`, so there is no frame in which the arcs are sampled one way and stamped the other.
+Each frame drawn fixes what its pick pass would write, from the values it reads then, and a pick reads that. A view that [draws only on changes](Views.md#drawing-only-on-changes) draws a frame for every change that alters the pick texture, so a pick on an idle view reads the picture on screen. So a change to `pickableKinds` or `pickFollowsDisplayMode` applies to the first pick taken after the next frame is drawn: in a running `MetalViewportView` that is the next display refresh, a few milliseconds, and in a headless use the next `renderHeadlessBGRA`. A pick taken in between reads the previous frame, except that the `pickRadius` neighbourhood choice already filters by the new set, since it runs at the pick. `pickRadius` is not baked into the texture, so it applies at once. A change to `pickFollowsDisplayMode` also decides which arcs the frame samples for the pick, because the arc sampling and the pass share one `PickStampRules`, so there is no frame in which the arcs are sampled one way and stamped the other.
 
 A controller that never changes them picks exactly as one did before they were live, and one created with a value picks as one that was changed to it: the live properties are the creation-time ones, seeded from the configuration. `configuration` keeps the values the controller was created with. `PickingConfiguration.isEnabled` is not live: it decides whether the pass and its texture exist, so a controller made with picking off has none, and one made with it on keeps it. `selectionFilter` has always been a plain property.
 

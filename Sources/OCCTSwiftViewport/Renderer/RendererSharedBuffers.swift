@@ -300,6 +300,8 @@ final class FrameBufferPool: @unchecked Sendable {
     private let maxRetainedBytes: Int
     private let lock = NSLock()
     private var free: [MTLBuffer] = []
+    /// Buffers of the last frame, kept out of `free` until the next one (`hold(_:)`).
+    private var held: [MTLBuffer] = []
     private(set) var allocatedCount = 0
 
     init(device: MTLDevice, maxRetainedBytes: Int = .max) {
@@ -344,5 +346,27 @@ final class FrameBufferPool: @unchecked Sendable {
     /// Releases `buffer` when `commandBuffer` completes.
     func release(_ buffer: MTLBuffer, after commandBuffer: MTLCommandBuffer) {
         commandBuffer.addCompletedHandler { [self] _ in release(buffer) }
+    }
+
+    /// Keeps `buffer` out of the pool past its own frame, for a reader that comes after it: a
+    /// frame's pick pass is encoded when a pick asks for it, which may be after the frame has
+    /// completed (#304). `releaseHeld(after:)` gives it back.
+    func hold(_ buffer: MTLBuffer) {
+        lock.lock()
+        defer { lock.unlock() }
+        held.append(buffer)
+    }
+
+    /// Releases the held buffers when `commandBuffer`, the next frame's, completes.
+    ///
+    /// Call it before that frame acquires any. By then every reader of the held buffers has
+    /// completed, since it was committed before `commandBuffer` on the same queue.
+    func releaseHeld(after commandBuffer: MTLCommandBuffer) {
+        lock.lock()
+        let retiring = held
+        held = []
+        lock.unlock()
+        guard !retiring.isEmpty else { return }
+        commandBuffer.addCompletedHandler { [self] _ in retiring.forEach(release) }
     }
 }

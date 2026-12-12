@@ -891,7 +891,7 @@ Optional filter constraining the user-geometry pick stream. A pick that fails th
 @Published public var pickableKinds: Set<PrimitiveKind>
 ```
 
-The kinds the pick pass writes, adjustable live. Starts at `configuration.pickingConfiguration.pickableKinds` (every kind). Set it from the app's own face / edge / vertex choice, separately from the display mode, and the next pick returns that kind: with `[.face]`, a pixel on an edge's pick band returns the face under it; set back to all three and it returns the edge. The pick texture is rewritten by each frame, so the change is read from the next frame drawn, which in a running view is the next display refresh. A pick taken before that frame reads the last one, except that the `pickRadius` neighbourhood choice already filters by the new set. See [Picking: Picking one kind](Picking.md#picking-one-kind).
+The kinds the pick pass writes, adjustable live. Starts at `configuration.pickingConfiguration.pickableKinds` (every kind). Set it from the app's own face / edge / vertex choice, separately from the display mode, and the next pick returns that kind: with `[.face]`, a pixel on an edge's pick band returns the face under it; set back to all three and it returns the edge. A pick reads the frame last drawn, so the change is read from the next frame drawn, which in a running view is the next display refresh. A pick taken before that frame reads the last one, except that the `pickRadius` neighbourhood choice already filters by the new set. See [Picking: Picking one kind](Picking.md#picking-one-kind).
 
 #### `pickFollowsDisplayMode`
 

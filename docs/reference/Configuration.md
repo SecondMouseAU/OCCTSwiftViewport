@@ -1186,7 +1186,7 @@ config.viewCubePosition = .topTrailing
 
 ## PickingConfiguration
 
-`PickingConfiguration` controls whether the GPU-accelerated pick-ID texture is allocated and written each frame. When disabled, the second color attachment is not used and no GPU picking results are produced; `ViewportController.pickResult` will never fire.
+`PickingConfiguration` controls whether the GPU-accelerated pick-ID texture is allocated and written. The live viewport does both when something picks, not with every frame ([Picking: When the pass is drawn](Picking.md#when-the-pass-is-drawn)). When disabled, the second color attachment is not used and no GPU picking results are produced; `ViewportController.pickResult` will never fire.
 
 `isEnabled` is fixed with the controller. `pickRadius`, `followsDisplayMode` and `pickableKinds` are its starting values: the controller's own `pickRadius`, `pickFollowsDisplayMode` and `pickableKinds` start from them and can change while the viewport runs ([Picking: Changing the pick settings while the viewport runs](Picking.md#changing-the-pick-settings-while-the-viewport-runs)).
 

@@ -178,6 +178,29 @@ public struct ViewportBody: Identifiable, Sendable {
         didSet { geometryDidChange() }
     }
 
+    /// This body with every array empty, for a renderer that holds on to a body after its frame
+    /// (#304): a copy that kept them would make the app's next in-place edit copy the array.
+    ///
+    /// Its geometry, and so its bounds, are not the body's; only placement, appearance and pick
+    /// settings are.
+    var withoutGeometryArrays: ViewportBody {
+        var slim = self
+        slim.vertexData = []
+        slim.indices = []
+        slim.edges = []
+        slim.arcs = []
+        slim.faceIndices = []
+        slim.edgeIndices = []
+        slim.vertices = []
+        slim.vertexIndices = []
+        slim.vertexColors = []
+        slim.triangleStyles = []
+        slim.edgeColors = []
+        slim.meshPositions = []
+        slim.meshNormals = []
+        return slim
+    }
+
     /// Takes a fresh generation after a geometry field changed (not called during `init`).
     private mutating func geometryDidChange() {
         generation = Self.nextGeneration()
