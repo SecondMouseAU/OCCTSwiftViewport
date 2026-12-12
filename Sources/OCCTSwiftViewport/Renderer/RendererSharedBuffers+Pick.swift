@@ -71,6 +71,8 @@ extension RendererSharedBuffers {
             // A hidden arc is for the pick pass alone, which stamps pickable bodies only.
             guard isDrawn || (includeHidden && entry.body.isPickable) else { continue }
             let mvp = viewProjection * entry.body.transform
+            // What a draw keeps of the body: it outlives the frame, for the pick pass.
+            let drawnBody = entry.body.withoutGeometryArrays
             for (arcIndex, arc) in entry.body.arcs.enumerated() {
                 let segments = ArcSampling.segmentCount(
                     arc: arc, mvp: mvp, viewportSize: viewportSize)
@@ -91,7 +93,7 @@ extension RendererSharedBuffers {
                 if count > 0 {
                     sampled.draws.append(
                         SampledArcDraw(
-                            body: entry.body, objectIndex: entry.objectIndex, arcIndex: arcIndex,
+                            body: drawnBody, objectIndex: entry.objectIndex, arcIndex: arcIndex,
                             start: start, count: count, quadStart: quadStart,
                             quadCount: quadCount, isDrawn: isDrawn))
                 }

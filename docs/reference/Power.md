@@ -68,7 +68,9 @@ Also measured, and left out:
   library has no setting for it.
 - **Picking off** saves 1 to 19% per frame and 19 to 26% of the CPU encoding time of the 1000-body
   scene with no visible change, but it removes picking. The saving points at a change that would lose
-  nothing: the pick pass is encoded with every frame, whether or not anything picks.
+  nothing: in 1.3.6 the pick pass was encoded with every frame, whether or not anything picked.
+  Since 1.3.8 it is encoded when something picks
+  ([#304](https://github.com/SecondMouseAU/OCCTSwiftViewport/issues/304)).
 
 ## Pause when idle
 

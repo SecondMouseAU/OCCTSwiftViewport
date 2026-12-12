@@ -346,3 +346,38 @@ final class FrameBufferPool: @unchecked Sendable {
         commandBuffer.addCompletedHandler { [self] _ in release(buffer) }
     }
 }
+
+/// The pooled buffers one frame drew from, held while anything may still read them.
+///
+/// The readers are the frame's command buffer and a pick pass encoded later from what the frame
+/// drew (#304). The last holder to let go returns the buffers to the pool.
+///
+/// Counted by reference, so it assumes nothing about the order command buffers complete in.
+///
+/// `@unchecked Sendable`: buffers are added only while the frame is encoded, before anything else
+/// holds the lease, and read again only by `deinit`.
+final class FrameBufferLease: @unchecked Sendable {
+
+    private let pool: FrameBufferPool
+    private var buffers: [MTLBuffer] = []
+
+    init(pool: FrameBufferPool) {
+        self.pool = pool
+    }
+
+    deinit {
+        buffers.forEach(pool.release)
+    }
+
+    /// A buffer of at least `byteCount` bytes from the pool, returned to it with the lease.
+    func acquire(byteCount: Int) -> MTLBuffer? {
+        guard let buffer = pool.acquire(byteCount: byteCount) else { return nil }
+        buffers.append(buffer)
+        return buffer
+    }
+
+    /// Holds the buffers until `commandBuffer`, which reads them, has completed.
+    func keep(until commandBuffer: MTLCommandBuffer) {
+        commandBuffer.addCompletedHandler { [self] _ in _ = self }
+    }
+}

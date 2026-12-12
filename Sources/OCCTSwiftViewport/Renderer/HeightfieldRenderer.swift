@@ -269,6 +269,8 @@ struct HeightfieldDrawPlan {
     var levelHistogram: [Int]
     /// The skirt's walls and base for this frame; `nil` for a field with no skirt.
     var skirt: HeightfieldSkirtPlan?
+    /// Holds `instanceBuffer` out of its pool while this plan may still be drawn from.
+    var lease: FrameBufferLease?
     var tileCount: Int { levelHistogram.reduce(0, +) }
 }
 
@@ -462,7 +464,7 @@ final class HeightfieldRenderCache {
     private var selectionMaskPipeline: HeightfieldPipeline?
     private var stencilPipelinesBySamples: [Int: HeightfieldPipeline] = [:]
     private(set) var states: [String: HeightfieldGPU] = [:]
-    private lazy var planPool = FrameBufferPool(device: device)
+    private(set) lazy var planPool = FrameBufferPool(device: device)
 
     /// Draws every tile at this level (tests).
     var forcedLevel: Int?
@@ -1194,9 +1196,12 @@ final class HeightfieldGPU {
         }
         let total = first
         var buffer: MTLBuffer?
+        // Leased, not released with the frame: the frame's pick pass reads it later (#304).
+        let lease = FrameBufferLease(pool: pool)
+        lease.keep(until: commandBuffer)
         if total > 0 {
             let stride = MemoryLayout<HeightfieldTileInstance>.stride
-            buffer = pool.acquire(byteCount: total * stride)
+            buffer = lease.acquire(byteCount: total * stride)
             if let buffer {
                 var offset = 0
                 for group in perLevel + perWall.flatMap({ $0 }) where !group.isEmpty {
@@ -1206,7 +1211,6 @@ final class HeightfieldGPU {
                     }
                     offset += group.count * stride
                 }
-                pool.release(buffer, after: commandBuffer)
             }
         }
         var skirtPlan: HeightfieldSkirtPlan?
@@ -1216,7 +1220,7 @@ final class HeightfieldGPU {
         }
         return HeightfieldDrawPlan(
             instanceBuffer: buffer, ranges: ranges, levelHistogram: perLevel.map(\.count),
-            skirt: skirtPlan)
+            skirt: skirtPlan, lease: lease)
     }
 
     /// The camera's plan: the tiles it sees, each at its level of detail.

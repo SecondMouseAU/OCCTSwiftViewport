@@ -178,6 +178,53 @@ public struct ViewportBody: Identifiable, Sendable {
         didSet { geometryDidChange() }
     }
 
+    /// This body with every array empty, for a renderer that holds on to a body after its frame
+    /// (#304): a copy that kept them would make the app's next in-place edit copy the array.
+    ///
+    /// Its geometry, and so its bounds, are not the body's; only placement, appearance and pick
+    /// settings are.
+    var withoutGeometryArrays: ViewportBody {
+        ViewportBody(withoutArraysOf: self)
+    }
+
+    /// An `init` runs no `didSet`, so this takes no generation: it runs for every body of every
+    /// frame.
+    private init(withoutArraysOf body: ViewportBody) {
+        id = body.id
+        generation = body.generation
+        triangleStylesGeneration = body.triangleStylesGeneration
+        edgeColorsGeneration = body.edgeColorsGeneration
+        inPlaceContent = body.inPlaceContent
+        vertexData = []
+        indices = []
+        edges = []
+        arcs = []
+        faceIndices = []
+        edgeIndices = []
+        vertices = []
+        vertexIndices = []
+        vertexColors = []
+        triangleStyles = []
+        edgeColors = []
+        meshPositions = []
+        meshNormals = []
+        vertexColorMode = body.vertexColorMode
+        vertexColorSpace = body.vertexColorSpace
+        edgeDrawRange = body.edgeDrawRange
+        edgeColorSpace = body.edgeColorSpace
+        color = body.color
+        roughness = body.roughness
+        metallic = body.metallic
+        material = body.material
+        pointRadius = body.pointRadius
+        primitiveKind = body.primitiveKind
+        isVisible = body.isVisible
+        isPickable = body.isPickable
+        renderLayer = body.renderLayer
+        pickLayer = body.pickLayer
+        transform = body.transform
+    }
+
     /// Takes a fresh generation after a geometry field changed (not called during `init`).
     private mutating func geometryDidChange() {
         generation = Self.nextGeneration()
