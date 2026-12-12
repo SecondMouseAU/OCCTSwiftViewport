@@ -183,6 +183,20 @@ struct LowPowerModeResponseTests {
         #expect(rig.live(frames: frames) == start)
     }
 
+    @Test("The default response keeps depth of field with silhouettes off (#295)")
+    func defaultKeepsDepthOfField() async throws {
+        var config = Scene.configuration()
+        config.enableSilhouettes = false
+        config.dofAperture = 0.5
+        config.dofMaxBlurRadius = 12
+        let rig = try #require(Scene.Rig(config))
+        await rig.power.setLowPower(true)
+        let sharp = try #require(rig.live())
+        rig.controller.enableDepthOfField = true
+        let blurred = try #require(rig.live())
+        #expect(Scene.differingPixels(blurred, sharp) > 0)
+    }
+
     @Test(
         "The quality cap draws and picks the lower quality",
         arguments: [RenderingQuality.enhanced, .maximum])

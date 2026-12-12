@@ -360,7 +360,7 @@ Whether temporal anti-aliasing is composited over the rendered frame.
 
 The history is of one picture: it starts again whenever anything the frame is drawn from changes (the camera, a body, a heightfield edit, a controller setting, the drawable's size, the background or the load governor's tessellation factor), and on every frame of a camera animation. A change under a still camera is therefore not blended into the old picture (issue #305). The pick results (`pickResult`, `widgetPickResult`, `lastPickNDC`) are not drawn and restart nothing.
 
-TAA works with every display mode and with SSAO and silhouettes on or off. When the SSAO/silhouette composite does not run (SSAO and silhouettes both off, or an `.unlit` or `.wireframe` display mode), the TAA output is copied to the drawable by a final pass of its own. Before that pass existed (issue #244) such a frame never reached the drawable: the view stayed blank and a headless readback held uninitialised memory.
+TAA works with every display mode and with SSAO and silhouettes on or off. When the SSAO/silhouette/depth-of-field composite does not run (all three off, or an `.unlit` or `.wireframe` display mode), the TAA output is copied to the drawable by a final pass of its own. Before that pass existed (issue #244) such a frame never reached the drawable: the view stayed blank and a headless readback held uninitialised memory.
 
 ---
 
@@ -565,7 +565,7 @@ Governs whether the GPU pick-ID texture is allocated and written, with what tole
 public var enableDepthOfField: Bool  // default: false
 ```
 
-Whether a post-process depth-of-field blur is applied.
+Whether a post-process depth-of-field blur is applied. It needs neither SSAO nor silhouettes (before 1.3.8, with both off, nothing was blurred). The controller's starting value; see [Views: `enableDepthOfField`](Views.md#enabledepthoffield).
 
 ---
 
@@ -928,7 +928,7 @@ What the live view holds back while the device is in Low Power Mode (#290). What
 | `maximumFramesPerSecond` | `30` | The most frames per second `MetalViewportView` and the camera's animation and inertia timer ask for. A lower `preferredFramesPerSecond` stays. iOS already limits a request for 120 to 60 in Low Power Mode, so on a ProMotion display this halves that again. |
 | `maximumRenderingQuality` | `.standard` | The most quality surfaces are drawn with. `.standard` stops tessellation and mesh shaders, so a `.enhanced` or `.maximum` viewport draws its input triangles, and picks them, while the response applies. |
 | `maximumTessellationFactor` | `nil` | The most any patch is subdivided, for adaptive and uniform factors alike, for a response that keeps tessellation on. No effect at `.standard`. As with `tessellationMaxFactor`, the hardware tessellator rounds a factor up to an even number. |
-| `disabledEffects` | `[.shadows, .ambientOcclusion]` | Effects left out: `.shadows` (`lightingConfiguration.shadowsEnabled`), `.ambientOcclusion` (`lightingConfiguration.enableSSAO`), `.silhouettes` (`enableSilhouettes`), `.temporalAntiAliasing` (`enableTAA`) and `.depthOfField` (`enableDepthOfField`). Depth of field is applied by the composite pass that ambient occlusion and silhouettes run, so leaving out both of those leaves it out too. The default keeps silhouettes and temporal anti-aliasing, and depth of field too unless silhouettes are off, since ambient occlusion is then what runs that pass. |
+| `disabledEffects` | `[.shadows, .ambientOcclusion]` | Effects left out: `.shadows` (`lightingConfiguration.shadowsEnabled`), `.ambientOcclusion` (`lightingConfiguration.enableSSAO`), `.silhouettes` (`enableSilhouettes`), `.temporalAntiAliasing` (`enableTAA`) and `.depthOfField` (`enableDepthOfField`). The default keeps silhouettes, depth of field and temporal anti-aliasing. |
 
 **How it applies.**
 
