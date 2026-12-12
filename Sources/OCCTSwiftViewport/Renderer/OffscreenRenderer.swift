@@ -922,8 +922,9 @@ public final class OffscreenRenderer: Sendable {
                 shadowParams2: shadowParams2, iblParams: iblParams)
         }
 
-        // SSAO / silhouette composite, gated as the live renderer gates it. It reads the main
-        // pass's colour from a single-sample intermediate and writes the final image to `resolve`.
+        // SSAO / silhouette composite, gated as the live renderer gates it, less depth of field,
+        // which the off-screen path has none of. It reads the main pass's colour from a
+        // single-sample intermediate and writes the final image to `resolve`.
         let displayMode = options.displayMode
         let compositeTargets: (color: MTLTexture, depth: MTLTexture)? =
             (lighting.enableSSAO || options.enableSilhouettes)
