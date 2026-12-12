@@ -20,7 +20,7 @@ state are a fair estimate of work saved. None of these figures is watts or batte
 energy figure here is CPU energy as the kernel bills it to the app.
 
 ## Topics
-- [Short answers](#short-answers) · [Recommended Low Power Mode default](#recommended-low-power-mode-default) · [Pause when idle](#pause-when-idle-worth-its-own-issue) · [Results](#results) · [Method](#method) · [Not measured](#not-measured)
+- [Short answers](#short-answers) · [Recommended Low Power Mode default](#recommended-low-power-mode-default) · [Pause when idle](#pause-when-idle) · [Results](#results) · [Method](#method) · [Not measured](#not-measured)
 
 ---
 
@@ -36,7 +36,8 @@ energy figure here is CPU energy as the kernel bills it to the app.
 - **The chosen response** (30 fps, standard quality, no shadows, no ambient occlusion; anti-aliasing
   and silhouettes kept) cuts GPU busy time per second by **58 to 70% below what Low Power Mode alone
   leaves**, and moves at most 0.08% of pixels by more than 16 levels.
-- **Pausing when idle** saves more than any of that and deserves its own issue.
+- **Pausing when idle** saves more than any of that. Since 1.3.7 the library does the equivalent by
+  default: see [Pause when idle](#pause-when-idle).
 
 ## Recommended Low Power Mode default
 
