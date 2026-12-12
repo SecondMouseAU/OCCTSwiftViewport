@@ -267,7 +267,7 @@ final class BenchRunner {
                 await pause(0.3)
             }
             await window(&result, renderer: renderer) {
-                self.pacedFrames(renderer: renderer, target: target, fps: lever.fps)
+                completed = self.pacedFrames(renderer: renderer, target: target, fps: lever.fps)
             }
         }
 
@@ -381,9 +381,11 @@ final class BenchRunner {
     /// A live view has three drawables, so its next frame waits while three are in flight, and the
     /// refreshes that pass meanwhile are dropped. Without that limit a scene the GPU cannot keep up
     /// with queues dozens of frames, and neither their times nor their count means anything.
+    ///
+    /// Returns `false` when a frame does not complete.
     private func pacedFrames(
         renderer: ViewportRenderer?, target: HeadlessRenderTargets?, fps: Int
-    ) {
+    ) -> Bool {
         let done = DispatchSemaphore(value: 0)
         var inFlight = 0
         if let renderer {
@@ -397,7 +399,7 @@ final class BenchRunner {
             if wait > 0 { usleep(useconds_t(wait * 1e6)) }
             if let renderer, let target {
                 if inFlight == 3 {
-                    guard done.wait(timeout: .now() + 5) == .success else { return }
+                    guard done.wait(timeout: .now() + 5) == .success else { return false }
                     inFlight -= 1
                 }
                 autoreleasepool { encode(renderer, targets: target) }
@@ -407,6 +409,7 @@ final class BenchRunner {
         }
         // Wait for the last frames, so that they do not run into the next measurement.
         while inFlight > 0, done.wait(timeout: .now() + 5) == .success { inFlight -= 1 }
+        return inFlight == 0
     }
 
     /// Synchronous: it blocks the main thread on the completion semaphore.

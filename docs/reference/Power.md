@@ -294,9 +294,10 @@ Standard on the left against `.enhanced` on the right, zoomed in:
 A 13-inch M4 MacBook Air (`Mac16,12`, macOS 27.2.1, on mains), library 1.3.7 (`77b7903`), 13
 December 2026. **Everything here is off screen**: the screen was locked, so there is no window, no
 compositor and no display, and the target is 2560 x 1600. A backup and Spotlight indexing held two
-or three of the ten processor cores throughout, and other processes used about 25 ms of GPU time a
-second (more during the close-up rounds). The machine has no fan. Its thermal state was "nominal" to
-"fair" and its clocks moved, so absolute times drift from round to round.
+or three of the ten processor cores throughout. Other processes used a median of 23 to 35 ms of GPU
+time a second (about 75 in the close-up rounds), with peaks up to 280. The machine has no fan. Its
+thermal state was "nominal" to "fair" and its clocks moved, so absolute times drift from round to
+round.
 
 Its built-in display refreshes 60 times a second, so a default view on it draws 60 frames a second,
 not the 120 it asks for. The 60 fps rows are what a default view does there.
@@ -338,44 +339,45 @@ With no viewport the app read 0 ms/s of GPU time, 0.05 W and 3 ms of CPU a secon
 
 ### One frame, flat out
 
-Frames encoded back to back, two full runs together (six rounds).
+Frames encoded back to back, two full runs together (six rounds). One heightfield round of the first
+run is left out of this section: other processes used 144 ms of GPU time a second during it and the
+default read 50 ms a frame. The log keeps it. Brackets are the lowest and highest round.
 
 | Default settings | CAD | close up | heightfield | 1000 bodies |
 |---|---|---|---|---|
-| GPU ms per frame | 6.2 (4.3 to 7.5) | 10.9 (9.3 to 16.8) | 11.8 (11.0 to 50.0) | 6.9 (6.4 to 8.7) |
-| CPU encoding, ms | 2.5 | 3.3 | 1.7 | 6.9 |
+| GPU ms per frame | 6.2 (4.3 to 7.5) | 10.9 (9.3 to 16.8) | 11.4 (11.0 to 14.7) | 6.9 (6.4 to 8.7) |
+| CPU encoding, ms | 2.5 (1.8 to 2.9) | 3.3 (1.8 to 3.7) | 1.7 (1.4 to 1.8) | 6.9 (6.4 to 8.7) |
 
-The 1000 bodies are limited by the CPU, as on the devices. The 50 ms heightfield round is one in
-which other processes used much more of the GPU than usual (144 ms a second).
+The 1000 bodies are limited by the CPU, as on the devices.
 
-Change per lever against the default:
+Change per lever against the default of the same round:
 
 | Lever | CAD | heightfield | 1000 bodies |
 |---|---|---|---|
-| MSAA 1x | -37% | -41% | 0% |
-| shadows off | -35% | -34% | -12% |
-| ambient occlusion off | -27% | -21% | -9% |
-| silhouettes off | -8% | -5% | +5% |
-| ambient occlusion and silhouettes off | -28% | -26% | -23% |
-| shadow map 1024 | -9% | -10% | +12% |
-| picking off | -7% | -5% | -9% |
-| MSAA, shadows, occlusion, silhouettes off | -75% | -74% | -38% |
-| TAA on | +4% | +2% | +8% |
-| 75% resolution | -33% | -40% | -18% |
-| heightfield cells 6 px | | -32% | |
-| heightfield cells 8 px | | -51% | |
-
-Single rounds stray 10 to 20 points from these medians, and further for the heightfield's cell sizes,
-so treat differences under about 10% as noise.
+| MSAA 1x | -37% (-39 to -32) | -40% (-56 to -36) | 0% (-33 to +26) |
+| shadows off | -35% (-39 to -25) | -29% (-47 to -25) | -12% (-23 to -3) |
+| ambient occlusion off | -27% (-35 to -17) | -17% (-36 to -8) | -9% (-22 to +11) |
+| silhouettes off | -8% (-22 to +12) | +5% (-29 to +21) | +5% (-17 to +17) |
+| ambient occlusion and silhouettes off | -28% (-43 to -25) | -20% (-44 to -15) | -23% (-40 to -14) |
+| shadow map 1024 | -9% (-17 to -2) | -3% (-25 to +6) | +12% (-18 to +31) |
+| picking off | -7% (-25 to 0) | +7% (-31 to +12) | -9% (-41 to +11) |
+| MSAA, shadows, occlusion, silhouettes off | -75% (-80 to -72) | -71% (-81 to -69) | -38% (-55 to -26) |
+| TAA on | +4% (-12 to +13) | +10% (-22 to +18) | +8% (-11 to +34) |
+| 75% resolution | -33% (-48 to -24) | -32% (-56 to -18) | -18% (-36 to -11) |
+| heightfield cells 6 px | | -15% (-56 to -7) | |
+| heightfield cells 8 px | | -37% (-70 to -18) | |
 
 | Quality, against standard | CAD | close up |
 |---|---|---|
-| `.enhanced` | +239% | +504% |
-| `.enhanced`, maximum factor 8 | +165% | +188% |
-| `.enhanced`, uniform factor 4 | +173% | +117% |
-| `.enhanced`, uniform factor 16 | +1012% | +549% |
-| `.maximum` | +323% | +423% |
-| `.maximum` with `debugDisableTessellation` | +6% | +21% |
+| `.enhanced` | +239% (+161 to +320) | +504% (+333 to +633) |
+| `.enhanced`, maximum factor 8 | +165% (+105 to +210) | +188% (+87 to +228) |
+| `.enhanced`, uniform factor 4 | +173% (+111 to +198) | +117% (+32 to +179) |
+| `.enhanced`, uniform factor 16 | +1012% (+848 to +1363) | +549% (+275 to +668) |
+| `.maximum` | +323% (+232 to +411) | +423% (+202 to +1397) |
+| `.maximum` with `debugDisableTessellation` | +6% (-18 to +17) | +21% (-29 to +289) |
+
+The rounds scatter widely on this machine. Read a change as real only where its whole range is on one
+side of zero, and read its size loosely.
 
 ## Method
 
