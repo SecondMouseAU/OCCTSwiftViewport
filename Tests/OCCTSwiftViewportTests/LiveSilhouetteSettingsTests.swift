@@ -310,6 +310,8 @@ struct LiveSilhouetteSettingsTests {
         live.controller.dofMaxBlurRadius = 0
         #expect(Self.frame(live.renderer) == plain, "the composite added more than depth of field")
 
+        live.controller.dofMaxBlurRadius = config.dofMaxBlurRadius
+        #expect(Self.frame(live.renderer) == blurred)
         live.controller.enableDepthOfField = false
         #expect(Self.frame(live.renderer) == plain)
     }

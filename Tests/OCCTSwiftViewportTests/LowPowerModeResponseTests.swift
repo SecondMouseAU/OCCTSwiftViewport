@@ -190,8 +190,11 @@ struct LowPowerModeResponseTests {
         config.dofAperture = 0.5
         config.dofMaxBlurRadius = 12
         let rig = try #require(Scene.Rig(config))
+        let full = try #require(rig.live())
         await rig.power.setLowPower(true)
         let sharp = try #require(rig.live())
+        // The response is in force, so ambient occlusion is not what runs the composite below.
+        #expect(Scene.differingPixels(sharp, full) > 0)
         rig.controller.enableDepthOfField = true
         let blurred = try #require(rig.live())
         #expect(Scene.differingPixels(blurred, sharp) > 0)
