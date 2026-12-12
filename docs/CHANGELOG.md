@@ -6,8 +6,8 @@ All notable changes to OCCTSwiftViewport are documented in this file.
 
 ## [1.3.7] - 2026-12-12
 
-Spends less battery. A still view now draws nothing, Low Power Mode holds the live view back, and
-rendering quality and tessellation change on a live controller. **Two defaults change; read "Changed"
+Draws less. A still view now draws nothing, Low Power Mode holds the live view back, and rendering
+quality and tessellation change on a live controller. **Two defaults change; read "Changed"
 before upgrading.** Nothing is source-incompatible.
 
 ### Changed (read before upgrading)
@@ -21,7 +21,8 @@ before upgrading.** Nothing is source-incompatible.
 - **The live view holds itself back in Low Power Mode** (#290), on by default: at most 30 frames per
   second, `.standard` quality (no tessellation or mesh shaders), and no shadows or ambient occlusion,
   without changing any setting, so leaving Low Power Mode draws as before. MSAA and silhouettes are kept,
-  and off-screen renders are not affected. Opt out with `lowPowerModeResponse = nil` on the configuration
+  and off-screen renders are not affected. A host with depth of field on and silhouettes off loses depth of
+  field too, since the pass that draws it runs only for ambient occlusion or silhouettes (#295). Opt out with `lowPowerModeResponse = nil` on the configuration
   or the controller, or pass your own `LowPowerModeResponse`.
 - A still view with TAA holds the picture it converged to instead of blending the last jitter sample into
   it. TAA is off by default.
