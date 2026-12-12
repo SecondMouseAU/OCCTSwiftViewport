@@ -5,7 +5,7 @@ parent: API Reference
 
 # Rendering
 
-These types form the rendering layer of OCCTSwiftViewport. `ViewportRenderer` is the live Metal render loop that drives an `MTKView`; `OffscreenRenderer` is a headless variant that produces `CGImage` and PNG output without any window or view. Supporting types — `OffscreenRenderOptions`, `OffscreenRenderError`, `OrthoBounds`, and `DisplayMode` — configure both renderers.
+These types form the rendering layer of OCCTSwiftViewport. `ViewportRenderer` is the live Metal render loop that drives an `MTKView`; `OffscreenRenderer` is a headless variant that produces `CGImage` and PNG output without any window or view. Supporting types (`OffscreenRenderOptions`, `OffscreenRenderError`, `OrthoBounds` and `DisplayMode`) configure both renderers.
 
 ## Topics
 
@@ -25,11 +25,11 @@ Controls how geometry is drawn in the viewport or an offscreen render.
 
 | Case | Description |
 |------|-------------|
-| `.wireframe` | Edges only — no surface fill. |
+| `.wireframe` | Edges only, with no surface fill. |
 | `.shaded` | Lit surface shading (Cook-Torrance GGX + hemisphere ambient + Fresnel rim). No edge overlay. |
 | `.shadedWithEdges` | Shaded surfaces with a contrast-adaptive wireframe overlay. A heightfield draws its [lattice](Heightfield.md#over-the-surface-shadedwithedges) over the surface. |
 | `.flat` | Surface fill without smooth normal interpolation. |
-| `.unlit` | Flat-colour shading — each body drawn in its constant `color` with no lighting, ambient, shadows, Fresnel, or tone-mapping. Faithful per-body colour for diagnostic renders (v1.1.21+). |
+| `.unlit` | Flat-colour shading: each body drawn in its constant `color` with no lighting, ambient, shadows, Fresnel, or tone-mapping. Faithful per-body colour for diagnostic renders (v1.1.21+). |
 | `.xray` | Transparent surface with visible internal edges. |
 | `.rendered` | Surfaces with full material/texture treatment. |
 
@@ -69,7 +69,7 @@ public var top:    Float
 public init(left: Float, right: Float, bottom: Float, top: Float)
 ```
 
-**Example — render a 200 × 200 mm region centred at the origin:**
+**Example: render a 200 × 200 mm region centred at the origin:**
 
 ```swift
 let bounds = OrthoBounds(left: -100, right: 100, bottom: -100, top: 100)
@@ -201,7 +201,7 @@ public init(matching controller: ViewportController, width: Int, height: Int)
 
 `init(matching:width:height:)` copies everything the offscreen path honours from a live controller: camera, display mode, lighting, grid and axes, edge intensity, clip planes, selection and hover, the controller's `selectionFilter`, and the relevant `ViewportConfiguration` fields (background colour, MSAA, grid style, edge lines, selection and hover outline styles, silhouettes, normal smoothing). The settings the controller publishes as live properties are copied as they are now, not as the controller was created with: `gridSize`, `gridBaseSpacing`, `gridSubdivisions`, `gridStyle`, `axisLength`, `axisRadius`, `axisStyle`, `pickRadius`, `pickFollowsDisplayMode`, `pickableKinds`, `edgeLineConfiguration`, `enableSilhouettes`, `silhouetteThickness`, `silhouetteIntensity`, `renderingQuality`, `tessellationMaxFactor` (these two never above the values the controller was created with, as the live renderer draws them), `adaptiveTessellation` and `uniformTessellationFactor`, and the theme: `selectionTint`, `hoverTint`, `selectionOutline`, `hoverOutline`, `backgroundColor` and `darkModeBackgroundColor`. The background keeps its appearance rule: the options get `appearance: .system`, so the colour a render uses is `resolvedBackgroundColor`, the live dark colour in a dark system appearance. Measurements are not copied, and neither is the Low Power Mode response (`lowPowerModeResponse`, #290): an offscreen render is drawn as the controller's settings ask, in Low Power Mode or not.
 
-**Example — thumbnail of what the viewport currently shows:**
+**Example: thumbnail of what the viewport currently shows:**
 
 ```swift
 let opts = OffscreenRenderOptions(matching: controller, width: 512, height: 384)
@@ -224,7 +224,7 @@ Because `.system` makes the image depend on the host's appearance, **pin `.light
 var options = OffscreenRenderOptions(width: 800, height: 600, appearance: .light)  // CI-stable
 ```
 
-**Example — render a diagnostic unlit pass at 2 K:**
+**Example: render a diagnostic unlit pass at 2 K:**
 
 ```swift
 var opts = OffscreenRenderOptions(
@@ -581,7 +581,7 @@ Clears the GPU buffer cache so all body buffers are rebuilt on the next draw cal
 public func performPick(at pixel: SIMD2<Int>, completion: @escaping @Sendable (PickResult?) -> Void)
 ```
 
-Asynchronously reads a single pixel from the RG32Uint pick texture (populated during the previous frame's pick sub-pass) and calls `completion` on the main actor with the decoded `PickResult`, or `nil` for a background or no-hit pixel. The pixel coordinate is in drawable pixels (not points).
+Asynchronously reads a single pixel of the last frame's pick pass, drawing that pass first if no pick has since the frame, and calls `completion` on the main actor with the decoded `PickResult`, or `nil` for a background or no-hit pixel. The pixel coordinate is in drawable pixels (not points).
 
 Each texel is two 32-bit channels: R is the body's draw-order `objectIndex` and G is a 30-bit primitive index plus a 2-bit kind (see [Picking: Bit layout](Picking.md#bit-layout)). The renderer rebuilds the `objectIndex → bodyID` map each frame. The texel is 8 bytes, so the readback and the texture are twice what the old R32Uint target took (see [Picking: Cost](Picking.md#cost)); in exchange a scene can hold 4 billion pickable bodies and a body 1 billion primitives per kind, and `triangleIndex` is always exact.
 
@@ -631,7 +631,7 @@ func renderHeadless(
 ) -> CGImage?
 ```
 
-`draw(in:)` and `renderHeadlessBGRA(...)` are both thin wrappers over the same `encodeFrame(into:)`, so the off-screen path runs **every** pass the live path runs — shadow map, skybox, grid, axes, opaque and transparent surfaces, analytic arcs, point clouds, per-triangle highlights, selection outline, overlay layer, the TAA resolve, the SSAO occlusion pass and its depth-aware blur (only when `enableSSAO` is on; the blur is skipped when `lightingConfiguration.ssaoBlur` is `false`), and the SSAO/silhouette composite. (Tone mapping is not a pass: the surface shader applies it, so both renderers get it.) The RG32Uint pick pass is not part of either frame: a pick after it draws it ([Picking: When the pass is drawn](Picking.md#when-the-pass-is-drawn)). `draw(in:)` supplies the drawable's texture and presents it; the off-screen path supplies renderer-owned textures (`HeadlessRenderTargets`) built to the same specification `MetalViewRepresentable` configures on the live view (BGRA8 colour, `depth32Float_stencil8` depth/stencil, matching MSAA sample count) and presents nothing.
+`draw(in:)` and `renderHeadlessBGRA(...)` are both thin wrappers over the same `encodeFrame(into:)`, so the off-screen path runs **every** pass the live path runs: shadow map, skybox, grid, axes, opaque and transparent surfaces, analytic arcs, point clouds, per-triangle highlights, selection outline, overlay layer, the TAA resolve, the SSAO occlusion pass and its depth-aware blur (only when `enableSSAO` is on; the blur is skipped when `lightingConfiguration.ssaoBlur` is `false`), and the SSAO/silhouette composite. (Tone mapping is not a pass: the surface shader applies it, so both renderers get it.) The RG32Uint pick pass is not part of either frame: a pick after it draws it ([Picking: When the pass is drawn](Picking.md#when-the-pass-is-drawn)). `draw(in:)` supplies the drawable's texture and presents it; the off-screen path supplies renderer-owned textures (`HeadlessRenderTargets`) built to the same specification `MetalViewRepresentable` configures on the live view (BGRA8 colour, `depth32Float_stencil8` depth/stencil, matching MSAA sample count) and presents nothing.
 
 This differs from `OffscreenRenderer` in kind, not just degree: `OffscreenRenderer` is a separate public pipeline that shares the live renderer's shaders and pipeline factories and reproduces most of its passes (see [Parity with the live viewport](#parity-with-the-live-viewport)), but has no TAA or depth of field, and runs its pick pass on request (see [GPU picking](#gpu-picking)), whereas this path *is* the live renderer.
 
@@ -639,6 +639,6 @@ Notes:
 
 - **TAA** accumulates across frames. Pass `frameCount > 1` to warm up the history texture before readback; a single frame has no history to blend. With TAA on and no SSAO/silhouette composite, a final pass copies the TAA output to the target (issue #244), so a mesh body keeps its colour from the first frame.
 - **State.** The call updates `lastDrawableSize` and the renderer's own caches, exactly as a live frame would. Use a dedicated renderer instance rather than one currently driving an on-screen view.
-- **The pick texture is populated,** so `performPick(at:)` / `performRegionPick(rect:)` work headlessly.
+- **Picking works headlessly.** The first `performPick(at:)` / `performRegionPick(rect:)` after the call draws the frame's pick pass, as on screen.
 
 `Tests/OCCTSwiftViewportTests/ViewportRendererHeadlessTests.swift` is the permanent harness built on this: a fixed battery of deterministic scenes, hashed per scene, with a `VIEWPORT_HEADLESS_DUMP_DIR` environment variable that dumps hashes plus raw BGRA buffers so two branches can be compared pixel-for-pixel.

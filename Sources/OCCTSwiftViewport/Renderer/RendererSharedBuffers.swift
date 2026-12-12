@@ -300,8 +300,6 @@ final class FrameBufferPool: @unchecked Sendable {
     private let maxRetainedBytes: Int
     private let lock = NSLock()
     private var free: [MTLBuffer] = []
-    /// Buffers of the last frame, kept out of `free` until the next one (`hold(_:)`).
-    private var held: [MTLBuffer] = []
     private(set) var allocatedCount = 0
 
     init(device: MTLDevice, maxRetainedBytes: Int = .max) {
@@ -347,26 +345,39 @@ final class FrameBufferPool: @unchecked Sendable {
     func release(_ buffer: MTLBuffer, after commandBuffer: MTLCommandBuffer) {
         commandBuffer.addCompletedHandler { [self] _ in release(buffer) }
     }
+}
 
-    /// Keeps `buffer` out of the pool past its own frame, for a reader that comes after it: a
-    /// frame's pick pass is encoded when a pick asks for it, which may be after the frame has
-    /// completed (#304). `releaseHeld(after:)` gives it back.
-    func hold(_ buffer: MTLBuffer) {
-        lock.lock()
-        defer { lock.unlock() }
-        held.append(buffer)
+/// The pooled buffers one frame drew from, held while anything may still read them.
+///
+/// The readers are the frame's command buffer and a pick pass encoded later from what the frame
+/// drew (#304). The last holder to let go returns the buffers to the pool.
+///
+/// Counted by reference, so it assumes nothing about the order command buffers complete in.
+///
+/// `@unchecked Sendable`: buffers are added only while the frame is encoded, before anything else
+/// holds the lease, and read again only by `deinit`.
+final class FrameBufferLease: @unchecked Sendable {
+
+    private let pool: FrameBufferPool
+    private var buffers: [MTLBuffer] = []
+
+    init(pool: FrameBufferPool) {
+        self.pool = pool
     }
 
-    /// Releases the held buffers when `commandBuffer`, the next frame's, completes.
-    ///
-    /// Call it before that frame acquires any. By then every reader of the held buffers has
-    /// completed, since it was committed before `commandBuffer` on the same queue.
-    func releaseHeld(after commandBuffer: MTLCommandBuffer) {
-        lock.lock()
-        let retiring = held
-        held = []
-        lock.unlock()
-        guard !retiring.isEmpty else { return }
-        commandBuffer.addCompletedHandler { [self] _ in retiring.forEach(release) }
+    deinit {
+        buffers.forEach(pool.release)
+    }
+
+    /// A buffer of at least `byteCount` bytes from the pool, returned to it with the lease.
+    func acquire(byteCount: Int) -> MTLBuffer? {
+        guard let buffer = pool.acquire(byteCount: byteCount) else { return nil }
+        buffers.append(buffer)
+        return buffer
+    }
+
+    /// Holds the buffers until `commandBuffer`, which reads them, has completed.
+    func keep(until commandBuffer: MTLCommandBuffer) {
+        commandBuffer.addCompletedHandler { [self] _ in _ = self }
     }
 }

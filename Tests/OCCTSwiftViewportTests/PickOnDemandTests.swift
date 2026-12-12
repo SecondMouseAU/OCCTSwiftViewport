@@ -167,9 +167,10 @@ struct PickOnDemandTests {
             Issue.record("Metal device unavailable; skipping")
             return
         }
+        var seen: [[PickResult]] = []
         for step in 0..<5 {
             var moved = rig.controller.cameraState
-            moved.pivot = SIMD3(Float(step) * 0.15, 0, 0)
+            moved.pivot = SIMD3(Float(step - 2) * 0.8, 0, 0)
             rig.controller.cameraController.animateTo(moved, duration: 0)
             rig.draw()
             guard let fresh = Self.rig(rig.model.bodies) else { return }
@@ -177,14 +178,38 @@ struct PickOnDemandTests {
             fresh.draw()
             let picked = await rig.region()
             #expect(picked == (await fresh.region()), "step \(step)")
-            #expect(picked.contains { $0.bodyID == "arc" }, "step \(step)")
+            #expect(rig.renderer.pickPassesEncoded == step + 1)
+            seen.append(picked)
         }
-        // The arc buffers of two frames at most: one set being drawn, one held for its picks.
+        // The steps move far enough that a pick of a stale texture would be caught above.
+        #expect(zip(seen, seen.dropFirst()).contains { $0 != $1 })
+        // The arc buffers of two frames at most: one being drawn, one held for its picks.
         #expect(rig.renderer.arcBufferPool.allocatedCount <= 4)
     }
 
-    @Test("A held buffer is not handed out until the next frame has completed")
-    func heldBuffers() throws {
+    @Test("A frame's pooled buffers stay out of their pools while its pick can read them")
+    func frameBuffersAreLeased() async throws {
+        let field = try HeightfieldScene.terrainField(width: 64, height: 64)
+        guard let rig = Self.rig([HeightfieldScene.body(field), Self.arcBody]) else {
+            Issue.record("Metal device unavailable; skipping")
+            return
+        }
+        let arcs = rig.renderer.arcBufferPool
+        let plans = rig.renderer.heightfieldCache.planPool
+        rig.draw()
+        // The frame has completed, so a buffer released with it would be back in its pool.
+        #expect(arcs.allocatedCount > 0)
+        #expect(plans.allocatedCount > 0)
+        #expect(arcs.retainedBytes == 0)
+        #expect(plans.retainedBytes == 0)
+        rig.draw()
+        // The next frame has replaced what a pick reads, so the first one's buffers are back.
+        #expect(arcs.retainedBytes > 0)
+        #expect(plans.retainedBytes > 0)
+    }
+
+    @Test("A leased buffer goes back when the lease and every command buffer reading it are done")
+    func leases() throws {
         guard let device = MTLCreateSystemDefaultDevice(),
             let queue = device.makeCommandQueue()
         else {
@@ -192,44 +217,59 @@ struct PickOnDemandTests {
             return
         }
         let pool = FrameBufferPool(device: device)
-        let first = try #require(pool.acquire(byteCount: 64))
-        pool.hold(first)
-        let second = try #require(pool.acquire(byteCount: 64))
-        #expect(second !== first)
-
-        let nextFrame = try #require(queue.makeCommandBuffer())
-        pool.releaseHeld(after: nextFrame)
-        let third = try #require(pool.acquire(byteCount: 64))
-        #expect(third !== first)
-        nextFrame.commit()
-        nextFrame.waitUntilCompleted()
-        #expect(try #require(pool.acquire(byteCount: 64)) === first)
+        var lease: FrameBufferLease? = FrameBufferLease(pool: pool)
+        _ = try #require(lease?.acquire(byteCount: 64))
+        try autoreleasepool {
+            let reader = try #require(queue.makeCommandBuffer())
+            lease?.keep(until: reader)
+            lease = nil
+            #expect(pool.retainedBytes == 0, "back before its reader had run")
+            reader.commit()
+            reader.waitUntilCompleted()
+        }
+        #expect(pool.retainedBytes > 0, "not back once its reader had run")
     }
 
-    @Test("The body a pick pass keeps holds none of the app's arrays")
-    func keptBodyHasNoArrays() {
+    @Test("The body a pick pass keeps holds none of the app's arrays, and all else")
+    func keptBodyHasNoArrays() throws {
+        var transform = matrix_identity_float4x4
+        transform.columns.3 = SIMD4(1, 2, 3, 1)
         var body = ViewportBody(
             id: "full", vertexData: [0, 0, 0, 0, 0, 1], indices: [0],
             edges: [[.zero, SIMD3(1, 0, 0)]], arcs: Self.arcBody.arcs, faceIndices: [1],
             edgeIndices: [2], vertices: [.zero], vertexIndices: [3], vertexColors: [.one],
-            triangleStyles: [.none], color: SIMD4(1, 0, 0, 1))
+            vertexColorMode: .replace, vertexColorSpace: .linear, triangleStyles: [.none],
+            edgeDrawRange: 0..<1, edgeColorSpace: .linear, color: SIMD4(1, 0, 0, 1),
+            roughness: 0.25, metallic: 0.75,
+            material: PBRMaterial(baseColor: SIMD3(0, 1, 0)), pointRadius: 0.5,
+            primitiveKind: .point, isVisible: false, isPickable: false, renderLayer: .overlay,
+            pickLayer: .widget, transform: transform,
+            heightfield: try HeightfieldScene.terrainField(width: 8, height: 8))
         body.edgeColors = [.one]
         body.meshPositions = [0, 0, 0]
         body.meshNormals = [0, 0, 1]
 
-        func arrays(_ body: ViewportBody) -> [(label: String, count: Int)] {
-            Mirror(reflecting: body).children.compactMap { child in
+        func fields(_ body: ViewportBody) -> [(label: String, value: String, count: Int?)] {
+            Mirror(reflecting: body).children.map { child in
                 let mirror = Mirror(reflecting: child.value)
-                guard mirror.displayStyle == .collection else { return nil }
-                return (child.label ?? "?", mirror.children.count)
+                return (
+                    child.label ?? "?", String(describing: child.value),
+                    mirror.displayStyle == .collection ? mirror.children.count : nil)
             }
         }
-        // A new array property has to be filled above, or this fails.
-        for array in arrays(body) { #expect(array.count > 0, "\(array.label) is not filled") }
         let slim = body.withoutGeometryArrays
-        #expect(arrays(slim).count == arrays(body).count)
-        for array in arrays(slim) { #expect(array.count == 0, "\(array.label) is kept") }
-        #expect(slim.id == body.id)
-        #expect(slim.color == body.color)
+        let plain = ViewportBody(id: "plain", vertexData: [], indices: [], edges: [], color: .zero)
+        #expect(fields(slim).count == fields(body).count)
+        for ((kept, full), unset) in zip(zip(fields(slim), fields(body)), fields(plain)) {
+            if let count = full.count {
+                // A new array property has to be filled above, or this fails.
+                #expect(count > 0, "\(full.label) is not filled")
+                #expect(kept.count == 0, "\(kept.label) is kept")
+            } else {
+                // A new property has to be set above, or one the copy drops would go unseen.
+                #expect(full.value != unset.value, "\(full.label) is left at its default")
+                #expect(kept.value == full.value, "\(kept.label) is not copied")
+            }
+        }
     }
 }

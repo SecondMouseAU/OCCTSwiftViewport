@@ -601,6 +601,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         /// What that frame drew from: its bodies' buffers, uniforms, pick rules and arcs.
         let bodies: [PickPassBody]
         let frame: PickPassFrame
+        /// Holds the arc buffers; a heightfield's plan holds its own.
+        let arcLease: FrameBufferLease
         let width: Int
         let height: Int
         /// Whether the pick texture holds this pass.
@@ -2304,8 +2306,9 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         var frameArcQuadBuffer: MTLBuffer?
         var frameArcLineBuffer: MTLBuffer?
 
-        // The last frame's arc buffers go back once this frame has completed.
-        arcBufferPool.releaseHeld(after: commandBuffer)
+        // Leased, not released with the frame: the frame's pick pass reads them later (#304).
+        let arcLease = FrameBufferLease(pool: arcBufferPool)
+        arcLease.keep(until: commandBuffer)
 
         /// Draws one of this frame's sampled arcs; the caller sets the depth-stencil state.
         func encodeArc(_ d: FrameArcDraw) {
@@ -2355,19 +2358,17 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             let arcQuadVerts = sampled.quadVertices
 
             if !arcVerts.isEmpty,
-                let arcBuf = arcBufferPool.acquire(
+                let arcBuf = arcLease.acquire(
                     byteCount: arcVerts.count * MemoryLayout<Float>.size)
             {
-                arcBufferPool.hold(arcBuf)
                 frameArcLineBuffer = arcBuf
                 arcVerts.withUnsafeBytes { raw in
                     arcBuf.contents().copyMemory(from: raw.baseAddress!, byteCount: raw.count)
                 }
                 if useQuadArcs, !arcQuadVerts.isEmpty,
-                    let quadBuf = arcBufferPool.acquire(
+                    let quadBuf = arcLease.acquire(
                         byteCount: arcQuadVerts.count * MemoryLayout<Float>.size)
                 {
-                    arcBufferPool.hold(quadBuf)
                     arcQuadVerts.withUnsafeBytes { raw in
                         quadBuf.contents().copyMemory(from: raw.baseAddress!, byteCount: raw.count)
                     }
@@ -2738,6 +2739,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     contentScale: pickContentScale, arcs: frameArcDraws,
                     arcLineBuffer: frameArcLineBuffer, arcQuadBuffer: frameArcQuadBuffer,
                     makeUniforms: { pickUniforms }),
+                arcLease: arcLease,
                 width: Int(drawableSize.width), height: Int(drawableSize.height))
         }
 
@@ -3661,6 +3663,9 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         RendererSharedSetup.encodePickPass(
             encoder: encoder, bodies: pass.bodies, frame: pass.frame)
         encoder.endEncoding()
+        // The pooled buffers it reads stay leased until it has run, whatever frames draw meanwhile.
+        pass.arcLease.keep(until: commandBuffer)
+        for body in pass.bodies { body.heightfield?.plan.lease?.keep(until: commandBuffer) }
         commandBuffer.addCompletedHandler { @Sendable [weak self] buffer in
             // A pass the GPU did not run (a lost device, work refused in the background) is
             // drawn again by the next pick.

@@ -184,21 +184,45 @@ public struct ViewportBody: Identifiable, Sendable {
     /// Its geometry, and so its bounds, are not the body's; only placement, appearance and pick
     /// settings are.
     var withoutGeometryArrays: ViewportBody {
-        var slim = self
-        slim.vertexData = []
-        slim.indices = []
-        slim.edges = []
-        slim.arcs = []
-        slim.faceIndices = []
-        slim.edgeIndices = []
-        slim.vertices = []
-        slim.vertexIndices = []
-        slim.vertexColors = []
-        slim.triangleStyles = []
-        slim.edgeColors = []
-        slim.meshPositions = []
-        slim.meshNormals = []
-        return slim
+        ViewportBody(withoutArraysOf: self)
+    }
+
+    /// An `init` runs no `didSet`, so this takes no generation: it runs for every body of every
+    /// frame.
+    private init(withoutArraysOf body: ViewportBody) {
+        id = body.id
+        generation = body.generation
+        triangleStylesGeneration = body.triangleStylesGeneration
+        edgeColorsGeneration = body.edgeColorsGeneration
+        inPlaceContent = body.inPlaceContent
+        vertexData = []
+        indices = []
+        edges = []
+        arcs = []
+        faceIndices = []
+        edgeIndices = []
+        vertices = []
+        vertexIndices = []
+        vertexColors = []
+        triangleStyles = []
+        edgeColors = []
+        meshPositions = []
+        meshNormals = []
+        vertexColorMode = body.vertexColorMode
+        vertexColorSpace = body.vertexColorSpace
+        edgeDrawRange = body.edgeDrawRange
+        edgeColorSpace = body.edgeColorSpace
+        color = body.color
+        roughness = body.roughness
+        metallic = body.metallic
+        material = body.material
+        pointRadius = body.pointRadius
+        primitiveKind = body.primitiveKind
+        isVisible = body.isVisible
+        isPickable = body.isPickable
+        renderLayer = body.renderLayer
+        pickLayer = body.pickLayer
+        transform = body.transform
     }
 
     /// Takes a fresh generation after a geometry field changed (not called during `init`).
