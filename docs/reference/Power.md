@@ -10,7 +10,8 @@ measured so that the Low Power Mode response could be chosen on numbers
 ([#300](https://github.com/SecondMouseAU/OCCTSwiftViewport/issues/300) for
 [#290](https://github.com/SecondMouseAU/OCCTSwiftViewport/issues/290)). This is a measurement page,
 not an API page. The figures are for library 1.3.6 (`adb730c`) on an iPhone 15 Pro and an iPad Pro
-(M2), taken with the `Examples/PowerBench` app on 7 and 8 December 2026. **No Mac figures yet.**
+(M2), taken with the `Examples/PowerBench` app on 7 and 8 December 2026. An M4 MacBook Air was
+measured later, off screen, on library 1.3.7: see [Mac](#mac).
 
 **GPU busy time is not energy.** The harness times how long the GPU spends running the viewport's
 command buffers. A GPU at a lower clock takes longer over the same work and draws less power while
@@ -20,7 +21,7 @@ state are a fair estimate of work saved. None of these figures is watts or batte
 energy figure here is CPU energy as the kernel bills it to the app.
 
 ## Topics
-- [Short answers](#short-answers) · [Recommended Low Power Mode default](#recommended-low-power-mode-default) · [Pause when idle](#pause-when-idle) · [Results](#results) · [Method](#method) · [Not measured](#not-measured)
+- [Short answers](#short-answers) · [Recommended Low Power Mode default](#recommended-low-power-mode-default) · [Pause when idle](#pause-when-idle) · [Results](#results) · [Mac](#mac) · [Method](#method) · [Not measured](#not-measured)
 
 ---
 
@@ -38,6 +39,9 @@ energy figure here is CPU energy as the kernel bills it to the app.
   leaves**, and moves at most 0.08% of pixels by more than 16 levels.
 - **Pausing when idle** saves more than any of that. Since 1.3.7 the library does the equivalent by
   default: see [Pause when idle](#pause-when-idle).
+- **A Mac is much the same, measured off screen.** On an M4 MacBook Air, a default view at its
+  display's 60 fps kept the GPU busy 67 to 72% of every second at 0.7 to 1.9 W. The chosen response
+  took that to 0.2 to 0.5 W. See [Mac](#mac).
 
 ## Recommended Low Power Mode default
 
@@ -285,6 +289,94 @@ Standard on the left against `.enhanced` on the right, zoomed in:
 
 ![Zoomed-in curved parts, standard and enhanced quality](images/power/cad-close-enhanced.png)
 
+## Mac
+
+A 13-inch M4 MacBook Air (`Mac16,12`, macOS 27.2.1, on mains), library 1.3.7 (`77b7903`), 13
+December 2026. **Everything here is off screen**: the screen was locked, so there is no window, no
+compositor and no display, and the target is 2560 x 1600. A backup and Spotlight indexing held two
+or three of the ten processor cores throughout, and other processes used about 25 ms of GPU time a
+second (more during the close-up rounds). The machine has no fan. Its thermal state was "nominal" to
+"fair" and its clocks moved, so absolute times drift from round to round.
+
+Its built-in display refreshes 60 times a second, so a default view on it draws 60 frames a second,
+not the 120 it asks for. The 60 fps rows are what a default view does there.
+
+### Paced at a frame rate
+
+The renderer's frames on a timer, with at most three on the GPU. "GPU W" is the whole GPU's power
+from the system's energy counter (IOReport's "GPU Energy", readable without root). The counter is
+not documented and was not checked against `powermetrics` or a meter. Each figure is the median of
+three rounds, with the range in brackets.
+
+| Scene | Setting | fps | Busy, ms/s | GPU W | CPU ms/s | CPU W |
+|---|---|---|---|---|---|---|
+| CAD | asks for 120 | 120 | 755 (737 to 762) | 3.03 (3.00 to 3.20) | 398 | 0.11 |
+| CAD | 60 fps | 60 | 719 (659 to 739) | 0.89 (0.77 to 1.15) | 235 | 0.05 |
+| CAD | 30 fps | 30 | 294 (284 to 323) | 0.54 (0.42 to 0.56) | 135 | 0.02 |
+| CAD | chosen response | 30 | 187 (182 to 203) | 0.20 (0.17 to 0.28) | 122 | 0.03 |
+| CAD | everything off, 30 fps | 30 | 102 (93 to 106) | 0.28 (0.27 to 0.29) | 106 | 0.01 |
+| heightfield | asks for 120 | 106 | 989 (982 to 996) | 9.00 (5.66 to 9.38) | 219 | 0.03 |
+| heightfield | 60 fps | 60 | 709 (650 to 713) | 1.91 (1.90 to 3.39) | 136 | 0.02 |
+| heightfield | 30 fps | 30 | 616 (504 to 624) | 1.04 (0.93 to 1.06) | 71 | 0.01 |
+| heightfield | chosen response | 30 | 316 (298 to 342) | 0.50 (0.49 to 0.53) | 57 | 0.01 |
+| heightfield | everything off, 30 fps | 30 | 158 (153 to 169) | 0.18 (0.14 to 0.26) | 50 | 0.01 |
+| 1000 bodies | asks for 120 | 119 | 789 (773 to 789) | 2.74 (1.82 to 2.93) | 747 | 3.63 |
+| 1000 bodies | 60 fps | 60 | 671 (602 to 690) | 0.68 (0.62 to 0.79) | 452 | 1.52 |
+| 1000 bodies | 30 fps | 30 | 273 (265 to 279) | 0.57 (0.40 to 0.59) | 316 | 0.55 |
+| 1000 bodies | chosen response | 30 | 184 (144 to 191) | 0.16 (0.15 to 0.20) | 295 | 0.53 |
+| 1000 bodies | everything off, 30 fps | 30 | 97 (97 to 101) | 0.27 (0.26 to 0.27) | 263 | 0.35 |
+
+With no viewport the app read 0 ms/s of GPU time, 0.05 W and 3 ms of CPU a second.
+
+- **Busy time understates what a lower frame rate saves here.** The GPU slows its clock when it has
+  time to spare: the CAD frame took 6.4 ms at 120 fps and 12.0 ms at 60 fps, so halving the rate cut
+  busy time by about 5% and GPU power by about 70%.
+- **The chosen response**, against a default view at 60 fps, takes about 75% off GPU power and 52 to
+  73% off busy time. This is with the Mac's own Low Power Mode off.
+- **Dropping MSAA and silhouettes as well** cuts busy time further but not reliably power: on the CAD
+  and 1000-body scenes the counter read higher than with the chosen response.
+
+### One frame, flat out
+
+Frames encoded back to back, two full runs together (six rounds).
+
+| Default settings | CAD | close up | heightfield | 1000 bodies |
+|---|---|---|---|---|
+| GPU ms per frame | 6.2 (4.3 to 7.5) | 10.9 (9.3 to 16.8) | 11.8 (11.0 to 50.0) | 6.9 (6.4 to 8.7) |
+| CPU encoding, ms | 2.5 | 3.3 | 1.7 | 6.9 |
+
+The 1000 bodies are limited by the CPU, as on the devices. The 50 ms heightfield round is one in
+which other processes used much more of the GPU than usual (144 ms a second).
+
+Change per lever against the default:
+
+| Lever | CAD | heightfield | 1000 bodies |
+|---|---|---|---|
+| MSAA 1x | -37% | -41% | 0% |
+| shadows off | -35% | -34% | -12% |
+| ambient occlusion off | -27% | -21% | -9% |
+| silhouettes off | -8% | -5% | +5% |
+| ambient occlusion and silhouettes off | -28% | -26% | -23% |
+| shadow map 1024 | -9% | -10% | +12% |
+| picking off | -7% | -5% | -9% |
+| MSAA, shadows, occlusion, silhouettes off | -75% | -74% | -38% |
+| TAA on | +4% | +2% | +8% |
+| 75% resolution | -33% | -40% | -18% |
+| heightfield cells 6 px | | -32% | |
+| heightfield cells 8 px | | -51% | |
+
+Single rounds stray 10 to 20 points from these medians, and further for the heightfield's cell sizes,
+so treat differences under about 10% as noise.
+
+| Quality, against standard | CAD | close up |
+|---|---|---|
+| `.enhanced` | +239% | +504% |
+| `.enhanced`, maximum factor 8 | +165% | +188% |
+| `.enhanced`, uniform factor 4 | +173% | +117% |
+| `.enhanced`, uniform factor 16 | +1012% | +549% |
+| `.maximum` | +323% | +423% |
+| `.maximum` with `debugDisableTessellation` | +6% | +21% |
+
 ## Method
 
 **Devices.** iPhone 15 Pro (A17 Pro, 1179 x 2556 drawable, mesh shaders) and iPad Pro 12.9 inch, 6th
@@ -306,6 +398,8 @@ named combinations.
 **Modes.** *Live*: a real `MetalViewportView` on screen, measured for 3 s after 1.5 s to settle.
 *Flat out*: the renderer's own frame encoding off screen with three frames in flight, so the GPU (or,
 for many bodies, the CPU) is the limit and the GPU time per completed frame is the cost of a frame.
+*Paced* (used on the Mac): the same off-screen encoding on a timer at the frame rate, with at most
+three frames on the GPU, so a scene the GPU cannot keep up with drops frames as a live view does.
 
 **What is read.** The app swizzles `commit` on the command buffer class and reads `gpuStartTime` and
 `gpuEndTime`; busy time is the union of those intervals for the viewport's queue, so the
@@ -357,19 +451,21 @@ result lines behind this page are in `Examples/PowerBench/results/`:
 ```bash
 cd Examples/PowerBench
 python3 scripts/summarize.py results/ipad-idle-lpm-on.log.gz
+python3 scripts/summarize.py results/mac-headless-lpm-off.log.gz
+python3 scripts/summarize.py results/mac-saturated-lpm-off-run1.log.gz results/mac-headless-lpm-off.log.gz
 python3 scripts/summarize.py results/iphone-saturated-lpm-off.log.gz --rounds 0,1 --rounds cad=1,2
 python3 scripts/summarize.py results/ipad-saturated-lpm-off.log.gz --rounds 1,2
 ```
 
 ## Not measured
 
-- **Mac: nothing yet.** The Mac's GPU was in use by another application, so there is no Mac timing,
-  power or Low Power Mode figure here. On a quiet Mac, from `Examples/PowerBench/scripts`:
-  `./run-mac.sh --headless --plan full --modes saturated,paced`, `./run-mac.sh --plan idle --modes
-  live`, and `./mac-low-power-pass.sh` (asks for a password; runs `powermetrics` with Low Power Mode
-  off and then on). The `paced` mode and `mac-low-power-pass.sh` have never been run.
-- **Energy and battery life.** No GPU or system power. CPU energy is the kernel's own count, not
-  checked against a meter. Instruments' Power Profiler was not tried on the devices.
+- **Mac on screen, and Mac Low Power Mode.** The screen was locked for the off-screen runs. With it
+  unlocked, from `Examples/PowerBench/scripts`: `./run-mac.sh --plan idle --modes live`, and
+  `./mac-low-power-pass.sh` (asks for a password; runs `powermetrics` with Low Power Mode off and
+  then on, and has never been run). `powermetrics` would also check the Mac's GPU power figures.
+- **Energy and battery life.** No system power, and no GPU power on the devices. The Mac's GPU
+  figures are its energy counter's, unchecked. CPU energy is the kernel's own count, not checked
+  against a meter. Instruments' Power Profiler was not tried on the devices.
 - **Display and compositor power**, including whatever the panel saves by refreshing more slowly
   under a lower frame rate.
 - **Interaction.** Every figure is for a still camera: no orbiting, selection or hover, section

@@ -260,8 +260,14 @@ final class BenchRunner {
                 completed = false
             }
         case .paced:
+            let target = renderer.flatMap { targets($0, size: size) }
+            if let renderer, let target {
+                // As for flat out: the first frame uploads buffers and builds patches.
+                autoreleasepool { encode(renderer, targets: target) }
+                await pause(0.3)
+            }
             await window(&result, renderer: renderer) {
-                self.pacedFrames(renderer: renderer, size: size, fps: lever.fps)
+                self.pacedFrames(renderer: renderer, target: target, fps: lever.fps)
             }
         }
 
@@ -309,6 +315,7 @@ final class BenchRunner {
         result.gpuMsP10 = stats.p10Ms
         result.gpuMsP90 = stats.p90Ms
         result.gpuBusyMsPerSecond = stats.busyMs / seconds
+        result.gpuErrors = stats.failed
     }
 
     private func record(
@@ -369,18 +376,37 @@ final class BenchRunner {
         return targets
     }
 
-    private func pacedFrames(renderer: ViewportRenderer?, size: CGSize, fps: Int) {
-        let target = renderer.flatMap { targets($0, size: size) }
+    /// Encodes frames at `fps` for one measurement, with at most three on the GPU.
+    ///
+    /// A live view has three drawables, so its next frame waits while three are in flight, and the
+    /// refreshes that pass meanwhile are dropped. Without that limit a scene the GPU cannot keep up
+    /// with queues dozens of frames, and neither their times nor their count means anything.
+    private func pacedFrames(
+        renderer: ViewportRenderer?, target: HeadlessRenderTargets?, fps: Int
+    ) {
+        let done = DispatchSemaphore(value: 0)
+        var inFlight = 0
+        if let renderer {
+            GPUProbe.shared.signalCompletions(of: renderer.renderCommandQueue, on: done)
+        }
+        defer { GPUProbe.shared.signalCompletions(of: nil, on: nil) }
         let start = CFAbsoluteTimeGetCurrent()
-        var frame = 0
+        var slot = 0
         while CFAbsoluteTimeGetCurrent() - start < options.seconds {
-            let wait = start + Double(frame) / Double(fps) - CFAbsoluteTimeGetCurrent()
+            let wait = start + Double(slot) / Double(fps) - CFAbsoluteTimeGetCurrent()
             if wait > 0 { usleep(useconds_t(wait * 1e6)) }
             if let renderer, let target {
+                if inFlight == 3 {
+                    guard done.wait(timeout: .now() + 5) == .success else { return }
+                    inFlight -= 1
+                }
                 autoreleasepool { encode(renderer, targets: target) }
+                inFlight += 1
             }
-            frame += 1
+            slot = max(slot + 1, Int((CFAbsoluteTimeGetCurrent() - start) * Double(fps)))
         }
+        // Wait for the last frames, so that they do not run into the next measurement.
+        while inFlight > 0, done.wait(timeout: .now() + 5) == .success { inFlight -= 1 }
     }
 
     /// Synchronous: it blocks the main thread on the completion semaphore.
@@ -434,6 +460,7 @@ final class BenchRunner {
         result.gpuMsP90 = stats.p90Ms
         result.gpuBusyMsPerSecond = stats.busyMs / seconds
         result.gpuIntervalMs = stats.intervalMs
+        result.gpuErrors = stats.failed
         result.cpuEncodeMs = encoded > 0 ? encoding / Double(encoded) * 1000 : nil
         return true
     }
