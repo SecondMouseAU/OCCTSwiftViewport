@@ -21,7 +21,7 @@ config.pickingConfiguration = PickingConfiguration(isEnabled: true)
 let controller = ViewportController(configuration: config)
 ```
 
-The renderer allocates the RG32Uint pick texture (8 bytes per pixel: 16.6 MB at 1920 × 1080) and runs its 1× pick pass only when picking is enabled, keeping the default render path lean.
+With picking enabled, the live renderer allocates the RG32Uint pick texture (8 bytes per pixel: 16.6 MB at 1920 × 1080) at the first pick and runs its 1× pick pass only for a frame that is picked, once however many picks it gets. A frame nobody picks in pays nothing for it.
 
 ---
 
@@ -71,7 +71,7 @@ choose(.edge)   // a click on an edge's band returns the edge
 choose(.face)   // the same click returns the face under the band
 ```
 
-The pick pass is rewritten by each frame, so a change to the set or to `pickFollowsDisplayMode` applies to the first pick after the next frame, which in a running view is the next display refresh; `pickRadius` applies to the very next pick. `PickingConfiguration.isEnabled` is fixed with the controller: create it with picking on. See [Picking](../../reference/Picking.md#changing-the-pick-settings-while-the-viewport-runs).
+A pick reads the frame last drawn, so a change to the set or to `pickFollowsDisplayMode` applies to the first pick after the next frame, which in a running view is the next display refresh; `pickRadius` applies to the very next pick. `PickingConfiguration.isEnabled` is fixed with the controller: create it with picking on. See [Picking](../../reference/Picking.md#changing-the-pick-settings-while-the-viewport-runs).
 
 ---
 

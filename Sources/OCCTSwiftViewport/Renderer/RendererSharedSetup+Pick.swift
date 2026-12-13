@@ -256,12 +256,30 @@ struct PickPassBuffers {
 
 /// One visible body of the pick pass, with the draw-order index its texels carry.
 struct PickPassBody {
+    /// The body's placement, appearance and pick settings, without its arrays
+    /// (`ViewportBody.withoutGeometryArrays`): the pass draws from `buffers`.
     let body: ViewportBody
     /// Ordinal among the visible bodies in draw order; what `PickResult.bodyIndex` reports.
     let objectIndex: UInt32
     let buffers: PickPassBuffers
     /// The planned tiles of a heightfield body, which has no mesh buffers.
     var heightfield: HeightfieldDrawSet?
+    /// Whether the body maps its line segments to edges, so a geometry body's are pickable.
+    let hasEdgeIndices: Bool
+    /// Whether the body has vertices to pick.
+    let hasVertices: Bool
+
+    init(
+        body: ViewportBody, objectIndex: UInt32, buffers: PickPassBuffers,
+        heightfield: HeightfieldDrawSet? = nil
+    ) {
+        self.body = body.withoutGeometryArrays
+        self.objectIndex = objectIndex
+        self.buffers = buffers
+        self.heightfield = heightfield
+        self.hasEdgeIndices = !body.edgeIndices.isEmpty
+        self.hasVertices = !body.vertices.isEmpty
+    }
 }
 
 /// Everything the pick pass reads besides the bodies.
@@ -500,7 +518,7 @@ extension RendererSharedSetup {
         pickEncoder.setDepthStencilState(pipelines.edgeOrPointDepthState)
         for entry in bodies
         where entry.body.renderLayer == .geometry && entry.body.isPickable
-            && !entry.body.edgeIndices.isEmpty
+            && entry.hasEdgeIndices
             && stamping.rules(for: entry.body)
                 .stampsEdges(bodyHasMesh: entry.buffers.indexCount > 0)
         {
@@ -539,7 +557,7 @@ extension RendererSharedSetup {
         // Geometry-layer vertices: bodies with `vertices` set.
         for entry in bodies
         where entry.body.renderLayer == .geometry && entry.body.isPickable
-            && !entry.body.vertices.isEmpty && stamping.rules(for: entry.body).stampsVertices
+            && entry.hasVertices && stamping.rules(for: entry.body).stampsVertices
         {
             stampVertices(entry)
         }

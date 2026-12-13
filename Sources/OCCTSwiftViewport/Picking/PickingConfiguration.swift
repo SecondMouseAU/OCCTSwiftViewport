@@ -10,9 +10,9 @@ public struct PickingConfiguration: Sendable {
 
     /// Whether the pick pass runs at all.
     ///
-    /// When `false` the pick texture is never allocated and the second colour attachment goes
-    /// unused, so turning picking off costs nothing in memory or bandwidth rather than merely
-    /// discarding the results.
+    /// When `false` the pick texture is never allocated and no pass draws it, so turning picking
+    /// off costs nothing in memory or bandwidth rather than merely discarding the results. When
+    /// `true` the live viewport draws the pass only for a frame that is picked.
     public var isEnabled: Bool
 
     /// Pick tolerance radius in pixels for `performPick(at:)`.

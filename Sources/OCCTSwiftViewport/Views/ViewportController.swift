@@ -167,7 +167,7 @@ public final class ViewportController: ObservableObject {
     /// arcs, and the lattice of a heightfield drawn in `.wireframe` or `.shadedWithEdges`. The
     /// renderer reads it for each frame it draws, so a change reaches the next frame, and the
     /// pick footprint that follows the drawn width follows it from the first pick after that
-    /// frame (the pick texture is rewritten by each frame). A host's line-width or dashed-line
+    /// frame (a pick reads the frame last drawn). A host's line-width or dashed-line
     /// control sets it without recreating the controller, which would lose the camera, the
     /// selection and the hover state. `OffscreenRenderOptions(matching:width:height:)` copies it.
     /// The value is used as given, with no clamping on the controller, as it is in the
