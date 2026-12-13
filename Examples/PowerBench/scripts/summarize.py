@@ -215,6 +215,11 @@ def main():
             print(f"Other processes' GPU time during these: {cell(others, 0)} ms per s; "
                   f"window server: {cell(server, 0)} ms per s.")
             print()
+        errored = [r for r in rows if r.get("gpuErrors")]
+        if errored:
+            print(f"WARNING: {len(errored)} results had command buffers that ended in a GPU error; "
+                  "those are in none of their figures, so they may read cheaper than they are.")
+            print()
         inactive = [r for r in rows if not r["appActive"]]
         if inactive:
             print(f"WARNING: {len(inactive)} results were taken while the app was not frontmost.")

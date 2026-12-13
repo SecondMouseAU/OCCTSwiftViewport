@@ -11,6 +11,8 @@ struct GPUSample: Sendable {
     var start: Double
     var end: Double
     var queue: ObjectIdentifier
+    /// The command buffer ended with an error, so its times say nothing about a frame.
+    var failed = false
 }
 
 /// Process-wide record of command-buffer GPU intervals.
@@ -56,7 +58,9 @@ final class GPUProbe: @unchecked Sendable {
         guard wanted else { return }
         buffer.addCompletedHandler { [weak self] done in
             self?.completed(
-                GPUSample(start: done.gpuStartTime, end: done.gpuEndTime, queue: queue))
+                GPUSample(
+                    start: done.gpuStartTime, end: done.gpuEndTime, queue: queue,
+                    failed: done.status == .error))
         }
     }
 
@@ -106,9 +110,12 @@ struct GPUStats {
     /// Mean spacing between completions, in milliseconds: the frame cost when frames are queued
     /// back to back.
     var intervalMs = 0.0
+    /// Buffers that ended with an error, left out of every other figure.
+    var failed = 0
 
     init(_ samples: [GPUSample]) {
-        let valid = samples.filter { $0.start > 0 && $0.end >= $0.start }
+        failed = samples.filter(\.failed).count
+        let valid = samples.filter { !$0.failed && $0.start > 0 && $0.end >= $0.start }
         count = valid.count
         guard count > 0 else { return }
         let durations = valid.map { ($0.end - $0.start) * 1000 }.sorted()

@@ -120,7 +120,8 @@ enum MeasurementMode: String, Codable, Sendable {
     /// The renderer's own frame encoding off screen, frames queued back to back, so the GPU is
     /// the bottleneck and clocks up: the work one frame takes.
     case saturated
-    /// The same encoding off screen, paced at the frame rate by a timer.
+    /// The same encoding off screen, paced at the frame rate by a timer, with at most three
+    /// frames on the GPU.
     case paced
 }
 
@@ -146,6 +147,8 @@ struct BenchResult: Codable {
     var gpuMsP90 = 0.0
     /// Time the GPU ran this process's frames, per second of wall time.
     var gpuBusyMsPerSecond = 0.0
+    /// Command buffers that ended with a GPU error in the window; they are in no other figure.
+    var gpuErrors = 0
     /// Saturated mode: mean spacing between frame completions.
     var gpuIntervalMs: Double?
     /// Saturated mode: CPU time to encode one frame.
