@@ -4,6 +4,35 @@ All notable changes to OCCTSwiftViewport are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.8] - 2026-12-13
+
+A frame nobody picks in does less GPU work, and depth of field no longer depends on other effects. No
+public API changes, and nothing is source-incompatible.
+
+### Changed
+- **The pick pass is drawn only when something picks** (#304). A live frame nobody picks in no longer
+  encodes it. A pick answers for the frame last drawn, as before, and later picks of that frame read the
+  same texture. The first pick of a frame now also waits for the pass, which it encodes on the main thread.
+  On an M4 MacBook Air with 1000 boxes that added 0.3 ms there and 0.8 ms to the answer. On the same Mac a
+  frame's GPU time fell by 2 to 7%, which for two of the three scenes measured is at the edge of what the
+  measurement can see. `OffscreenRenderer` picks are unchanged.
+
+### Fixed
+- **Depth of field works with SSAO and silhouettes off** (#295). With both off, `enableDepthOfField` did
+  nothing. **Behaviour change:** such a viewport now draws blurred, and pays for the depth prepass and the
+  composite pass to do it. The default Low Power Mode response now keeps depth of field for a host with
+  silhouettes off. `.wireframe`, `.unlit` and off-screen renders still have none.
+
+### Not verified
+- Neither change was run on an iPhone or iPad, or checked by eye on a screen. Depth of field rests on the
+  tests; the pick pass on the tests and on off-screen runs on a Mac.
+
+### Docs and benchmark
+- `docs/reference/Power.md` gains figures for a Mac (M4 MacBook Air, off screen, library 1.3.7). The Mac on
+  screen and in Low Power Mode is still not measured (#300).
+- `Examples/PowerBench`'s `paced` mode keeps at most three frames on the GPU, and command buffers that end
+  in a GPU error are counted apart. No library change.
+
 ## [1.3.7] - 2026-12-12
 
 Draws less. A still view now draws nothing, Low Power Mode holds the live view back, and rendering
