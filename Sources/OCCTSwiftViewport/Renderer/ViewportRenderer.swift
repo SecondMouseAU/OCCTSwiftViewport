@@ -1596,17 +1596,19 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         let silhouettesEnabled = controller.enableSilhouettes && allows(.silhouettes)
         let silhouetteThickness = controller.silhouetteThickness
         let silhouetteIntensity = controller.silhouetteIntensity
-        // Unlit mode bypasses the SSAO/silhouette composite pass entirely (issue #77). Tone
-        // mapping no longer lives in that pass; `shaded_fragment` applies it to lit surfaces
-        // on every frame and skips it for unlit bodies.
-        let ssaoEnabled =
-            (lighting.enableSSAO || silhouettesEnabled) && ssaoPipeline != nil
+        let dofEnabled = controller.enableDepthOfField && allows(.depthOfField)
+        // One composite pass draws SSAO, silhouettes and depth of field, so any of the three runs
+        // it (#295). Unlit mode bypasses it entirely (issue #77). Tone mapping no longer lives in
+        // that pass; `shaded_fragment` applies it to lit surfaces on every frame and skips it for
+        // unlit bodies.
+        let compositeEnabled =
+            (lighting.enableSSAO || silhouettesEnabled || dofEnabled) && ssaoPipeline != nil
             && displayMode.showsSurfaces && displayMode != .unlit
         let taaEnabled = taaWillRun
         let w = Int(drawableSize.width)
         let h = Int(drawableSize.height)
 
-        if ssaoEnabled || taaEnabled {
+        if compositeEnabled || taaEnabled {
             ensureResolvedTextures(width: w, height: h)
         }
         if taaEnabled {
@@ -1882,8 +1884,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // =========================================================
         renderPassDescriptor.colorAttachments[1].texture = nil
 
-        // When SSAO or TAA is enabled, redirect MSAA resolve to our intermediate texture
-        if ssaoEnabled || taaEnabled, let resolvedColor = resolvedColorTexture {
+        // When the composite or TAA runs, redirect MSAA resolve to our intermediate texture
+        if compositeEnabled || taaEnabled, let resolvedColor = resolvedColorTexture {
             if msaaSampleCount > 1 {
                 renderPassDescriptor.colorAttachments[0].resolveTexture = resolvedColor
             } else {
@@ -2803,9 +2805,9 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }()
 
         // =========================================================
-        // Pass 3: SSAO post-process (if enabled)
+        // Pass 3: SSAO / silhouette / depth-of-field composite (if any is enabled)
         // =========================================================
-        if ssaoEnabled, let ssaoPipeline = ssaoPipeline,
+        if compositeEnabled, let ssaoPipeline = ssaoPipeline,
             let resolvedColor = ssaoInputColor,
             let resolvedDepth = resolvedDepthTexture
         {
@@ -2910,8 +2912,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
             // SSAO occlusion + depth-aware blur (#188), into textures the composite reads. Skipped
             // (and its textures released) unless SSAO is on: the composite also runs for
-            // silhouettes alone, and then multiplies in no occlusion.
-            let dofEnabled = controller.enableDepthOfField && allows(.depthOfField)
+            // silhouettes or depth of field alone, and then multiplies in no occlusion.
             var dofFocalDist = controller.dofFocalDistance
             if dofEnabled && dofFocalDist == 0 {
                 // Auto-focus: the view depth of the world-space scene center
@@ -2925,7 +2926,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             var ssaoParams = SSAOParamsSwift(
                 texelSize: SIMD2<Float>(1.0 / Float(w), 1.0 / Float(h)),
                 radius: lighting.ssaoRadius,
-                // The composite also runs for silhouettes alone; keep AO off unless enabled.
+                // The composite also runs without SSAO; keep AO off unless enabled.
                 intensity: lighting.enableSSAO ? lighting.ssaoIntensity : 0.0,
                 nearPlane: nearPlane,
                 farPlane: farPlane,
@@ -2971,7 +2972,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 ssaoEncoder.endEncoding()
             }
         } else {
-            // No composite this frame (SSAO off, unlit or wireframe): hold no occlusion memory.
+            // No composite this frame (nothing for it to draw, unlit or wireframe): hold no
+            // occlusion memory.
             ssaoOcclusionTargets.release()
             // With TAA on the main pass resolved into the TAA input, not the drawable, and only
             // the composite reads the TAA output; without it nothing writes the final target (#244).

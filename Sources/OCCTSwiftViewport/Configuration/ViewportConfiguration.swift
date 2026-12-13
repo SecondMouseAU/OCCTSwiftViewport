@@ -531,6 +531,8 @@ public struct ViewportConfiguration: Sendable {
     // MARK: - Depth of Field
 
     /// Whether post-process depth of field is enabled.
+    ///
+    /// The controller's starting value; `ViewportController.enableDepthOfField` changes it live.
     public var enableDepthOfField: Bool
 
     /// DoF aperture (smaller = shallower depth of field).

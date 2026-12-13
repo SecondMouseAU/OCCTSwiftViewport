@@ -280,30 +280,55 @@ struct LiveSilhouetteSettingsTests {
         #expect(Self.differingPixels(passThrough, reference) > 20)
     }
 
-    @Test(
-        "Depth of field shares the composite: with SSAO off it shows only while silhouettes are on")
-    func depthOfFieldRidesTheComposite() throws {
-        // Not something this setting adds: the live renderer runs the composite for SSAO or
-        // silhouettes, and depth of field is applied inside it, so a controller created with
-        // silhouettes and SSAO both off has never shown depth of field either. A live toggle makes
-        // the dependency visible, so it is pinned here and documented on `enableSilhouettes`.
-        var config = Self.configuration()
+    private static func depthOfFieldAlone() -> ViewportConfiguration {
+        var config = configuration()
         config.enableSilhouettes = false
         config.dofAperture = 0.5
         config.dofFocalDistance = 1
+        return config
+    }
+
+    @Test("Depth of field runs the composite by itself, with SSAO and silhouettes off (#295)")
+    func depthOfFieldRunsTheComposite() throws {
+        let config = Self.depthOfFieldAlone()
         guard let live = Self.made(config) else {
             Issue.record("Metal device unavailable; skipping")
             return
         }
         let plain = try #require(Self.frame(live.renderer))
         live.controller.enableDepthOfField = true
-        #expect(Self.frame(live.renderer) == plain, "depth of field drew without a composite")
-
-        live.controller.enableSilhouettes = true
         let blurred = try #require(Self.frame(live.renderer))
+        #expect(Self.differingPixels(blurred, plain) > 200, "depth of field did not show")
+
+        var on = config
+        on.enableDepthOfField = true
+        let created = try #require(Self.made(on))
+        #expect(Self.frame(created.renderer) == blurred)
+
+        // It applies depth of field and nothing else: with no blur radius the composite hands
+        // back the frame it was given, so it darkened nothing and outlined nothing.
+        live.controller.dofMaxBlurRadius = 0
+        #expect(Self.frame(live.renderer) == plain, "the composite added more than depth of field")
+
+        live.controller.dofMaxBlurRadius = config.dofMaxBlurRadius
+        #expect(Self.frame(live.renderer) == blurred)
         live.controller.enableDepthOfField = false
-        let sharp = try #require(Self.frame(live.renderer))
-        #expect(Self.differingPixels(blurred, sharp) > 200, "depth of field did not show")
+        #expect(Self.frame(live.renderer) == plain)
+    }
+
+    @Test(
+        "Depth of field draws nothing where the display mode runs no composite",
+        arguments: [DisplayMode.wireframe, .unlit])
+    func depthOfFieldNeedsSurfaces(mode: DisplayMode) throws {
+        var config = Self.depthOfFieldAlone()
+        config.displayMode = mode
+        guard let live = Self.made(config) else {
+            Issue.record("Metal device unavailable; skipping")
+            return
+        }
+        let plain = try #require(Self.frame(live.renderer))
+        live.controller.enableDepthOfField = true
+        #expect(Self.frame(live.renderer) == plain)
     }
 
     /// One frame through an off-screen `MTKView`, as `draw(in:)` hands the renderer its descriptor

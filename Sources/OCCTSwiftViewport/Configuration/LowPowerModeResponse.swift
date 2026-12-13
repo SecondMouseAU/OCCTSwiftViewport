@@ -44,9 +44,6 @@ public struct LowPowerModeResponse: Sendable, Equatable {
         /// (`ViewportController.enableTAA`).
         case temporalAntiAliasing
         /// Depth of field (`ViewportController.enableDepthOfField`).
-        ///
-        /// Depth of field is drawn by the composite pass that SSAO and silhouettes run, so
-        /// switching both of those off removes it too.
         case depthOfField
     }
 
@@ -88,10 +85,9 @@ public struct LowPowerModeResponse: Sendable, Equatable {
     /// `.standard` rendering quality (no tessellation or mesh shaders), and no shadows or ambient
     /// occlusion.
     ///
-    /// Silhouettes, temporal anti-aliasing and the MSAA sample count stay as the host set them.
-    /// So does depth of field, except with silhouettes off: ambient occlusion is then what runs the
-    /// composite pass that draws it. It sets no tessellation cap of its own, since `.standard`
-    /// does not tessellate.
+    /// Silhouettes, depth of field, temporal anti-aliasing and the MSAA sample count stay as the
+    /// host set them. It sets no tessellation cap of its own, since `.standard` does not
+    /// tessellate.
     public static let `default` = LowPowerModeResponse(
         maximumFramesPerSecond: 30,
         maximumRenderingQuality: .standard,

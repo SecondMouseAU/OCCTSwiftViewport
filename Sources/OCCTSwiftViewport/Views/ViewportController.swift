@@ -220,7 +220,17 @@ public final class ViewportController: ObservableObject {
 
     // MARK: - Post-Process Toggles (runtime-tunable)
 
-    /// Whether depth of field is enabled.
+    /// Whether depth of field is enabled, adjustable live.
+    ///
+    /// It needs no other effect: the composite pass that draws it runs for it with SSAO and
+    /// silhouettes off (before 1.3.8 it did not, and nothing was blurred). `.wireframe` and
+    /// `.unlit` run no composite, so they draw no depth of field. Off-screen renders have none.
+    ///
+    /// ```swift
+    /// controller.enableSilhouettes = false
+    /// controller.dofAperture = 0.6
+    /// controller.enableDepthOfField = true
+    /// ```
     @Published public var enableDepthOfField: Bool = false
 
     /// DoF aperture (smaller = shallower).
@@ -243,9 +253,8 @@ public final class ViewportController: ObservableObject {
     /// reaches the next frame and turning it off and on again restores the frame it had; the
     /// headless counterpart follows through `OffscreenRenderOptions(matching:width:height:)`.
     /// Silhouettes are drawn by the same composite pass that applies SSAO and depth of field. The
-    /// live renderer runs it only while SSAO or silhouettes is on and the display mode shows
-    /// surfaces, so `.wireframe` and `.unlit` draw no silhouettes whatever this says, and with
-    /// SSAO off, depth of field shows only while this is on. See
+    /// live renderer runs it while any of the three is on and the display mode shows surfaces, so
+    /// `.wireframe` and `.unlit` draw no silhouettes whatever this says. See
     /// `ViewportConfiguration.enableSilhouettes`.
     @Published public var enableSilhouettes: Bool
 
