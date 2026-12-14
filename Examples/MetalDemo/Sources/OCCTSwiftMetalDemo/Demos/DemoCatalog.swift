@@ -46,6 +46,8 @@ enum DemoCatalog {
         RecognitionDemos.all,
         ColorDisplayDemos.all,
         SelectionDateDemos.all,
+        GeometrySolverDemos.all,
+        MeasurementDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
