@@ -23,6 +23,9 @@ enum DemoCatalog {
         Curve2DSolverDemos.all,
         Curve3DDemos.all,
         Curve3DAnalysisDemos.all,
+        SurfaceDemos.all,
+        SurfaceFreeformDemos.all,
+        SurfaceAnalysisDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
