@@ -8,6 +8,7 @@ enum DemoCatalog {
     static let all: [Demo] = [
         ShapeDemos.all,
         ShapeFeatureDemos.all,
+        ShapeBuilderDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
