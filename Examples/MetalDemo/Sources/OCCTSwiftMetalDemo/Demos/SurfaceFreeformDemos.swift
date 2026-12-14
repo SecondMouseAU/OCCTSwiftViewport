@@ -49,8 +49,34 @@ enum SurfaceFreeformDemos {
         try row(
             Surface.bsplineFill(curves: (c[0], c[1], c[2], c[3]), style: .curved), 1, 1,
             "spline 4")
+        try row(Surface.bezierFill(c[0], c[1], c[2], c[3], style: .curved), 2, 1, "4 curved")
+        try row(
+            Surface.bsplineFill(curve1: c[0], curve2: c[2], style: .stretch), 3, 1,
+            "spline stretch")
         for curve in c { try s.add(curve, Paint.white, "boundary") }
-        s.note("Bezier and B-spline fills of two, three and four boundary curves")
+
+        // The poles of a stretched patch from four rows of boundary points, as data.
+        func side(_ from: SIMD3<Double>, _ to: SIMD3<Double>, lift: Double) -> [SIMD3<Double>] {
+            (0..<4).map { i in
+                let t = Double(i) / 3
+                return from + (to - from) * t + SIMD3(0, 0, i == 1 || i == 2 ? lift : 0)
+            }
+        }
+        let a = SIMD3(0.0, 12, 0), b = SIMD3(4.0, 12, 0)
+        let d = SIMD3(0.0, 16, 0), e = SIMD3(4.0, 16, 0)
+        let patch = try s.require(
+            Surface.stretchFill(
+                p1: side(a, b, lift: 1), p2: side(b, e, lift: 1.5), p3: side(d, e, lift: 1),
+                p4: side(a, d, lift: 0.5)),
+            "stretched poles")
+        for v in 0..<patch.nbVPoles {
+            let start = v * patch.nbUPoles
+            try s.line(
+                Array(patch.poles[start..<(start + patch.nbUPoles)]), Paint.yellow, "pole row")
+        }
+        s.note(
+            "Bezier and B-spline fills of two, three and four boundary curves; stretched poles "
+                + "\(patch.nbUPoles) x \(patch.nbVPoles), rational \(patch.isRational)")
     }
 
     private static func networks(_ s: DemoScene) throws {
@@ -324,6 +350,15 @@ enum SurfaceFreeformDemos {
         try s.add(bezier.bezierUIso(u: 0.5), Paint.red, "u iso")
         try s.add(bezier.bezierVIso(v: 0.5), Paint.green, "v iso")
 
+        let properties = bezier.bezierProperties
+        s.expect(
+            properties.setPole(uIndex: 1, vIndex: 1, point: SIMD3(-1, -1, 0)),
+            "a pole moved through the properties")
+        s.note(
+            "properties: \(properties.nbUPoles) x \(properties.nbVPoles) poles, degree "
+                + "\(properties.uDegree) x \(properties.vDegree)")
+        try offsets(s, of: bezier)
+
         var net: [[SIMD3<Double>]] = []
         for i in 0..<5 {
             net.append(
@@ -383,5 +418,26 @@ enum SurfaceFreeformDemos {
             + "\(bezier.bezierContinuity), C2 \(bezier.bezierIsCNu(2)) \(bezier.bezierIsCNv(2)), "
             + "weights \(bezier.bezierWeights?.count ?? 0), bounds \(bezier.bezierBounds.u2)"
         s.note("\(steps.count) edits; \(knots); \(shape); \(kind)")
+    }
+
+    /// An offset surface, a reversed one and the faces they bound.
+    private static func offsets(_ s: DemoScene, of base: Surface) throws {
+        let offset = try s.require(base.offset(distance: 1), "offset surface")
+        let basis = try s.require(offset.offsetBasis, "basis surface")
+        offset.setOffsetValue(1.5)
+        let face = try s.require(offset.toFace(), "face of the offset")
+        try s.add(face, Paint.translucent(Paint.purple, 0.6), at: SIMD3(8, -8, 0), "offset face")
+        let bounds = basis.domain
+        let quarter = try s.require(
+            basis.toFace(
+                uRange: bounds.uMin...(bounds.uMin + bounds.uMax) / 2,
+                vRange: bounds.vMin...(bounds.vMin + bounds.vMax) / 2),
+            "quarter face")
+        try s.add(quarter, Paint.orange, at: SIMD3(8, -8, 0), "quarter face")
+        let flipped = try s.require(basis.uReversed(), "reversed surface")
+        try s.add(flipped, Paint.cyan, at: SIMD3(0, -8, 0), uLines: 6, vLines: 6, "reversed")
+        s.note(
+            "offset \(s.num(offset.offsetValue, "offset")); u 0.25 reversed is "
+                + "\(s.num(basis.uReversedParameter(0.25), "parameter"))")
     }
 }

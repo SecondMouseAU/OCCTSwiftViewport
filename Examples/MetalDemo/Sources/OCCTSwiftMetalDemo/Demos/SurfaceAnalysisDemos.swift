@@ -125,7 +125,13 @@ enum SurfaceAnalysisDemos {
             pairs += 1
         }
         s.expect(report.isDone && pairs > 0, "surface extrema")
-        s.note("distance \(s.num(distance, "distance")), \(pairs) extremum pairs")
+        let probe = SIMD3<Double>(3, 4, 1)
+        let footPoint = first.extremaPSPoint(point: probe, index: 1)
+        try s.line([probe, footPoint.point], Paint.cyan, "point to surface")
+        s.note(
+            "distance \(s.num(distance, "distance")) (\(s.num(result.distance, "distance"))), "
+                + "\(pairs) extremum pairs; probe squared distance "
+                + "\(s.num(footPoint.squareDistance, "square"))")
     }
 
     private static func intersection(_ s: DemoScene) throws {
@@ -144,6 +150,15 @@ enum SurfaceAnalysisDemos {
         try s.add(line, Paint.white, "line")
         let hits: [CurveSurfaceIntersection] = line.intersections(with: ball)
         for hit in hits { s.marker(hit.point, Paint.red, radius: 0.18) }
+        let slab = try s.require(
+            Shape.box(origin: SIMD3(-4, -4, -1), width: 8, height: 8, depth: 2), "slab")
+        let ballShape = try s.require(Shape.sphere(radius: 2.5), "ball")
+        let crossing = try s.require(
+            Shape.surfaceSurfaceIntersection(
+                face1: try s.require(Shape.fromFace(slab.faces()[4]), "slab face"),
+                face2: try s.require(Shape.fromFace(ballShape.faces()[0]), "ball face")),
+            "face intersection")
+        s.note("\(crossing.curveCount) face curves and \(crossing.pointCount) points")
         s.expect(!curves.isEmpty && hits.count == 2, "an intersection curve and two hits")
         s.note(
             "\(curves.count) intersection curves (\(again.count) again), \(hits.count) line hits")
@@ -180,6 +195,19 @@ enum SurfaceAnalysisDemos {
                 "boundary evaluation")
             try s.arrow(at.point, at.point + at.normal, Paint.cyan)
         }
+        let found = ball.projectPointUV(SIMD3(3, 0, 0))
+        let partials = ball.evalD1(u: found.u, v: found.v)
+        try s.arrow(partials.point, partials.point + partials.d1u * 0.5, Paint.magenta)
+        try s.arrow(partials.point, partials.point + partials.d1v * 0.5, Paint.green)
+        let solid = try s.require(Shape.sphere(radius: 2), "solid sphere")
+        let local = try s.require(Shape.fromFace(solid.faces()[0]), "sphere face")
+            .surfaceLocalProps(u: 0.5, v: 0.5)
+        s.expect(local.curvatureDefined, "a curvature on the sphere")
+        s.note(
+            "gap \(s.num(found.gap, "gap")), Gaussian curvature "
+                + "\(s.num(local.gaussianCurvature, "curvature")); singular "
+                + "\(ball.hasSingularitiesSA()), u closed \(ball.isUClosedSA()), C2 "
+                + "\(ball.isCNu(2)) \(ball.isCNv(2))")
         s.expect(poles == 2 && degenerate && ball.hasSingularities(), "the two poles")
         s.note(
             "G2 \(report.holds(.g2) ?? false), \(poles) singularities, degenerate value "
