@@ -5,8 +5,8 @@
 // covers only what it cannot, which is the SwiftUI sidebar.
 //
 // Uses XCUIAutomation APIs (XCUIApplication, XCUIElement) via XCTest.
-// Run with: xcodebuild test -project OCCTSwiftViewport.xcodeproj -scheme OCCTSwiftMetalDemoUITests_macOS -destination 'platform=macOS'
-//       or: xcodebuild test -project OCCTSwiftViewport.xcodeproj -scheme OCCTSwiftMetalDemoUITests_iOS -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+// `project.yml` has the targets (OCCTSwiftMetalDemoUITests_macOS and _iOS) but generates no scheme
+// for them: add one in Xcode, then run it against a Mac or a simulator.
 
 @preconcurrency import XCTest
 @preconcurrency import XCUIAutomation
