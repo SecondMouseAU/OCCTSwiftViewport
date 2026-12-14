@@ -268,6 +268,11 @@ enum Curve2DDemos {
             try s.outline(
                 [axis.origin, axis.origin + direction * 2], Paint.green, closed: false)
         }
+        let foot = try s.require(Point2D(x: point.x, y: 0), "foot")
+        try s.outline([point.position, foot.position], Paint.grey, closed: false)
+        s.note(
+            "point (\(s.num(point.x, "x")), \(s.num(point.y, "y"))) stands "
+                + "\(s.num(point.distance(to: foot), "distance")) over its foot")
         s.expect(images.allSatisfy { $0 != nil }, "every point image")
         s.note(
             "scale factor \(s.num(grow.scaleFactor, "factor")), mirror negative "

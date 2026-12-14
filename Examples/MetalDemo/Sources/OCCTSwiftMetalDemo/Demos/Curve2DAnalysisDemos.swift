@@ -57,7 +57,11 @@ enum Curve2DAnalysisDemos {
         s.note(
             "\(inflections.count) inflections, \(extrema.count) curvature extrema, \(all.count) "
                 + "special points (\(detailed.count) detailed extrema, \(turning.count) "
-                + "detailed inflections)")
+                + "detailed inflections); \(curve.continuityClass)")
+        let kinds = detailed.map {
+            "\($0.type) at \(s.num($0.parameter, "parameter"))"
+        }
+        s.note("extrema: \(kinds.joined(separator: ", "))")
     }
 
     private static func intersections(_ s: DemoScene) throws {
@@ -228,6 +232,25 @@ enum Curve2DAnalysisDemos {
         let restored = try s.require(Curve2D.deserializeCurves(serialized), "curves back")
         let pieces = approx.splitAtContinuity(continuity: 2)
         s.expect(restored.count == 2, "two curves back from text")
+
+        // A spline that is nearly straight is recognised as a line and rebuilt as one.
+        let nearly = try s.require(
+            Curve2D.interpolate(through: (0...4).map { SIMD2(Double($0) * 2, -14) }), "straight")
+        let linear = try s.require(nearly.isLinear(tolerance: 1e-4), "linearity")
+        let domain = nearly.domain
+        let line = try s.require(
+            nearly.convertToLine(first: domain.lowerBound, last: domain.upperBound), "line")
+        try s.add(
+            line.line.trimmed(from: line.newFirst, to: line.newLast), Paint.red, "line found")
+        let part = try s.require(
+            approx.approximatedInRange(
+                first: approx.domain.lowerBound, last: approx.domain.upperBound / 2), "half")
+        try s.add(part, Paint.orange, offset: SIMD2(0, -2), "approximated half")
+        let poles = part.poleCount ?? 0
+        let simplified = part.simplifyBSpline(tolerance: 0.01)
+        s.note(
+            "linear \(linear.isLinear) to \(s.num(linear.deviation, "deviation", digits: 6)); "
+                + "half has \(poles) poles, simplified \(simplified) to \(part.poleCount ?? 0)")
         s.note(
             "arc length \(s.num(approx.arcLength(from: 0, to: approx.domain.upperBound), "arc")), "
                 + "\(restored.count) curves round-tripped, \(pieces.count) C2 pieces")

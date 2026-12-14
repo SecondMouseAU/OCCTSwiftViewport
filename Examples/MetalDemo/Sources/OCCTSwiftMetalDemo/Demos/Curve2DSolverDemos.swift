@@ -182,11 +182,19 @@ enum Curve2DSolverDemos {
                 center: SIMD2(0, -20), radius: 2, linePoint: SIMD2(0, -26), lineDir: SIMD2(1, 0))
             + GccAnaBisector.ofCircleAndPoint(
                 center: SIMD2(14, -22), radius: 4, point: SIMD2(15, -22))
+            // Concentric circles are bisected by a circle.
+            + GccAnaBisector.ofCircles(
+                center1: SIMD2(24, -22), radius1: 3, center2: SIMD2(24, -22), radius2: 1)
         for solution in solutions { s.marker(solution.position, Paint.red, radius: 0.3) }
         try s.add(circle(SIMD2(12, -10), 3), Paint.white, "circle")
         try s.add(circle(SIMD2(15, -10), 1), Paint.white, "circle")
         try s.add(circle(SIMD2(0, -20), 2), Paint.white, "circle")
         try s.add(circle(SIMD2(14, -22), 4), Paint.white, "circle")
+        try s.add(circle(SIMD2(24, -22), 3), Paint.white, "circle")
+        try s.add(circle(SIMD2(24, -22), 1), Paint.white, "circle")
+        for solution in solutions where solution.type == .circle {
+            try s.add(circle(solution.position, solution.radius), Paint.red, "circular bisector")
+        }
         s.marker(SIMD2(2, -9), Paint.white)
         try s.outline([SIMD2(-4, -12), SIMD2(8, -12)], Paint.white, closed: false)
         try s.outline([SIMD2(-4, -26), SIMD2(8, -26)], Paint.white, closed: false)
@@ -209,7 +217,11 @@ enum Curve2DSolverDemos {
             base.bisector(withPoint: SIMD2(27, -11), maxDistance: 100),
             "bisector of a point and a segment")
         try s.add(parabola, Paint.magenta, "bisector of a point and a curve")
+        let round = solutions.filter { $0.type == .circle }
         s.expect(lines.count == 2 && !solutions.isEmpty, "bisectors")
+        s.note(
+            "\(round.count) circular, the first of radius "
+                + "\(s.num(round.first?.radius, "radius"))")
         s.note(
             "\(lines.count) line bisectors, \(solutions.count) conic bisectors "
                 + "(\(solutions.map { "\($0.type)" }.joined(separator: ", ")))")
