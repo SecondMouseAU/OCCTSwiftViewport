@@ -86,6 +86,8 @@ enum ExchangeDemos {
 
         let millimetres = s.temporaryURL("mm.igs")
         try part.writeIGES(to: millimetres, unit: "MM")
+        let inches = s.temporaryURL("inches.igs")
+        try Exporter.writeIGES(shape: part, to: inches, unit: "IN")
         let asBRep = s.temporaryURL("brep.igs")
         try part.writeIGESBRep(to: asBRep)
         let several = s.temporaryURL("several.igs")

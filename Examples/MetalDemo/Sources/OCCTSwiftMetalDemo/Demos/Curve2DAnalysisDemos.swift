@@ -38,11 +38,12 @@ enum Curve2DAnalysisDemos {
         let inflections = curve.inflectionPoints()
         for u in inflections { s.marker(curve.point(at: u), Paint.yellow, radius: 0.2) }
         let extrema = curve.curvatureExtrema()
-        for special in extrema {
-            s.marker(curve.point(at: special.parameter), Paint.red, radius: 0.15)
-        }
         let all = curve.allSpecialPoints()
         let detailed = curve.curvatureExtremaDetailed()
+        for special in detailed {
+            let color = special.type == .curvatureMaximum ? Paint.red : Paint.orange
+            s.marker(curve.point(at: special.parameter), color, radius: 0.15)
+        }
         let turning = curve.inflectionPointsDetailed()
         let u = domain.lowerBound + (domain.upperBound - domain.lowerBound) * 0.2
         let centre = try s.require(curve.centerOfCurvature(at: u), "centre of curvature")

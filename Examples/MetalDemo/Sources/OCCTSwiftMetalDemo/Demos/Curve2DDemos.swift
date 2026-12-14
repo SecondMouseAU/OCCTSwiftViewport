@@ -196,6 +196,9 @@ enum Curve2DDemos {
         s.marker(reversed.startPoint, Paint.red)
 
         let spline = try s.require(base.toBSpline(), "as a spline")
+        let poles = spline.bspline.poleCount
+        s.expect(poles > 1, "poles on the spline form")
+        s.note("\(poles) poles as a B-spline")
         let segments = try s.require(spline.toBezierSegments(), "bezier segments")
         for (i, piece) in segments.enumerated() {
             try s.add(piece, Paint.series(i), offset: SIMD2(10, 0), "bezier piece")

@@ -45,7 +45,8 @@ enum SurfaceFreeformDemos {
         try row(Surface.bezierFill(c[0], c[1], c[2], c[3], style: .coons), 1, 0, "4 coons")
         try row(Surface.bezierFill(c[0], c[1], c[2]), 2, 0, "3 curves")
         try row(Surface.bezierFill(c[0], c[2]), 3, 0, "2 curves")
-        try row(Surface.bsplineFill(curve1: c[0], curve2: c[2]), 0, 1, "spline 2")
+        try row(
+            Surface.bsplineFill(curve1: c[0], curve2: c[2], style: .coons), 0, 1, "spline 2")
         try row(
             Surface.bsplineFill(curves: (c[0], c[1], c[2], c[3]), style: .curved), 1, 1,
             "spline 4")

@@ -306,6 +306,10 @@ enum DocumentBuilderDemos {
         let fall = try s.require(
             LawFunction.sCurve(from: 2, to: 1, parameterRange: 0.5...1), "second piece")
         let joined = try s.require(LawFunction.composite(laws: [rise, fall]), "composite law")
+        // The B-spline law's knots, by index, where it falls short of C3.
+        let splits = spline.knotSplitting(continuityOrder: .c3)
+        s.expect(splits.count >= 2, "the end knots at least")
+        s.note("B-spline law splits at knots \(splits)")
         let laws = [constant, linear, curved, fitted, through, spline, joined]
         for (i, law) in laws.enumerated() {
             // A composite law reports unbounded bounds, so it is drawn on the range it was given.

@@ -298,6 +298,21 @@ enum ShapeHealingDemos {
                 axisDirection: SIMD3(0, 0, 1), angle: 270),
             "revolved feature")
         try s.add(turned, Paint.purple, at: SIMD3(8, 8, 0))
+
+        // A rib is the region between an open profile, ending on the body, and the body. It is
+        // thickened by `direction` one way and `draftDirection` the opposite way.
+        let slab = try s.require(Shape.box(width: 8, height: 6, depth: 1), "slab")
+        let arch = try s.require(
+            Wire.polygon3D(
+                [SIMD3(-3, 0, 0.5), SIMD3(-3, 0, 3), SIMD3(3, 0, 2), SIMD3(3, 0, 0.5)],
+                closed: false), "rib profile")
+        let ribbed = try s.require(
+            slab.addingLinearRib(
+                profile: arch, direction: SIMD3(0, 0.5, 0), draftDirection: SIMD3(0, -0.5, 0)),
+            "ribbed slab")
+        try s.add(ribbed, Paint.cyan, at: SIMD3(18, 4, 0), "linear rib")
+        let gained = (ribbed.volume ?? 0) - (slab.volume ?? 0)
+        s.note("the rib adds \(s.num(gained, "rib volume"))")
         let complete = try s.require(
             base.addingRevolvedFeatureThruAll(
                 profile: section, sketchFaceIndex: sketch, axisOrigin: SIMD3(0, 0, 0.5),
