@@ -181,6 +181,8 @@ enum ExchangeDemos {
         let step = s.temporaryURL("watched.step")
         let iges = s.temporaryURL("watched.igs")
         let writing = Watcher()
+        // A watcher that leaves `shouldCancel` to the protocol's default never stops anything.
+        try Exporter.writeSTEP(shape: part, to: step, progress: Listener())
         try Exporter.writeSTEP(shape: part, to: step, progress: writing)
         try Exporter.writeIGES(shape: part, to: iges, progress: writing)
 
@@ -234,6 +236,10 @@ enum ExchangeDemos {
                 + "\(cancelled.joined(separator: " and ")); STEP \(stepRoots) root, \(shapes) "
                 + "shape, IGES \(igesRoots); VRML \(s.fileSize(vrml, "VRML")) bytes; glTF is "
                 + "\(MeshCoordinateSystem.gltf), Blender \(MeshCoordinateSystem.blender)")
+    }
+
+    private final class Listener: ImportProgress, Sendable {
+        func progress(fraction: Double, step: String) {}
     }
 
     private final class Watcher: ImportProgress, @unchecked Sendable {

@@ -162,7 +162,9 @@ enum ShapeRebuildDemos {
             "contour of a sphere")
         // Curve type 2 is an ellipse, the only analytic curve with curvature extrema.
         let special = Shape.analyticCurvaturePoints(curveType: 2, first: 0, last: 2 * .pi)
-        s.expect(special.count >= 4, "the four vertices of an ellipse")
+        let tightest = special.filter { $0.type == .minimumCurvature }
+        let flattest = special.filter { $0.type == .maximumCurvature }
+        s.expect(tightest.count >= 2 && flattest.count >= 2, "the four vertices of an ellipse")
         let shapes: [[SIMD3<Double>]] = [
             Array(repeating: SIMD3(1, 1, 1), count: 3),
             (0..<4).map { SIMD3(Double($0), 0, 0) },
