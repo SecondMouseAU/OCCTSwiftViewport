@@ -13,8 +13,8 @@ import OCCTSwiftTools
 /// This exists to keep the sidebar off the iOS main thread's 1 MB stack (issue #87).
 /// SwiftUI's `List.body` is generic over its content and gets specialised for that
 /// concrete type; Swift then reserves stack for every intermediate value in the
-/// specialised function. Written inline, the sidebar's whole tree (23 groups, 235
-/// buttons) is one type, so that single frame asked for more than 1 MB and
+/// specialised function. Written inline, the sidebar's whole tree (then 23 groups of 235
+/// buttons) was one type, so that single frame asked for more than 1 MB and
 /// `__chkstk_darwin` hit the guard page — `EXC_BAD_ACCESS` the moment the settings
 /// sheet laid out. macOS survived on its 8 MB stack, and the Simulator survived
 /// because simulator apps are macOS processes and inherit that 8 MB, so this only
