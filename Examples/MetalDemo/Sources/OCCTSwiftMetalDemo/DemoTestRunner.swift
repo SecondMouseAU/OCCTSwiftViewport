@@ -76,9 +76,17 @@ enum DemoValidator {
         func usable(_ point: SIMD3<Float>) -> Bool {
             usable(point.x) && usable(point.y) && usable(point.z)
         }
+        let columns = body.transform.columns
         return body.vertexData.allSatisfy(usable) && body.meshPositions.allSatisfy(usable)
             && body.edges.allSatisfy { $0.allSatisfy(usable) }
             && body.vertices.allSatisfy(usable)
+            && body.arcs.allSatisfy {
+                usable($0.center) && usable($0.radius) && usable($0.xAxis) && usable($0.yAxis)
+                    && usable($0.startAngle) && usable($0.endAngle)
+            }
+            && [columns.0, columns.1, columns.2, columns.3].allSatisfy {
+                usable($0.x) && usable($0.y) && usable($0.z) && usable($0.w)
+            }
     }
 
     // MARK: - Render check
