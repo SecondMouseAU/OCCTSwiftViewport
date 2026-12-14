@@ -310,7 +310,7 @@ enum ShapeHealingDemos {
             slab.addingLinearRib(
                 profile: arch, direction: SIMD3(0, 0.5, 0), draftDirection: SIMD3(0, -0.5, 0)),
             "ribbed slab")
-        try s.add(ribbed, Paint.cyan, at: SIMD3(18, 4, 0), "linear rib")
+        try s.add(ribbed, Paint.brass, at: SIMD3(0, -9, 0), "linear rib")
         let gained = (ribbed.volume ?? 0) - (slab.volume ?? 0)
         s.note("the rib adds \(s.num(gained, "rib volume"))")
         let complete = try s.require(
