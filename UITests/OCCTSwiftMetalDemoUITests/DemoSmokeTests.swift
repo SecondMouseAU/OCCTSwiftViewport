@@ -151,7 +151,7 @@ final class DemoSmokeTests: XCTestCase {
     /// The scrollable container holding the sidebar list.
     private var sidebarScrollable: XCUIElement {
         #if os(macOS)
-        // NavigationSplitView sidebar — SwiftUI List renders as an outline view
+        // NavigationSplitView sidebar: SwiftUI List renders as an outline view
         return app.outlines.firstMatch
         #else
         return app.collectionViews.firstMatch

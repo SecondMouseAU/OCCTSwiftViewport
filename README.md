@@ -554,20 +554,25 @@ ViewportBody(
 
 ## Demo App
 
-The `OCCTSwiftMetalDemo` app exercises 60+ OCCTSwift features through interactive galleries:
+`OCCTSwiftMetalDemo` is a gallery of OCCTSwift in the viewport, one file per area of
+OCCTSwift's API reference. The sidebar groups are:
 
-| Gallery | Features | Count |
-|---------|----------|-------|
-| Curves 2D | Showcases, intersections, hatching, tangent circles | 4 |
-| Curves 3D | Helix, spirals, curvature combs, BSpline fitting | 4 |
-| Surfaces | Analytic, swept, freeform, pipe, iso-curves | 5 |
-| Sweeps | Variable-section pipes with LawFunction | 4 |
-| Projections | Curve/point projection onto surfaces | 4 |
-| Plates | Plate surfaces, NLPlate deformation | 3 |
-| Medial Axis | Voronoi skeleton, wall thickness map | 4 |
-| Naming | TNaming topological history tracking | 4 |
-| Annotations | Dimensions, labels, point clouds | 4 |
-| OCCT 8 Features | v0.28–v0.93 comprehensive demos | 59 |
+| Group | Covers |
+|---------|----------|
+| Shape | Primitives, builders, features, healing, measurement, recognition, hidden lines, mass properties |
+| Wire, Edge and Face | Profiles, helices, adjacency, face curvature |
+| Curves | 2D and 3D construction, analysis, analytic types, constraint solvers |
+| Surfaces | Analytic and spline surfaces, fills, plates, analysis |
+| Mesh and exchange | Meshing, STEP, IGES, STL, OBJ, BREP, DXF, PDF, SVG |
+| Document | Assembly, persistence, notes, OCAF attributes, naming history, math and builders |
+| BRepGraph | Topology queries, editing, assemblies, attributes |
+| Drawing and annotation | Views, dimensions, GD&T, sheets |
+| Modelling | Construction geometry, feature recognition and reconstruction, sheet metal, threads |
+| Display and the rest | Colour, materials, camera, picking, geometry solvers, kernel diagnostics, direct mesh |
+
+The demo also loads CAD files and watches the script harness. How to run it headlessly and how to
+rewrite it at the next OCCTSwift major are in
+[Examples/MetalDemo/README.md](Examples/MetalDemo/README.md).
 
 ### Running the Demo
 
@@ -607,7 +612,7 @@ xcodegen --spec project-verify.yml   # DirectMeshVerify rig only (no OCCTSwift n
 swift build --package-path Samples/CADInterface   # Compile the CAD interface sample
 ```
 
-The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo project does: `project.yml` takes OCCTSwift (`from: 4.0.1`) and OCCTSwiftInteraction (`from: 3.0.0`, which ships the OCCTSwiftTools product) from their published URLs, the same pins as `Examples/MetalDemo/Package.swift`, so no sibling checkout is needed. The first resolve downloads the OCCT xcframework (about 150 MB to download, 600 MB unpacked).
+The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo project does: `project.yml` takes OCCTSwift (`from: 4.0.1`) and OCCTSwiftInteraction (`from: 3.2.0`, which ships the OCCTSwiftTools product) from their published URLs, the same pins as `Examples/MetalDemo/Package.swift`, so no sibling checkout is needed. The first resolve downloads the OCCT xcframework (about 150 MB to download, 600 MB unpacked).
 
 `project-verify.yml` generates the OCCT-free `DirectMeshVerify` rig on its own, with no OCCT download at all.
 

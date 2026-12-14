@@ -21,8 +21,9 @@ import PackageDescription
 // only works when this checkout's directory is named `OCCTSwiftViewport`. In a
 // worktree or renamed clone, Tools' remote OCCTSwiftViewport is pulled in as a
 // second package and resolution fails with "multiple similar targets
-// 'OCCTSwiftViewport'". Build the demo from a checkout named OCCTSwiftViewport
-// (or a symlink of that name pointing at the worktree).
+// 'OCCTSwiftViewport'". Build the demo from a checkout named OCCTSwiftViewport.
+// A symlink of that name does not do it, because SwiftPM resolves it; README.md
+// here gives the layout that works from a worktree.
 let package = Package(
     name: "OCCTSwiftMetalDemo",
     platforms: [

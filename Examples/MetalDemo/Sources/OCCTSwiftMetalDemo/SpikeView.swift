@@ -15,14 +15,14 @@ import OCCTSwiftTools
 /// concrete type; Swift then reserves stack for every intermediate value in the
 /// specialised function. Written inline, the sidebar's whole tree (then 23 groups of 235
 /// buttons) was one type, so that single frame asked for more than 1 MB and
-/// `__chkstk_darwin` hit the guard page — `EXC_BAD_ACCESS` the moment the settings
+/// `__chkstk_darwin` hit the guard page (`EXC_BAD_ACCESS`) the moment the settings
 /// sheet laid out. macOS survived on its 8 MB stack, and the Simulator survived
 /// because simulator apps are macOS processes and inherit that 8 MB, so this only
 /// ever reproduced on device.
 ///
 /// Being a separate `View` is load-bearing: `List` then sees a tuple of small
 /// structs, and each group's subtree is built later in its own `body` frame. A
-/// computed property or an inline closure does *not* do this — it is materialised
+/// computed property or an inline closure does *not* do this: it is materialised
 /// into the parent's frame. Keep the sidebar's groups using this type.
 private struct SidebarGroup<Content: View>: View {
     private let title: String
