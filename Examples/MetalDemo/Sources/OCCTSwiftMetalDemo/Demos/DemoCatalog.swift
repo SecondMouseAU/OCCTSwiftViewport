@@ -33,6 +33,7 @@ enum DemoCatalog {
         DocumentPersistenceDemos.all,
         DocumentNoteDemos.all,
         DocumentAttributeDemos.all,
+        DocumentNamingDemos.all,
         DocumentTransformDemos.all,
         DocumentMathDemos.all,
         DocumentGeometryDemos.all,
