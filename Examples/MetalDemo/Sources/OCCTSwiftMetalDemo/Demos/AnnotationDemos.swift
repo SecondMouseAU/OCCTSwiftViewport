@@ -171,18 +171,28 @@ enum AnnotationDemos {
         _ = try s.require(document.createDatum(name: "A"), "datum A")
         _ = try s.require(document.createDatum(name: "B"), "datum B")
 
+        let measures: [Document.DimensionType] = [.sizeAngular, .sizeThickness]
+        for type in measures {
+            _ = try s.require(
+                document.createDimension(on: id, type: type, value: 10), "\(type) dimension")
+        }
+        _ = try s.require(
+            document.createGeomTolerance(on: id, type: .perpendicularity, value: 0.05),
+            "perpendicularity")
+
         let dimensions = document.dimensions
         let tolerances = document.geomTolerances
         let datums = document.datums
         s.expect(
-            dimensions.count == 2 && tolerances.count == 2 && datums.count == 2,
+            dimensions.count == 4 && tolerances.count == 3 && datums.count == 2,
             "what was written, read back")
         let drawing = try s.require(Drawing.topView(of: part), "top view")
         drawing.addLinearDimension(
             from: SIMD2(-20, -15), to: SIMD2(20, -15), offset: -8,
             label: "\(dimensions[0].value ?? 0)")
+        let symbols: [GDTSymbol] = [.flatness, .position, .perpendicularity]
         for (i, tolerance) in tolerances.enumerated() {
-            let symbol: GDTSymbol = i == 0 ? .flatness : .position
+            let symbol = symbols[i % symbols.count]
             drawing.append(
                 contentsOf: DrawingAnnotation.featureControlFrame(
                     at: SIMD2(26, 8 - Double(i) * 12), symbol: symbol,

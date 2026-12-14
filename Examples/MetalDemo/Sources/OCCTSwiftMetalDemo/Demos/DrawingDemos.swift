@@ -96,8 +96,8 @@ enum DrawingDemos {
             .arc(.init(centre: .zero, radius: 10, startAngle: 0, endAngle: 2.5)))
         view.append(
             .balloon(.init(itemNumber: 2, centre: SIMD2(-44, -10), leaderTo: SIMD2(-30, -5))))
-        view.append(.centermark(.init(centre: SIMD2(18, 0), extent: 9)))
-        view.append(.centreline(.init(from: SIMD2(0, -26), to: SIMD2(0, 26))))
+        view.append(.centermark(.init(centre: SIMD2(18, 0), extent: 9, id: "mark")))
+        view.append(.centreline(.init(from: SIMD2(0, -26), to: SIMD2(0, 26), id: "axis")))
         view.append(.textLabel(.init(position: SIMD2(34, 36), text: "R10", height: 3)))
         view.append(
             .hatch(
@@ -108,6 +108,18 @@ enum DrawingDemos {
             .linear(.init(from: SIMD2(30, -20), to: SIMD2(30, 20), offset: -12)),
             .radial(.init(centre: SIMD2(-18, 0), radius: 7, leaderAngle: 4)),
         ])
+        // Each tolerance style a dimension can carry.
+        let styles: [DrawingTolerance] = [
+            .bilateral(plus: 0.2, minus: 0.1), .unilateral(0.3), .fitClass("H7"),
+            .limits(lower: 29.9, upper: 30.1),
+        ]
+        for (i, style) in styles.enumerated() {
+            view.append(
+                .linear(
+                    .init(
+                        from: SIMD2(-30, 44 + Double(i) * 7), to: SIMD2(0, 44 + Double(i) * 7),
+                        offset: 2, tolerance: style)))
+        }
         view.append(.diameter(.init(centre: SIMD2(0, 0), radius: 6, leaderAngle: 5.5)))
         view.append(.angular(.init(vertex: SIMD2(-30, -20), ray1: SIMD2(-42, -20), ray2: SIMD2(-38, -32))))
         view.append(
@@ -134,6 +146,25 @@ enum DrawingDemos {
             contentsOf: DrawingAnnotation.cosmeticThreadEndView(
                 centre: SIMD2(66, -46), majorDiameter: 6, pitch: 1))
         try s.add(drawing: view, Paint.white, "annotated view")
+
+        let segments: [HatchSegment] = HatchPattern.generate(
+            boundary: [SIMD2(-70, 30), SIMD2(-46, 30), SIMD2(-58, 48)],
+            direction: SIMD2(1, 1), spacing: 2)
+        try s.lines(
+            segments.map { [SIMD3($0.start.x, $0.start.y, 0), SIMD3($0.end.x, $0.end.y, 0)] },
+            Paint.cyan, "hatch segments")
+        var ids: [String] = []
+        for annotation in view.annotations {
+            if case .centermark(let mark) = annotation, let id = mark.id { ids.append(id) }
+            if case .centreline(let line) = annotation, let id = line.id { ids.append(id) }
+        }
+        var tolerances: [String] = []
+        for dimension in view.dimensions {
+            if case .ordinate(let ordinate) = dimension {
+                tolerances.append("ordinate \(ordinate.tolerance)")
+            }
+        }
+        s.note("ids \(ids); \(tolerances.first ?? "no ordinate"); \(segments.count) hatch lines")
 
         // A half size copy and a 2:1 detail of the same view.
         let half = view.transformed(translate: SIMD2(110, 20), scale: 0.5)
@@ -192,6 +223,12 @@ enum DrawingDemos {
                 [p, p + SIMD2(width, 0), p + SIMD2(width, text.height), p + SIMD2(0, text.height)],
                 Paint.grey)
         }
+        let views = [placed.front, placed.top, placed.side] + [placed.iso].compactMap { $0 }
+        let edges = views.map {
+            $0.drawing.visibleEdges?.subShapeCount(ofType: .edge) ?? 0
+        }
+        s.note(
+            "sheet \(sheet.size); views at \(views.map(\.scale)) with \(edges) visible edges")
         let paper = PaperSize.a4.size(in: .landscape)
         s.note(
             "\(placed.placed.count) views placed, \(back.paths.count) paths and "
