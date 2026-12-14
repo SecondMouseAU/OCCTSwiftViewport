@@ -977,6 +977,12 @@ public final class ViewportController: ObservableObject {
     /// stream is owned by an external consumer (e.g., AIS) that decides when to
     /// reset it. The user-geometry stream additionally honours `selectionFilter`.
     public func handlePick(result: PickResult?) {
+        lastPickModifiers = []
+        route(result)
+    }
+
+    /// Publishes a pick on the stream its layer belongs to.
+    private func route(_ result: PickResult?) {
         if let result, result.pickLayer == .widget {
             widgetPickResult = result
             onWidgetPick?(result)
@@ -1000,7 +1006,7 @@ public final class ViewportController: ObservableObject {
     ) {
         lastPickModifiers = modifiers
         lastPickNDC = ndc
-        handlePick(result: result)
+        route(result)
     }
 
     /// Makes the cell of a heightfield pick exact, using the camera ray through `ndc`.
@@ -1028,11 +1034,21 @@ public final class ViewportController: ObservableObject {
     public func refinePick(
         _ result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody]
     ) -> PickResult? {
+        refinePick(
+            result, ndc: ndc, bodies: bodies, cameraState: cameraState,
+            aspectRatio: lastAspectRatio)
+    }
+
+    /// `refinePick(_:ndc:bodies:)` through the camera the pick was taken with.
+    private func refinePick(
+        _ result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody],
+        cameraState: CameraState, aspectRatio: Float
+    ) -> PickResult? {
         guard let result, result.heightfield != nil,
             let body = Self.body(for: result, in: bodies)
         else { return result }
         let ray = Ray.fromCamera(
-            ndc: ndc, cameraState: cameraState, aspectRatio: lastAspectRatio,
+            ndc: ndc, cameraState: cameraState, aspectRatio: aspectRatio,
             sceneBounds: cameraState.isOrthographic
                 ? orthographicEyeBounds(of: bodies, cameraState: cameraState) : nil)
         // The skirt only where the pick landed on it: it is stamped, like the sheet's surface, only
@@ -1051,17 +1067,18 @@ public final class ViewportController: ObservableObject {
         result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody], aspectRatio: Float
     ) {
         tapPickPublication(
-            result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio, modifiers: [])()
+            result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio,
+            cameraState: cameraState, modifiers: [])()
     }
 
     /// Routes the GPU pick of a macOS press (#313): a widget hit at once, anything else when
     /// `press` is released without a drag, and never if it drags.
     ///
-    /// `MetalViewportView` calls this when a pick readback completes; `ndc`, `bodies` and
-    /// `modifiers` are as they were at the press.
+    /// `MetalViewportView` calls this when a pick readback completes; `ndc`, `bodies`,
+    /// `cameraState` and `modifiers` are as they were at the press.
     func handlePressPick(
         result: PickResult?, press: PointerPress, ndc: SIMD2<Float>, bodies: [ViewportBody],
-        aspectRatio: Float, modifiers: ViewportModifierKeys
+        aspectRatio: Float, cameraState: CameraState, modifiers: ViewportModifierKeys
     ) {
         // While measuring, every hit is a measurement point, a widget's too.
         let isWidget = measurementMode == .none && result?.pickLayer == .widget
@@ -1069,25 +1086,27 @@ public final class ViewportController: ObservableObject {
             publishesAtPress: isWidget,
             publish: tapPickPublication(
                 result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio,
-                modifiers: modifiers))
+                cameraState: cameraState, modifiers: modifiers))
     }
 
-    /// Works out the pick of a tap or click now, against the camera as it is, and returns what
-    /// publishes it: a click is published later than it is read back.
+    /// Works out the pick of a tap or click through `cameraState` and returns what publishes
+    /// it: a click is published later than it is read back.
     private func tapPickPublication(
         result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody], aspectRatio: Float,
-        modifiers: ViewportModifierKeys
+        cameraState: CameraState, modifiers: ViewportModifierKeys
     ) -> () -> Void {
         if measurementMode != .none {
             let point = measurementPoint(
-                result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio)
+                result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio,
+                cameraState: cameraState)
             return {
                 self.lastPickModifiers = modifiers
                 self.lastPickNDC = ndc
                 if let point { self.addMeasurementPoint(point) }
             }
         }
-        let refined = refinePick(result, ndc: ndc, bodies: bodies)
+        let refined = refinePick(
+            result, ndc: ndc, bodies: bodies, cameraState: cameraState, aspectRatio: aspectRatio)
         return { self.publishPick(result: refined, ndc: ndc, modifiers: modifiers) }
     }
 
@@ -1290,14 +1309,16 @@ public final class ViewportController: ObservableObject {
         lastPickNDC = ndc
         guard
             let point = measurementPoint(
-                result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio)
+                result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio,
+                cameraState: cameraState)
         else { return }
         addMeasurementPoint(point)
     }
 
     /// The world point a measurement takes from a pick, or `nil` when it takes none.
     private func measurementPoint(
-        result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody], aspectRatio: Float
+        result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody], aspectRatio: Float,
+        cameraState: CameraState
     ) -> SIMD3<Float>? {
         guard measurementMode != .none, let result, result.kind == .face else { return nil }
         guard let body = Self.body(for: result, in: bodies) else { return nil }

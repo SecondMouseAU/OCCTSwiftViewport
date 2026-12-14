@@ -80,8 +80,10 @@ import SwiftUI
         var onRotate: ((Float) -> Void)?
         var onRotateEnd: (() -> Void)?
 
-        /// Matches SwiftUI `DragGesture(minimumDistance: 1)`: a click is not a drag.
-        private static let dragThreshold: CGFloat = 1
+        /// How far the pointer moves before a press is a drag, and so picks nothing (#313).
+        ///
+        /// Short of it a click may jitter; past it the first delta carries the whole travel.
+        private static let dragThreshold: CGFloat = 3
         private var dragOrigin: CGPoint?
         private var dragLast: CGPoint = .zero
         private var dragActive = false

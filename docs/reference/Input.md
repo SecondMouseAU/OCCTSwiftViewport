@@ -33,7 +33,7 @@ case dragChanged(delta: SIMD2<Float>, modifiers: ViewportModifierKeys)
 
 Primary pointer drag changed. On macOS this is a mouse drag; on iOS a single-finger drag. `modifiers` reflects the keyboard state at the time of the event and is empty on iOS. `ViewportController.dispatch(_:)` resolves the applicable `GestureAction` via `GestureConfiguration.dragAction(for:)`.
 
-A drag never picks, on either platform. On macOS `MetalViewportView` calls it a drag once the pointer has moved 1 pt from where the button went down, with any modifiers; see [Picking: When a tap or click picks](Picking.md#when-a-tap-or-click-picks).
+A drag never picks, on either platform. On macOS `MetalViewportView` calls it a drag once the pointer has moved 3 pt from where the button went down, with any modifiers, and the first `.dragChanged` then carries the whole movement since the press; see [Picking: When a tap or click picks](Picking.md#when-a-tap-or-click-picks).
 
 ```swift
 controller.dispatch(.dragChanged(delta: SIMD2(4, -2), modifiers: [.shift]))

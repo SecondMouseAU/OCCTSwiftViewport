@@ -73,7 +73,7 @@ Set per body via `ViewportBody.pickLayer`. The widget layer is intended for mani
 
 On macOS (#313):
 
-- **Click or drag.** A drag is a movement of 1 pt or more from where the button went down, whatever it is mapped to: orbit, pan, zoom, or `.select`, which leaves the drag to the app. A press that has become a drag picks nothing, even if the pointer comes back. So an orbit keeps the selection, whether it starts on a face or on empty space.
+- **Click or drag.** A drag is a movement of 3 pt or more from where the button went down (1 pt through v1.3.8; a click that jittered by a point would now pick nothing), whatever it is mapped to: orbit, pan, zoom, or `.select`, which leaves the drag to the app. A press that has become a drag picks nothing, even if the pointer comes back. So an orbit keeps the selection, whether it starts on a face or on empty space.
 - **What the result names.** It is what was under the pointer when the button went down, through the camera of that moment, even if the scene or the camera changed while the button was held.
 - **Modifier keys.** `ViewportController.lastPickModifiers` holds the keys held when the button went down. `NSEvent.modifierFlags` read inside `onPick` gives the keys held at release.
 - **Widgets.** A hit on a `PickLayer.widget` body is published as soon as it is read, since a gizmo drag starts from it.

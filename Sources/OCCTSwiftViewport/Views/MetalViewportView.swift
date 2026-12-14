@@ -220,6 +220,9 @@ public struct MetalViewportView: View {
     ) {
         guard viewSize.width > 0, viewSize.height > 0 else { return }
 
+        // The camera of the frame being picked, taken before the tap below can move it.
+        let camera = controller.cameraState
+
         // Compute NDC from tap location for sub-body selection
         let ndcX = Float(location.x / viewSize.width) * 2.0 - 1.0
         #if os(macOS)
@@ -251,7 +254,7 @@ public struct MetalViewportView: View {
                 if let press {
                     ctrl.handlePressPick(
                         result: result, press: press, ndc: ndc, bodies: snapshot,
-                        aspectRatio: aspect, modifiers: modifiers)
+                        aspectRatio: aspect, cameraState: camera, modifiers: modifiers)
                 } else {
                     ctrl.handleTapPick(
                         result: result, ndc: ndc, bodies: snapshot, aspectRatio: aspect)

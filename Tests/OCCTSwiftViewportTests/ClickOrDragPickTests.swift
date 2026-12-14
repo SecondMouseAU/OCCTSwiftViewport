@@ -11,6 +11,7 @@ import simd
 
 #if os(macOS)
     import AppKit
+    import SwiftUI
 #endif
 
 /// A face hit on the first primitive of a body, on the given pick layer.
@@ -110,11 +111,12 @@ struct PressPickRoutingTests {
 
     private func read(
         _ result: PickResult?, into controller: ViewportController, for press: PointerPress,
-        ndc: SIMD2<Float> = SIMD2(0.25, -0.5), modifiers: ViewportModifierKeys = []
+        ndc: SIMD2<Float> = SIMD2(0.25, -0.5), modifiers: ViewportModifierKeys = [],
+        camera: CameraState? = nil
     ) {
         controller.handlePressPick(
             result: result, press: press, ndc: ndc, bodies: [quad()], aspectRatio: 1,
-            modifiers: modifiers)
+            cameraState: camera ?? controller.cameraState, modifiers: modifiers)
     }
 
     @Test("A user-geometry pick is published on release, not at the press")
@@ -190,9 +192,18 @@ struct PressPickRoutingTests {
         press.released()
         #expect(seen == [[.shift, .command]])
 
-        // A pick that carries none leaves none of the last click's behind.
-        controller.handlePick(result: nil, ndc: .zero)
-        #expect(controller.lastPickModifiers == [])
+        // A publication no press made leaves none of the last click's behind.
+        for publish in [
+            { controller.handlePick(result: nil, ndc: .zero) },
+            { controller.handlePick(result: faceHit()) },
+        ] {
+            let clicked = PointerPress()
+            read(faceHit(), into: controller, for: clicked, modifiers: .shift)
+            clicked.released()
+            publish()
+            #expect(controller.lastPickModifiers == [])
+        }
+        #expect(seen.last == [])
     }
 
     @Test("A measurement point is added by a click and not by a drag, widget hits included")
@@ -229,15 +240,48 @@ struct PressPickRoutingTests {
         let atPress = controller.cameraState
         let press = PointerPress()
 
-        read(faceHit(), into: controller, for: press, ndc: ndc)
+        // The camera moves before the readback completes, and again before the release.
         controller.cameraController.zoom(factor: 3)
         try #require(controller.cameraState != atPress, "the camera did not move")
+        read(faceHit(), into: controller, for: press, ndc: ndc, camera: atPress)
+        controller.cameraController.zoom(factor: 3)
         press.released()
 
         let ray = Ray.fromCamera(ndc: ndc, cameraState: atPress, aspectRatio: 1)
         let expected = try #require(quad().worldHitPoint(ray: ray, triangleIndex: 0))
         let point = try #require(controller.pendingMeasurementPoints.first)
         #expect(simd_distance(point, expected) < 1e-5)
+    }
+
+    @Test("A held click on a heightfield is refined through the camera of the press")
+    func heightfieldUsesTheCameraOfThePress() throws {
+        let n = 10
+        let field = try Heightfield(
+            width: n, height: n, heights: [Float](repeating: 0, count: n * n),
+            attributes: [UInt8](repeating: 0, count: n * n),
+            ids: [UInt32](repeating: 0, count: n * n))
+        func topDown(over x: Float, _ y: Float) -> CameraState {
+            CameraState(
+                distance: 50, pivot: SIMD3(x, y, 0), orthographicScale: 10, isOrthographic: true)
+        }
+        var configuration = ViewportConfiguration()
+        configuration.initialCameraState = topDown(over: 7.5, 7.5)
+        let controller = ViewportController(configuration: configuration)
+        // The GPU hit cell 0; the ray through the centre of the press's view enters cell (2, 2).
+        let value = PickEncoding.encode(objectIndex: 0, primitiveIndex: 0, kind: .face)
+        let raw = try #require(
+            PickResult(
+                pickValue: value, indexMap: [0: "field"], layerMap: [:],
+                heightfields: ["field": field]))
+        let press = PointerPress()
+
+        controller.handlePressPick(
+            result: raw, press: press, ndc: .zero,
+            bodies: [HeightfieldScene.body(field)], aspectRatio: 1,
+            cameraState: topDown(over: 2.5, 2.5), modifiers: [])
+        press.released()
+
+        #expect(controller.pickResult?.heightfield?.cell == SIMD2(2, 2))
     }
 }
 
@@ -263,7 +307,7 @@ struct PressPickRoutingTests {
                     readbacks.append {
                         self.controller.handlePressPick(
                             result: hit, press: press, ndc: .zero, bodies: [quad()], aspectRatio: 1,
-                            modifiers: modifiers)
+                            cameraState: self.controller.cameraState, modifiers: modifiers)
                     }
                     return press
                 }
@@ -339,11 +383,31 @@ struct PressPickRoutingTests {
             let rig = Rig()
             let delivered = Delivered(rig.controller)
 
+            var deltas: [SIMD2<Float>] = []
+            rig.view.onDrag = { delta, _ in deltas.append(delta) }
+
             try rig.send(.leftMouseDown)
             rig.readbacks[0]()
-            try rig.send(.leftMouseDragged, at: 50.5, 50)
-            try rig.send(.leftMouseUp, at: 50.5, 50)
+            try rig.send(.leftMouseDragged, at: 52, 52)  // 2.8 pt
+            try rig.send(.leftMouseUp, at: 52, 52)
             #expect(delivered.user.count == 1)
+            #expect(deltas.isEmpty)
+        }
+
+        @Test("A drag starts at 3 pt and carries the whole movement since the press")
+        func dragThreshold() throws {
+            let rig = Rig()
+            let delivered = Delivered(rig.controller)
+            var deltas: [SIMD2<Float>] = []
+            rig.view.onDrag = { delta, _ in deltas.append(delta) }
+
+            try rig.send(.leftMouseDown)
+            rig.readbacks[0]()
+            try rig.send(.leftMouseDragged, at: 52, 50)
+            try rig.send(.leftMouseDragged, at: 53, 50)
+            try rig.send(.leftMouseUp, at: 53, 50)
+            #expect(deltas == [SIMD2(3, 0)])
+            #expect(delivered.user.isEmpty)
         }
 
         @Test("A click with modifiers keeps those of the mouse-down")
@@ -407,6 +471,73 @@ struct PressPickRoutingTests {
 
             #expect(applied == 1)
             #expect(held == nil)
+        }
+    }
+
+    @Suite("MetalViewportView joins each press to its pick (#313)")
+    @MainActor
+    struct MetalViewportViewPressTests {
+
+        private func find(in view: NSView) -> ScrollCaptureMTKView? {
+            if let found = view as? ScrollCaptureMTKView { return found }
+            return view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+
+        /// Polls for up to ten seconds: the whole suite shares the main actor and the GPU.
+        private func wait(until condition: () -> Bool) async throws -> Bool {
+            for _ in 0..<1_000 {
+                if condition() { return true }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            return false
+        }
+
+        @Test("On the real view a click publishes on mouse-up and a drag publishes nothing")
+        func realView() async throws {
+            var configuration = ViewportConfiguration()
+            configuration.pickingConfiguration = PickingConfiguration(isEnabled: true)
+            let controller = ViewportController(configuration: configuration)
+            let delivered = Delivered(controller)
+            let host = NSHostingView(
+                rootView: MetalViewportView(controller: controller, bodies: .constant([quad()])))
+            // Far off every screen and never ordered in, so nothing shows.
+            let window = NSWindow(
+                contentRect: CGRect(x: -20_000, y: -20_000, width: 200, height: 200),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            var found: ScrollCaptureMTKView?
+            _ = try await wait {
+                host.layoutSubtreeIfNeeded()
+                found = find(in: host)
+                return (found?.bounds.width ?? 0) > 0
+            }
+            let view = try #require(found, "the hosted viewport made no MTKView")
+
+            func event(_ type: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+                try #require(
+                    NSEvent.mouseEvent(
+                        with: type, location: CGPoint(x: x, y: 100), modifierFlags: [],
+                        timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                        eventNumber: 0, clickCount: 1, pressure: 1))
+            }
+            // Long enough for the pick to be read back while the button is held. A pick
+            // published then, not on release, is what #313 was.
+            let held = Duration.milliseconds(300)
+
+            view.mouseDown(with: try event(.leftMouseDown, 100))
+            try await Task.sleep(for: held)
+            #expect(delivered.user.isEmpty)
+            view.mouseUp(with: try event(.leftMouseUp, 100))
+            #expect(try await wait { delivered.user.count == 1 })
+
+            view.mouseDown(with: try event(.leftMouseDown, 100))
+            try await Task.sleep(for: held)
+            view.mouseDragged(with: try event(.leftMouseDragged, 140))
+            view.mouseUp(with: try event(.leftMouseUp, 140))
+            try await Task.sleep(for: held)
+            #expect(delivered.user.count == 1)
         }
     }
 #endif
