@@ -3,8 +3,9 @@
 //
 // A heightfield with empty cells on the GPU side (#298). A draw tile with an empty cell is drawn as
 // 8 x 8 patches of 8 x 8 cells: a patch with none keeps the tile's level of detail, and one with
-// some is drawn at level 0 from buffers of its own. This file has the patches' triangles and skirt
-// walls, their state and their draws; a field with no empty cell builds and draws none of it.
+// some is drawn at level 0 from buffers of its own. Past `maxHolePatches` of those, every tile with
+// an empty cell is drawn whole at level 0 instead, which costs more GPU time and far less CPU. This file has the triangles and skirt walls of
+// these pieces, their state and their draws; a field with no empty cell builds and draws none of it.
 // Design: docs/reference/Heightfield.md#empty-cells.
 
 import Foundation
@@ -13,15 +14,17 @@ import simd
 
 // MARK: - Geometry
 
-/// What a patch with an empty cell in its range is drawn from: plain values, built from the CPU
+/// What a piece with an empty cell in its range is drawn from: plain values, built from the CPU
 /// mirror of the heights.
+///
+/// A piece is a patch, or past `maxHolePatches` a whole tile.
 struct HeightfieldHoleGeometry: Equatable {
-    /// The drawn quads: bit `i` of row `j` is the quad whose first vertex is `(i, j)` of the patch.
-    var quads: [UInt16]
-    /// `uint16` triangle indices of the drawn quads into the patch's 9 x 9 level-0 vertex grid,
-    /// in the order and winding of a whole tile's.
+    /// The drawn quads: bit `i` of row `j` is the quad whose first vertex is `(i, j)` of the piece.
+    var quads: [UInt64]
+    /// `uint16` triangle indices of the drawn quads into the piece's level-0 vertex grid (9 x 9, or
+    /// 65 x 65), in the order and winding of a whole tile's.
     var indices: [UInt16]
-    /// The skirt wall segments by the side they face (-X, +X, -Y, +Y): the patch-local first vertex
+    /// The skirt wall segments by the side they face (-X, +X, -Y, +Y): the piece-local first vertex
     /// of a one-cell edge, `i | j << 8`.
     var walls: [[UInt32]]
 
@@ -46,37 +49,49 @@ extension HeightfieldLayout {
     /// Tiles in and beside holes are held to it.
     static var maxPatchLevel: Int { patchCells.trailingZeroBitCount }
 
+    /// The most patches with both empty cells and surface drawn one by one, each with draws and
+    /// buffers of its own.
+    ///
+    /// Past it every tile with an empty cell is drawn whole at level 0, which bounds both by the
+    /// tile count. A patch with no surface at all draws nothing and is not counted.
+    static let maxHolePatches = 16_384
+
     /// Patches along an axis of `cells` cells: those with a quad.
     static func patchCount(cells: Int) -> Int { (cells - 1 + patchCells - 1) / patchCells }
 
-    /// Whether patch `(px, py)` has an empty cell among the vertices it spans, its borders
-    /// included.
-    static func isHoley(
+    /// Whether patch `(px, py)` has an empty cell, and one with a surface, among the vertices it
+    /// spans, its borders included.
+    static func contents(
         px: Int, py: Int, width: Int, height: Int, heights: UnsafeBufferPointer<Float>
-    ) -> Bool {
+    ) -> (empty: Bool, present: Bool) {
         let x0 = px * patchCells
         let y0 = py * patchCells
+        var found = (empty: false, present: false)
         for y in y0...min(y0 + patchCells, height - 1) {
-            for x in x0...min(x0 + patchCells, width - 1) where !heights[y * width + x].isFinite {
-                return true
+            for x in x0...min(x0 + patchCells, width - 1) {
+                if heights[y * width + x].isFinite {
+                    found.present = true
+                } else {
+                    found.empty = true
+                }
+                if found.empty && found.present { return found }
             }
         }
-        return false
+        return found
     }
 
-    /// The triangles and walls of patch `(px, py)`.
+    /// The triangles and walls of piece `(px, py)`, `n` cells a side (a patch, or a tile).
     ///
     /// A quad is drawn when its four cells hold a surface. A wall stands on a one-cell edge with
     /// exactly one drawn quad beside it, facing the other side, so the walls of all the holed
-    /// patches close every edge of the drawn surface that the wall of a whole tile or patch on the
-    /// field's edge does not. A patch's border edges are its own on its -X and -Y sides; on its +X
+    /// pieces close every edge of the drawn surface that the wall of a whole tile or patch on the
+    /// field's edge does not. A piece's border edges are its own on its -X and -Y sides; on its +X
     /// and +Y sides they are the neighbour's when the neighbour is holed too (`rightIsHoley`,
-    /// `topIsHoley`), and this patch's otherwise.
+    /// `topIsHoley`), and this piece's otherwise.
     static func holeGeometry(
-        px: Int, py: Int, width: Int, height: Int, rightIsHoley: Bool, topIsHoley: Bool,
-        heights: UnsafeBufferPointer<Float>
+        px: Int, py: Int, cells n: Int = patchCells, width: Int, height: Int, rightIsHoley: Bool,
+        topIsHoley: Bool, heights: UnsafeBufferPointer<Float>
     ) -> HeightfieldHoleGeometry {
-        let n = patchCells
         let x0 = px * n
         let y0 = py * n
         // The drawn flags of the patch's quads and of the ring of quads round it, `(-1...n)` each
@@ -98,11 +113,11 @@ extension HeightfieldLayout {
         func isDrawn(_ i: Int, _ j: Int) -> Bool { drawn[(j + 1) * side + i + 1] }
 
         var geometry = HeightfieldHoleGeometry(
-            quads: [UInt16](repeating: 0, count: n), indices: [], walls: [[], [], [], []])
+            quads: [UInt64](repeating: 0, count: n), indices: [], walls: [[], [], [], []])
         let stride = n + 1
         for j in 0..<n {
             for i in 0..<n where isDrawn(i, j) {
-                geometry.quads[j] |= 1 << UInt16(i)
+                geometry.quads[j] |= 1 << UInt64(i)
                 let v00 = UInt16(j * stride + i)
                 let v10 = v00 + 1
                 let v01 = v00 + UInt16(stride)
@@ -155,13 +170,13 @@ extension HeightfieldLayout {
     }
 }
 
-// MARK: - Per-patch GPU buffers
+// MARK: - Per-piece GPU buffers
 
-/// The buffers of one holed patch.
+/// The buffers of one holed piece.
 ///
 /// Its contents never change once built (an edit that changes them makes a new one), so a frame still
 /// being drawn keeps reading what it was planned with.
-final class HeightfieldHolePatch {
+final class HeightfieldHolePiece {
     let geometry: HeightfieldHoleGeometry
     /// `nil` when the patch draws no quad.
     ///
@@ -206,41 +221,54 @@ final class HeightfieldHolePatch {
 
 // MARK: - Per-field state
 
-/// Which patches and draw tiles of one field have an empty cell, and what each such patch draws.
+/// Which patches and draw tiles of one field have an empty cell, and what is drawn for them.
 struct HeightfieldHoles {
     let cols: Int
     let rows: Int
     let patchCols: Int
     let patchRows: Int
+    /// The most patches with both empty cells and surface drawn one by one (`drawsTiles`).
+    let maxPatches: Int
     /// Per patch, row-major: whether it has an empty cell among its vertices.
-    ///
-    /// Such a patch is drawn at level of detail 0, from `patches`.
     private(set) var isHoleyPatch: [Bool]
     /// Per draw tile, row-major: whether one of its patches does.
-    ///
-    /// Such a tile is drawn as patches.
     private(set) var isHoleyTile: [Bool]
-    /// The buffers of the holed patches that draw anything.
-    private(set) var patches: [Int: HeightfieldHolePatch] = [:]
-    /// Holed patches rebuilt since creation; for tests.
-    private(set) var rebuiltPatches = 0
+    /// Whether each holed tile is drawn whole at level 0 rather than as patches.
+    private(set) var drawsTiles = false
+    /// The buffers of what draws anything: holed patches by patch index, or with `drawsTiles` holed
+    /// tiles by tile index.
+    private(set) var pieces: [Int: HeightfieldHolePiece] = [:]
+    /// Pieces rebuilt since creation; for tests.
+    private(set) var rebuiltPieces = 0
+    /// Per patch: whether it has surface as well as an empty cell, so draws something of its own.
+    private var isMixedPatch: [Bool]
+    private(set) var mixedPatches = 0
+    /// Geometry `update` made whose buffers `makeBuffers` has still to make.
+    private var pending: [Int: HeightfieldHoleGeometry] = [:]
 
-    init(width: Int, height: Int) {
+    init(width: Int, height: Int, maxPatches: Int = HeightfieldLayout.maxHolePatches) {
         cols = HeightfieldLayout.drawTileCount(cells: width)
         rows = HeightfieldLayout.drawTileCount(cells: height)
         patchCols = HeightfieldLayout.patchCount(cells: width)
         patchRows = HeightfieldLayout.patchCount(cells: height)
+        self.maxPatches = maxPatches
         isHoleyPatch = [Bool](repeating: false, count: patchCols * patchRows)
+        isMixedPatch = isHoleyPatch
         isHoleyTile = [Bool](repeating: false, count: cols * rows)
     }
 
+    /// Cells per side of a piece.
+    var pieceCells: Int {
+        drawsTiles ? HeightfieldLayout.tileCells : HeightfieldLayout.patchCells
+    }
+
     /// Re-reads the patches that the cells of `regions` can have changed, or every patch when
-    /// `regions` is `nil`.
+    /// `regions` is `nil`, and the geometry that follows; `makeBuffers` then makes it drawable.
     ///
     /// `regions` are those in which a cell gained or lost its surface.
     mutating func update(
         regions: [HeightfieldRegion]?, width: Int, height: Int,
-        heights: UnsafeBufferPointer<Float>, device: MTLDevice
+        heights: UnsafeBufferPointer<Float>
     ) {
         var dirty = [Bool](repeating: regions == nil, count: patchCols * patchRows)
         let n = HeightfieldLayout.patchCells
@@ -257,39 +285,96 @@ struct HeightfieldHoles {
                 for px in firstX...lastX { dirty[py * patchCols + px] = true }
             }
         }
-        // Every flag first: a patch's walls read its neighbours'.
+        // Every flag first: a piece's walls read its neighbours'.
         var dirtyTiles = [Bool](repeating: false, count: cols * rows)
         let perTile = HeightfieldLayout.patchesPerTile
         for index in dirty.indices where dirty[index] {
-            isHoleyPatch[index] = HeightfieldLayout.isHoley(
+            let found = HeightfieldLayout.contents(
                 px: index % patchCols, py: index / patchCols, width: width, height: height,
                 heights: heights)
+            let mixed = found.empty && found.present
+            if mixed != isMixedPatch[index] { mixedPatches += mixed ? 1 : -1 }
+            isMixedPatch[index] = mixed
+            isHoleyPatch[index] = found.empty
             dirtyTiles[index / patchCols / perTile * cols + index % patchCols / perTile] = true
         }
+        var flippedTiles: [Int] = []
         for tile in dirtyTiles.indices where dirtyTiles[tile] {
             let x = tile % cols * perTile
             let y = tile / cols * perTile
-            isHoleyTile[tile] = (y..<min(y + perTile, patchRows)).contains { py in
+            let holey = (y..<min(y + perTile, patchRows)).contains { py in
                 (x..<min(x + perTile, patchCols)).contains { isHoleyPatch[py * patchCols + $0] }
             }
+            if holey != isHoleyTile[tile] { flippedTiles.append(tile) }
+            isHoleyTile[tile] = holey
         }
-        for index in dirty.indices where dirty[index] {
-            guard isHoleyPatch[index] else {
-                patches[index] = nil
-                continue
+
+        // Back to patches only well under the cap, so edits round it do not rebuild everything
+        // each time.
+        let wasTiles = drawsTiles
+        if mixedPatches > maxPatches {
+            drawsTiles = true
+        } else if mixedPatches <= maxPatches / 4 * 3 {
+            drawsTiles = false
+        }
+        if drawsTiles != wasTiles {
+            pieces = [:]
+            pending = [:]
+            dirty = [Bool](repeating: true, count: dirty.count)
+            dirtyTiles = [Bool](repeating: true, count: dirtyTiles.count)
+        }
+
+        if drawsTiles {
+            // A tile's walls on its far borders depend on whether the one after is holed.
+            for tile in flippedTiles {
+                if tile % cols > 0 { dirtyTiles[tile - 1] = true }
+                if tile >= cols { dirtyTiles[tile - cols] = true }
             }
-            let px = index % patchCols
-            let py = index / patchCols
-            let geometry = HeightfieldLayout.holeGeometry(
-                px: px, py: py, width: width, height: height,
-                rightIsHoley: px + 1 < patchCols && isHoleyPatch[index + 1],
-                topIsHoley: py + 1 < patchRows && isHoleyPatch[index + patchCols],
-                heights: heights)
-            if patches[index]?.geometry == geometry { continue }
-            rebuiltPatches += 1
-            patches[index] =
-                geometry.isEmpty ? nil : HeightfieldHolePatch(geometry: geometry, device: device)
+            for tile in dirtyTiles.indices where dirtyTiles[tile] {
+                let (px, py) = (tile % cols, tile / cols)
+                rebuild(
+                    tile, holey: isHoleyTile[tile], px: px, py: py,
+                    rightIsHoley: px + 1 < cols && isHoleyTile[tile + 1],
+                    topIsHoley: py + 1 < rows && isHoleyTile[tile + cols],
+                    width: width, height: height, heights: heights)
+            }
+        } else {
+            for index in dirty.indices where dirty[index] {
+                let (px, py) = (index % patchCols, index / patchCols)
+                rebuild(
+                    index, holey: isHoleyPatch[index], px: px, py: py,
+                    rightIsHoley: px + 1 < patchCols && isHoleyPatch[index + 1],
+                    topIsHoley: py + 1 < patchRows && isHoleyPatch[index + patchCols],
+                    width: width, height: height, heights: heights)
+            }
         }
+    }
+
+    private mutating func rebuild(
+        _ index: Int, holey: Bool, px: Int, py: Int, rightIsHoley: Bool, topIsHoley: Bool,
+        width: Int, height: Int, heights: UnsafeBufferPointer<Float>
+    ) {
+        pending[index] = nil
+        guard holey else {
+            pieces[index] = nil
+            return
+        }
+        let geometry = HeightfieldLayout.holeGeometry(
+            px: px, py: py, cells: pieceCells, width: width, height: height,
+            rightIsHoley: rightIsHoley, topIsHoley: topIsHoley, heights: heights)
+        if pieces[index]?.geometry == geometry { return }
+        pieces[index] = nil
+        if !geometry.isEmpty { pending[index] = geometry }
+    }
+
+    /// Makes the buffers of what `update` rebuilt, apart from it so that it needs no lock on the
+    /// field.
+    mutating func makeBuffers(device: MTLDevice) {
+        for (index, geometry) in pending {
+            rebuiltPieces += 1
+            pieces[index] = HeightfieldHolePiece(geometry: geometry, device: device)
+        }
+        pending = [:]
     }
 }
 
@@ -304,8 +389,10 @@ struct HeightfieldHolePlan {
     var patchRanges: [(first: Int, count: Int)]
     /// With a skirt, those of them on the field's edge, by edge (-X, +X, -Y, +Y) and level.
     var patchWallRanges: [[(first: Int, count: Int)]]
-    /// Each planned holed patch: its instance in the buffer and what it draws.
-    var patches: [(instance: Int, patch: HeightfieldHolePatch)]
+    /// Each planned holed piece: its instance in the buffer and what it draws.
+    var pieces: [(instance: Int, piece: HeightfieldHolePiece)]
+    /// Cells per side of those pieces.
+    var pieceCells: Int
 }
 
 /// The level of detail of each patch of the planned tiles, and the levels its edges and corners
@@ -416,9 +503,16 @@ struct HeightfieldPatchLevels {
 
 extension HeightfieldHoles {
 
-    /// Holds the levels of every holed tile and its eight neighbours to what a patch can meet: an
-    /// edge cannot snap to a level coarser than a patch.
+    /// Holds the levels of every holed tile and its eight neighbours to what a patch can meet.
+    ///
+    /// An edge cannot snap to a level coarser than a patch. With `drawsTiles`, puts holed tiles at
+    /// level 0.
     func limit(_ levels: inout [UInt8]) {
+        // Drawn whole, a holed tile is at level 0 and meets its neighbours as any tile does.
+        if drawsTiles {
+            for tile in isHoleyTile.indices where isHoleyTile[tile] { levels[tile] = 0 }
+            return
+        }
         let limit = UInt8(HeightfieldLayout.maxPatchLevel)
         for tile in isHoleyTile.indices where isHoleyTile[tile] {
             let x = tile % cols
@@ -438,7 +532,7 @@ struct HeightfieldPatchInstances {
     var whole: [[HeightfieldTileInstance]]
     /// With a skirt, those of them on the field's edge again, by edge (-X, +X, -Y, +Y) and level.
     var walls: [[[HeightfieldTileInstance]]]
-    var holed: [(instance: HeightfieldTileInstance, patch: HeightfieldHolePatch)] = []
+    var holed: [(instance: HeightfieldTileInstance, piece: HeightfieldHolePiece)] = []
     /// Holed tiles with anything to draw, by the tile's own level.
     var tileCounts = [Int](repeating: 0, count: HeightfieldLayout.levelCount)
     private let patchLevels: HeightfieldPatchLevels?
@@ -451,11 +545,20 @@ struct HeightfieldPatchInstances {
         walls = [[[HeightfieldTileInstance]]](repeating: perLevel, count: skirted ? 4 : 0)
     }
 
-    /// Adds the patches of holed tile `(tx, ty)`, whose lattice pitch and border bits are `lattice`
-    /// and `borders`.
-    mutating func append(tx: Int, ty: Int, lattice: UInt32, borders: UInt32) {
+    /// Adds holed tile `(tx, ty)`, as its patches or whole; `tileInstance` is what a whole tile
+    /// there would be drawn with.
+    mutating func append(tx: Int, ty: Int, tileInstance: HeightfieldTileInstance) {
         guard let patchLevels else { return }
         let holes = patchLevels.holes
+        if holes.drawsTiles {
+            // One with nothing to draw is left out.
+            guard let piece = holes.pieces[ty * holes.cols + tx] else { return }
+            holed.append((tileInstance, piece))
+            tileCounts[0] += 1
+            return
+        }
+        let lattice = tileInstance.lattice
+        let borders = tileInstance.levels >> 24
         let perTile = HeightfieldLayout.patchesPerTile
         let n = HeightfieldLayout.patchCells
         var drew = false
@@ -473,8 +576,8 @@ struct HeightfieldPatchInstances {
                 let index = py * holes.patchCols + px
                 if holes.isHoleyPatch[index] {
                     // One with nothing to draw is left out.
-                    guard let patch = holes.patches[index] else { continue }
-                    holed.append((instance, patch))
+                    guard let piece = holes.pieces[index] else { continue }
+                    holed.append((instance, piece))
                 } else {
                     let level = patchLevels.level(px, py)
                     whole[level].append(instance)
@@ -507,6 +610,14 @@ extension HeightfieldDrawSet {
         return drawParams
     }
 
+    /// The draw parameters of the holed pieces: `cells` a side, at level 0.
+    private func pieceParams(cells: Int) -> HeightfieldDrawParams {
+        var drawParams = params
+        drawParams.level = 0
+        drawParams.quads = UInt32(cells)
+        return drawParams
+    }
+
     private func bind(
         _ drawParams: inout HeightfieldDrawParams, encoder: MTLRenderCommandEncoder,
         setFragmentParams: Bool
@@ -519,7 +630,8 @@ extension HeightfieldDrawSet {
         }
     }
 
-    /// Draws the sheet of the patches of every planned holed tile, with the pass's sheet pipeline,
+    /// Draws the sheet of the patches and pieces of every planned holed tile, with the pass's sheet
+    /// pipeline,
     /// textures and uniforms already bound.
     func encodeHoleDraws(encoder: MTLRenderCommandEncoder, setFragmentParams: Bool) {
         guard let holes = plan.holes, let instances = plan.instanceBuffer else { return }
@@ -534,18 +646,18 @@ extension HeightfieldDrawSet {
                 indexBuffer: indexBuffers[indexLevel], indexBufferOffset: 0,
                 instanceCount: range.count)
         }
-        var drawParams = patchParams(level: 0)
+        var drawParams = pieceParams(cells: holes.pieceCells)
         bind(&drawParams, encoder: encoder, setFragmentParams: setFragmentParams)
-        for (instance, patch) in holes.patches {
-            guard let indices = patch.sheetIndices else { continue }
+        for (instance, piece) in holes.pieces {
+            guard let indices = piece.sheetIndices else { continue }
             encoder.setVertexBuffer(instances, offset: instance * stride, index: 2)
             encoder.drawIndexedPrimitives(
-                type: .triangle, indexCount: patch.sheetIndexCount, indexType: .uint16,
+                type: .triangle, indexCount: piece.sheetIndexCount, indexType: .uint16,
                 indexBuffer: indices, indexBufferOffset: 0)
         }
     }
 
-    /// Draws the walls of the planned holed patches and the base under the drawn surface, with the
+    /// Draws the walls of the planned holed pieces and the base under the drawn surface, with the
     /// holed skirt pipeline of the pass already set.
     ///
     /// The walls along the field's edge of whole tiles and whole patches are ordinary skirt draws;
@@ -555,8 +667,8 @@ extension HeightfieldDrawSet {
     ) {
         guard let holes = plan.holes, let instances = plan.instanceBuffer else { return }
         let stride = MemoryLayout<HeightfieldTileInstance>.stride
-        func bindParams(level: Int, part: UInt32) {
-            var drawParams = patchParams(level: level)
+        func bindParams(cells: Int, part: UInt32) {
+            var drawParams = pieceParams(cells: cells)
             drawParams.part = part
             drawParams.baseHeight = skirtPlan.skirt.baseHeight
             bind(&drawParams, encoder: encoder, setFragmentParams: setFragmentParams)
@@ -564,20 +676,20 @@ extension HeightfieldDrawSet {
         // The wall vertex function declares the segments buffer, which a whole patch's strip and
         // the base do not read.
         encoder.setVertexBuffer(instances, offset: 0, index: 4)
-        // Walls of the holed patches: one instance per segment, of a one-quad wall strip.
+        // Walls of the holed pieces: one instance per segment, of a one-quad wall strip.
         let oneQuad = HeightfieldLayout.maxLevel
         for facing in 0..<4 {
-            bindParams(level: 0, part: UInt32(facing + 1))
-            for (instance, patch) in holes.patches where patch.wallRanges[facing].count > 0 {
-                guard let segments = patch.wallSegments else { continue }
+            bindParams(cells: holes.pieceCells, part: UInt32(facing + 1))
+            for (instance, piece) in holes.pieces where piece.wallRanges[facing].count > 0 {
+                guard let segments = piece.wallSegments else { continue }
                 encoder.setVertexBuffer(instances, offset: instance * stride, index: 2)
                 encoder.setVertexBuffer(
                     segments,
-                    offset: patch.wallRanges[facing].first * MemoryLayout<UInt32>.stride, index: 4)
+                    offset: piece.wallRanges[facing].first * MemoryLayout<UInt32>.stride, index: 4)
                 encoder.drawIndexedPrimitives(
                     type: .triangle, indexCount: skirtShared.indexCounts[oneQuad],
                     indexType: .uint16, indexBuffer: skirtShared.indexBuffers[oneQuad],
-                    indexBufferOffset: 0, instanceCount: patch.wallRanges[facing].count)
+                    indexBufferOffset: 0, instanceCount: piece.wallRanges[facing].count)
             }
         }
         guard skirtPlan.drawsBase else { return }
@@ -587,33 +699,29 @@ extension HeightfieldDrawSet {
         defer { encoder.setFrontFacing(.clockwise) }
         encoder.setVertexBuffer(instances, offset: 0, index: 4)
         if holes.wholeCount > 0 {
-            var drawParams = params
-            drawParams.part = UInt32(Self.basePart)
-            drawParams.level = 0
-            drawParams.quads = UInt32(HeightfieldLayout.tileCells)
-            drawParams.baseHeight = skirtPlan.skirt.baseHeight
-            bind(&drawParams, encoder: encoder, setFragmentParams: setFragmentParams)
+            bindParams(cells: HeightfieldLayout.tileCells, part: UInt32(Self.basePart))
             encoder.setVertexBuffer(instances, offset: 0, index: 2)
             encoder.drawIndexedPrimitives(
                 type: .triangle, indexCount: skirtShared.tileFan.count, indexType: .uint16,
                 indexBuffer: skirtShared.tileFan.buffer, indexBufferOffset: 0,
                 instanceCount: holes.wholeCount)
         }
-        bindParams(level: 0, part: UInt32(Self.basePart))
         let wholePatches = holes.patchRanges.reduce(0) { $0 + $1.count }
         if wholePatches > 0, let first = holes.patchRanges.first?.first {
             // The patches of every level are one run of instances.
+            bindParams(cells: HeightfieldLayout.patchCells, part: UInt32(Self.basePart))
             encoder.setVertexBuffer(instances, offset: first * stride, index: 2)
             encoder.drawIndexedPrimitives(
                 type: .triangle, indexCount: skirtShared.patchFan.count, indexType: .uint16,
                 indexBuffer: skirtShared.patchFan.buffer, indexBufferOffset: 0,
                 instanceCount: wholePatches)
         }
-        for (instance, patch) in holes.patches {
-            guard let indices = patch.sheetIndices else { continue }
+        bindParams(cells: holes.pieceCells, part: UInt32(Self.basePart))
+        for (instance, piece) in holes.pieces {
+            guard let indices = piece.sheetIndices else { continue }
             encoder.setVertexBuffer(instances, offset: instance * stride, index: 2)
             encoder.drawIndexedPrimitives(
-                type: .triangle, indexCount: patch.sheetIndexCount, indexType: .uint16,
+                type: .triangle, indexCount: piece.sheetIndexCount, indexType: .uint16,
                 indexBuffer: indices, indexBufferOffset: 0)
         }
     }

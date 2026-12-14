@@ -399,6 +399,8 @@ struct HeightfieldPerformanceTests {
             ("one 50 x 50 hole", { x, y in !((975..<1025).contains(x) && (975..<1025).contains(y)) }),
             ("disc", { x, y in (x - 1000) * (x - 1000) + (y - 1000) * (y - 1000) <= 1000 * 1000 }),
             ("one empty cell in every tile", { x, y in x % 64 != 32 || y % 64 != 32 }),
+            // Past `maxHolePatches`, so the holed tiles are drawn whole.
+            ("1 % of cells at random", { x, y in (x &* 7_919 &+ y &* 104_729) % 101 != 0 }),
         ]
         func median(_ values: [Double]) -> Double { Self.median(values) }
         for (name, present) in footprints {
@@ -447,18 +449,19 @@ struct HeightfieldPerformanceTests {
                 }
                 let holes = try #require(
                     renderers[1].heightfieldState(forBodyID: "field")?.holes)
-                let indexBytes = holes.patches.values.reduce(0) {
+                let indexBytes = holes.pieces.values.reduce(0) {
                     $0 + $1.sheetIndexCount * 2 + $1.geometry.walls.reduce(0) { $0 + $1.count } * 4
                 }
                 print(
                     String(
                         format:
                             "EMPTY %@%@: gpu whole %.2f ms, holed %.2f ms; encode %.2f / %.2f ms; "
-                            + "plan %.2f / %.2f ms; %d holed patches, %.1f MB of their buffers; "
+                            + "plan %.2f / %.2f ms; %d pieces (%@), %.1f MB of their buffers; "
                             + "levels %@",
                         name, skirted ? " + skirt" : "", median(gpu[0]), median(gpu[1]),
                         median(encode[0]), median(encode[1]), median(plan[0]), median(plan[1]),
-                        holes.patches.count, Double(indexBytes) / 1_048_576, "\(histogram)"))
+                        holes.pieces.count, holes.drawsTiles ? "tiles" : "patches",
+                        Double(indexBytes) / 1_048_576, "\(histogram)"))
 
                 // What an edit costs the next frame: a 130 x 120 block opened, then filled.
                 var opened: [Double] = []

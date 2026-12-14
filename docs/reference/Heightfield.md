@@ -652,6 +652,16 @@ any zoom. A patch is one quad at level 3, so tiles with holes, and their eight n
 than 3 (where the field would otherwise reach 6 far away). Tiles further off are unaffected. The price
 is in [Cost of empty cells](#cost-of-empty-cells).
 
+**Past 16,384 such patches.** Each patch with both surface and an empty cell has draws and buffers of
+its own, so their number is capped (`HeightfieldLayout.maxHolePatches`). A field with more than
+16,384 of them, which takes something like dropouts scattered over 2000 x 2000 cells, draws **every
+tile with an empty cell whole at level 0** instead: at most one tile's draws and buffers each. The
+pixels are those of the patches at level 0, and picking does not change. What is lost is the coarser
+level of the parts of those tiles that have no hole, which costs GPU time (see the table). It goes back
+to patches when the count falls to three quarters of the cap, so edits round the cap do not rebuild
+everything each time. A patch with no surface at all draws nothing and is not counted, so a large empty
+region costs nothing here.
+
 Patches meet each other and whole tiles as tiles meet: the finer side's edge vertices are moved onto the
 coarser side's edge. That is a T-junction, and the rasteriser can leave a single pixel open on one. A
 field without holes has the same at its tile seams; with holes there is more seam. On rough terrain seen
@@ -669,7 +679,8 @@ under the whole tiles and patches of such a field it is a fan with a vertex at e
 meets the base beside it without a crack. A patch's buffers are rebuilt on the CPU when a cell of it
 gains or loses its surface; an edit that only moves heights rebuilds nothing. The shaded pass takes
 `heightfield_hole_fragment`, which reads the same four heights as the sheet's and looks further only
-where one of them is empty.
+where one of them is empty. Past the cap a tile has one such triangle list and wall list over its 65 x
+65 vertices, through the same functions.
 
 **A field with no empty cell** builds none of this and takes the path it took before: the frames and
 pick maps of the scenes of `HeightfieldHoleFreeHashTests` and `HeightfieldSkirtDefaultOffHashTests`
@@ -823,8 +834,10 @@ and the sheet would not meet: the failure the design avoids.
   `Heightfield`, error level) and does not draw that field. It does not retry every frame, and it
   never half-draws.
 - `.float16` falls back to `.float32` where the platform has no half floats.
-- A field with [empty cells](#empty-cells) adds GPU buffers for each patch with one: under 5 KB a patch,
-  and no more than the edges of its holes need. See [Cost of empty cells](#cost-of-empty-cells).
+- A field with [empty cells](#empty-cells) adds GPU buffers for each patch that has both surface and an
+  empty cell, under 5 KB a patch. Past 16,384 such patches it holds them by tile instead, about 12
+  bytes a drawn cell (45 MB for a 2000 x 2000 field with 1 % of its cells empty). See
+  [Cost of empty cells](#cost-of-empty-cells).
 
 ## What is supported
 
@@ -873,26 +886,36 @@ The setup of the table above, without shadows: a whole 2000 x 2000 field and the
 emptied, rendered alternately, frame by frame (`HeightfieldPerformanceTests/emptyCellsCost`). CPU is the
 time to encode a frame, its plan included.
 
-| Footprint | Patches with an empty cell | GPU ms, MSAA 4: whole, with holes | GPU ms, MSAA 1: whole, with holes | CPU ms, MSAA 4: whole, with holes |
-|-----------|---------------------------:|----------------------------------:|----------------------------------:|----------------------------------:|
-| One 50 x 50 hole | 28 | 2.6, 3.0 | 1.3, 1.4 | 0.2, 0.2 |
-| Disc of radius 1,000 cells | 906 | 2.6, 6.9 | 1.3, 1.4 | 0.2, 1.2 |
-| One empty cell in every 64 x 64 tile (961 holes) | 3,844 | 2.7, 30 | 1.3, 3.3 | 0.3, 2.3 |
+| Footprint | Patches with surface and empty cells | GPU ms, MSAA 4: whole, with holes | GPU ms, MSAA 1: whole, with holes | CPU ms, MSAA 4: whole, with holes |
+|-----------|-------------------------------------:|----------------------------------:|----------------------------------:|----------------------------------:|
+| One 50 x 50 hole | 28 | 2.6, 3.1 | 1.3, 1.4 | 0.2, 0.2 |
+| Disc of radius 1,000 cells | 906 | 2.6, 6.7 | 1.3, 1.4 | 0.2, 1.2 |
+| One empty cell in every 64 x 64 tile (961 holes) | 3,844 | 2.6, 28 | 1.3, 3.3 | 0.2, 1.7 |
+| 1 % of cells empty, scattered (past the cap: whole tiles) | about 41,000 | 2.6, 270 | 1.3, 22 | 0.2, 0.5 |
 
 - **The GPU cost is multisampling over sub-pixel triangles.** At this view a cell is about 0.6 pixels,
   so the level-0 patches round a hole are triangles smaller than a pixel. At one sample most cover no
   sample point and cost next to nothing; at four samples they are shaded. It is proportional to the
   **length of the holes' edges** in cells, and it falls as the view comes closer, where level 0 is what
-  the field would be drawn at anyway. A skirt adds walls along the same edges and under 1 ms of GPU
-  time, and takes the CPU to 2.0 ms for the disc and 6.6 ms in the worst row.
-- **The CPU cost is one to three draws per patch with an empty cell**, plus the plan of the patches.
-- **Memory:** 0.3 MB of patch buffers for the disc, 2.8 MB in the worst row.
-- **An edit** costs what it did: opening a 130 x 120 block took 0.4 to 1.3 ms of CPU in the next frame
-  across the three rows, filling it 0.1 to 0.4 ms.
+  the field would be drawn at anyway. A skirt adds walls along the same edges and under 2 ms of GPU
+  time (14 ms in the last row), and takes the CPU to 1.5 ms for the disc and 3.2 ms for one empty cell
+  in every tile.
+- **The CPU cost is a draw per patch**, and with a skirt up to five more (a facing of wall each and the
+  base), plus the plan of the patches.
+- **Why the cap is where it is.** Patches are faster to draw than whole tiles at every density tried;
+  the cap bounds what they cost the CPU and how many buffers they are. With the cap lifted, dropouts
+  of 0.1 %, 0.3 % and 1 % (4,819, 13,531 and 41,437 patches) took 31, 80 and 213 ms of GPU and 2.1,
+  4.9 and 15 ms of CPU (4.9, 15 and 57 ms with a skirt); as whole tiles each takes about 265 ms of GPU
+  and 0.5 ms of CPU. So crossing the cap with dropouts spread over the whole field costs a step in GPU
+  time, of about 3 times.
+- **Memory:** 0.3 MB of patch buffers for the disc, 2.8 MB with one empty cell in every tile, 45 MB in
+  the last row.
+- **An edit** costs what it did: opening a 130 x 120 block took 0.5 to 1.1 ms of CPU in the next frame
+  across the rows, filling it 0.1 to 1.1 ms.
 - **What to do if it is too much:** make the holes' edges shorter (one large hole costs less than many
-  small ones), or use one sample (`ViewportConfiguration.msaaSampleCount`). Letting holes coarsen with
-  distance would remove the cost and was not built, because a hole would then change size with the
-  zoom.
+  small ones), fill single-cell dropouts before writing the heights, or use one sample
+  (`ViewportConfiguration.msaaSampleCount`). Letting holes coarsen with distance would remove the cost
+  and was not built, because a hole would then change size with the zoom.
 
 These are M4 figures taken with other GPU work on the machine; they are **not measured on an iPad or an
 iPhone**.

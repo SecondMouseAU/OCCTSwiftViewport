@@ -310,11 +310,7 @@ struct HeightfieldHoleGeometryTests {
     }
 
     @Test("Patches and whole tiles agree on the level of every edge and corner they share")
-    func sharedSeamLevels() throws {
-        guard let device = MTLCreateSystemDefaultDevice() else {
-            Issue.record("Metal device unavailable; skipping")
-            return
-        }
+    func sharedSeamLevels() {
         var state: UInt32 = 11
         func next(_ n: Int) -> Int {
             state = state &* 1_664_525 &+ 1_013_904_223
@@ -330,8 +326,7 @@ struct HeightfieldHoleGeometryTests {
             }
             var holes = HeightfieldHoles(width: width, height: width)
             heights.withUnsafeBufferPointer {
-                holes.update(
-                    regions: nil, width: width, height: width, heights: $0, device: device)
+                holes.update(regions: nil, width: width, height: width, heights: $0)
             }
             var levels = (0..<holes.cols * holes.rows).map { _ in
                 UInt8(trial % 2 == 0 ? next(7) : min(6, next(2) + trial % 6))
@@ -406,8 +401,27 @@ struct HeightfieldHoleGeometryTests {
         #expect(border.allSatisfy { point($0).x % cells == 0 || point($0).y % cells == 0 })
     }
 
-    @Test("After any run of edits the holed patches are those built from scratch")
-    func incrementalMatchesFull() throws {
+    @Test("Only patches with both surface and empty cells count towards the cap")
+    func emptyRegionsDoNotCount() {
+        // 40 x 40 patches: the left half with surface, the right half empty.
+        let width = 321
+        var heights = [Float](repeating: 0, count: width * width)
+        for y in 0..<width {
+            for x in 164..<width { heights[y * width + x] = Heightfield.emptyHeight }
+        }
+        var holes = HeightfieldHoles(width: width, height: width, maxPatches: 100)
+        heights.withUnsafeBufferPointer {
+            holes.update(regions: nil, width: width, height: width, heights: $0)
+        }
+        #expect(holes.isHoleyPatch.count { $0 } == 40 * 20, "the right half")
+        #expect(holes.mixedPatches == 40, "the column the edge of the surface runs through")
+        #expect(!holes.drawsTiles)
+    }
+
+    @Test(
+        "After any run of edits the holed patches, or past the cap tiles, are those built from scratch",
+        arguments: [HeightfieldLayout.maxHolePatches, 60])
+    func incrementalMatchesFull(maxPatches: Int) throws {
         guard let device = MTLCreateSystemDefaultDevice() else {
             Issue.record("Metal device unavailable; skipping")
             return
@@ -415,7 +429,8 @@ struct HeightfieldHoleGeometryTests {
         let width = 200
         let height = 150
         let field = try Heightfield(width: width, height: height)
-        var kept = HeightfieldHoles(width: width, height: height)
+        var kept = HeightfieldHoles(width: width, height: height, maxPatches: maxPatches)
+        var modes: Set<Bool> = []
         var seen = field.version
         var state: UInt32 = 5
         func next(_ n: Int) -> Int {
@@ -438,24 +453,34 @@ struct HeightfieldHoleGeometryTests {
             let pending = field.changes(since: seen)
             seen = pending.version
             guard pending.emptyCount > 0 else {
-                kept = HeightfieldHoles(width: width, height: height)
+                kept = HeightfieldHoles(width: width, height: height, maxPatches: maxPatches)
                 continue
             }
-            var full = HeightfieldHoles(width: width, height: height)
+            var full = HeightfieldHoles(width: width, height: height, maxPatches: maxPatches)
             field.withMirrors { heights, _ in
                 kept.update(
-                    regions: pending.presenceRegions, width: width, height: height,
-                    heights: heights, device: device)
-                full.update(
-                    regions: nil, width: width, height: height, heights: heights, device: device)
+                    regions: pending.presenceRegions, width: width, height: height, heights: heights)
+                full.update(regions: nil, width: width, height: height, heights: heights)
             }
+            kept.makeBuffers(device: device)
+            full.makeBuffers(device: device)
             holed = holed || full.isHoleyPatch.contains(true)
             #expect(kept.isHoleyPatch == full.isHoleyPatch, "step \(step)")
             #expect(kept.isHoleyTile == full.isHoleyTile, "step \(step)")
+            #expect(kept.mixedPatches == full.mixedPatches, "step \(step)")
+            modes.insert(kept.drawsTiles)
+            // Between the cap and three quarters of it, a state keeps the way it last drew.
+            if kept.drawsTiles != full.drawsTiles {
+                #expect(
+                    kept.drawsTiles && full.mixedPatches > maxPatches / 4 * 3, "step \(step)")
+                continue
+            }
             #expect(
-                kept.patches.mapValues(\.geometry) == full.patches.mapValues(\.geometry),
+                kept.pieces.mapValues(\.geometry) == full.pieces.mapValues(\.geometry),
                 "step \(step)")
         }
         #expect(holed, "the edits made holes")
+        #expect(
+            modes == (maxPatches == HeightfieldLayout.maxHolePatches ? [false] : [false, true]))
     }
 }

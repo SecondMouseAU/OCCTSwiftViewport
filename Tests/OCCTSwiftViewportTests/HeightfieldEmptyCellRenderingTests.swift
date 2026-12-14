@@ -34,6 +34,22 @@ enum HoleRender {
         return field
     }
 
+    /// Cells in blocks of three colours, so that an unlit frame shows which cell each pixel is.
+    static func colour(_ field: Heightfield) {
+        field.ramp = [
+            SIMD4(1, 1, 1, 1), SIMD4(0.9, 0.2, 0.1, 1), SIMD4(0.1, 0.8, 0.2, 1),
+            SIMD4(0.2, 0.2, 0.9, 1),
+        ]
+        let all = HeightfieldRegion(x: 0, y: 0, width: field.width, height: field.height)
+        var heights: [Float] = []
+        var attributes: [UInt8] = []
+        field.withMirrors { mirror, _ in heights = Array(mirror) }
+        for y in 0..<field.height {
+            for x in 0..<field.width { attributes.append(UInt8((x / 3 + y / 3 * 2) % 3 + 1)) }
+        }
+        field.replace(region: all, heights: heights, attributes: attributes)
+    }
+
     static func camera(
         _ field: Heightfield, tilt: Float, yaw: Float = 0, perspective: Bool = false,
         scale: Float = 190
@@ -329,7 +345,7 @@ struct HeightfieldEmptyCellRenderingTests {
             // Held to a patch's coarsest level beside the holes.
             let patchLevel = min(level, HeightfieldLayout.maxPatchLevel)
             #expect(plan.patchRanges[patchLevel].count > 0, "patches with no empty cell coarsen")
-            #expect(!plan.patches.isEmpty, "those with one stay at level 0")
+            #expect(!plan.pieces.isEmpty, "those with one stay at level 0")
             let difference = SkirtScene.difference(fine, coarse)
             #expect(difference.differing <= HoleRender.noise, "level \(level): \(difference)")
         }
@@ -342,10 +358,10 @@ struct HeightfieldEmptyCellRenderingTests {
         #expect(result.drawn <= 4 && result.picked <= 4, "\(result)")
     }
 
-    /// Rough terrain with one empty cell in the middle of every other patch, as a checkerboard: a
-    /// level-0 patch beside a coarse one on every edge, inside tiles and across them.
-    private static func checkerboard() throws -> Heightfield {
-        let n = HeightfieldLayout.patchCells
+    /// Rough terrain with one empty cell in the middle of every other block of `n` cells, as a
+    /// checkerboard. With patches for blocks, a level-0 patch meets a coarse one on every edge,
+    /// inside tiles and across them; with tiles for blocks, a level-0 tile meets a coarse one.
+    private static func checkerboard(_ n: Int) throws -> Heightfield {
         return try Heightfield(
             width: 193, height: 193,
             heights: HoleScene.heights(
@@ -359,10 +375,15 @@ struct HeightfieldEmptyCellRenderingTests {
             ))
     }
 
-    @Test("Patches and tiles at different levels meet without a crack", arguments: [1, 2, 3, 4, 6])
-    func noCracksBetweenPatches(level: Int) throws {
+    @Test(
+        "Patches and tiles at different levels meet without a crack", arguments: [1, 2, 3, 4, 6],
+        [false, true])
+    func noCracksBetweenPatches(level: Int, wholeTiles: Bool) throws {
         let renderer = try #require(OffscreenRenderer())
-        let body = HeightfieldScene.body(try Self.checkerboard())
+        if wholeTiles { renderer.heightfieldMaxHolePatches = 0 }
+        let body = HeightfieldScene.body(
+            try Self.checkerboard(
+                wholeTiles ? HeightfieldLayout.tileCells : HeightfieldLayout.patchCells))
         let size = 768
         for yaw in [Float(0.5), 2.2, 3.9, 5.4] {
             // From below and obliquely, so that a gap between two heights lets the background
@@ -404,17 +425,95 @@ struct HeightfieldEmptyCellRenderingTests {
         }
     }
 
-    @Test("A replace opens and closes holes, and leaves what a fresh upload would")
-    func replaceOpensAndCloses() throws {
-        let renderer = try #require(OffscreenRenderer())
+    /// The two ways give the same triangles in a different order, and submission order is visible
+    /// in the lattice, which is blended, and in the shaded pass's curvature term, which takes
+    /// screen-space derivatives. So colours are compared unlit, shaded frames only by how far a
+    /// pixel may be off, and the lattice by the pixels it covers.
+    @Test("Past the cap holed tiles are drawn whole, to the same pixels and picks", arguments: views)
+    func wholeTilesMatchPatches(view: View) throws {
+        let field = try HoleRender.holedField(skirt: HeightfieldSkirt(baseHeight: 5))
+        HoleRender.colour(field)
+        let renderers = [try #require(OffscreenRenderer()), try #require(OffscreenRenderer())]
+        renderers[1].heightfieldMaxHolePatches = 0
+        let body = HeightfieldScene.body(field)
+        let camera = HoleRender.camera(
+            field, tilt: view.tilt, yaw: view.yaw, perspective: view.perspective)
+        let size = HoleRender.size
+        for displayMode in [DisplayMode.unlit, .shaded, .wireframe] {
+            var options = HeightfieldScene.options(
+                width: size, height: size, camera: camera, displayMode: displayMode)
+            options.pickRadius = 0
+            var frames: [[UInt8]] = []
+            var picks: [[String]] = []
+            for renderer in renderers {
+                renderer.heightfieldForcedLevel = 0
+                frames.append(
+                    HeightfieldScene.pixels(
+                        try #require(renderer.render(bodies: [body], options: options))
+                    ).pixels)
+                let map = try #require(renderer.renderPickMap(bodies: [body], options: options))
+                var found: [String] = []
+                for y in stride(from: 0, to: size, by: 3) {
+                    for x in stride(from: 0, to: size, by: 3) {
+                        let hit = map.pick(at: SIMD2(x, y))?.heightfield
+                        found.append(hit.map { "\($0.cell.x),\($0.cell.y),\($0.part)" } ?? "-")
+                    }
+                }
+                picks.append(found)
+            }
+            let drawn = renderers.map {
+                $0.heightfieldState(forBodyID: "field")?.holes?.drawsTiles
+            }
+            #expect(drawn == [false, true])
+            let difference = SkirtScene.difference(frames[0], frames[1])
+            switch displayMode {
+            case .unlit:
+                #expect(difference.differing <= HoleRender.noise, "unlit: \(difference)")
+            case .shaded:
+                #expect(difference.worst <= 32, "shaded: \(difference)")
+            default:
+                let covered = frames.map { frame in
+                    (0..<(size * size)).map {
+                        !SkirtScene.isBackground(
+                            SkirtScene.rgb(frame, $0 % size, $0 / size, width: size))
+                    }
+                }
+                let differing = zip(covered[0], covered[1]).filter { $0 != $1 }.count
+                // The faint edges of blended lines can fall either side of the threshold.
+                #expect(differing <= 100, "lattice: \(differing) pixels")
+            }
+            let differingPicks = zip(picks[0], picks[1]).filter { $0 != $1 }.count
+            #expect(differingPicks <= HoleRender.noise, "\(displayMode): \(differingPicks) picks")
+        }
+    }
+
+    @Test(
+        "A replace opens and closes holes, and leaves what a fresh upload would",
+        arguments: [HeightfieldLayout.maxHolePatches, 12])
+    func replaceOpensAndCloses(maxPatches: Int) throws {
+        // With the small cap the edits take the field from patches to whole tiles and back; level 0
+        // there, as the two ways coarsen differently.
+        let forced: Int? = maxPatches == HeightfieldLayout.maxHolePatches ? nil : 0
+        func makeRenderer() throws -> OffscreenRenderer {
+            let renderer = try #require(OffscreenRenderer())
+            renderer.heightfieldMaxHolePatches = maxPatches
+            renderer.heightfieldForcedLevel = forced
+            return renderer
+        }
+        let renderer = try makeRenderer()
+        var tiles: Set<Bool> = []
         var heights = HoleScene.heights(
             200, 200, present: { _, _ in true }, value: HoleScene.hills)
         let field = try Heightfield(width: 200, height: 200, heights: heights)
         field.skirt = HeightfieldSkirt(baseHeight: 5)
+        HoleRender.colour(field)
         let body = HeightfieldScene.body(field)
         let camera = HoleRender.camera(field, tilt: 0.8, yaw: 0.5, scale: 250)
+        // Unlit with the small cap, where the two renderers may draw different ways
+        // (`wholeTilesMatchPatches`).
         var options = HeightfieldScene.options(
-            width: HoleRender.size, height: HoleRender.size, camera: camera)
+            width: HoleRender.size, height: HoleRender.size, camera: camera,
+            displayMode: forced == nil ? .shaded : .unlit)
         options.pickRadius = 0
         func frame(_ renderer: OffscreenRenderer) throws -> [UInt8] {
             HeightfieldScene.pixels(
@@ -443,12 +542,19 @@ struct HeightfieldEmptyCellRenderingTests {
                 for x in hole.x..<hole.maxX { heights[y * 200 + x] = Heightfield.emptyHeight }
             }
             let open = try frame(renderer)
-            let fresh = try #require(OffscreenRenderer())
-            let against = SkirtScene.difference(open, try frame(fresh))
+            tiles.insert(renderer.heightfieldState(forBodyID: "field")?.holes?.drawsTiles == true)
+            let against = SkirtScene.difference(open, try frame(try makeRenderer()))
             #expect(against.differing <= HoleRender.noise, "hole \(n): \(against)")
             #expect(SkirtScene.difference(open, closed).differing > HoleRender.noise, "hole \(n)")
         }
-        for hole in holes { write(hole, HoleScene.hills) }
+        for (n, hole) in holes.enumerated() {
+            write(hole, HoleScene.hills)
+            let filled = try frame(renderer)
+            tiles.insert(renderer.heightfieldState(forBodyID: "field")?.holes?.drawsTiles == true)
+            let against = SkirtScene.difference(filled, try frame(try makeRenderer()))
+            #expect(against.differing <= HoleRender.noise, "filled \(n): \(against)")
+        }
+        #expect(tiles == (forced == nil ? [false] : [false, true]))
         let restored = SkirtScene.difference(try frame(renderer), closed)
         #expect(restored.differing <= HoleRender.noise, "\(restored)")
         let state = try #require(renderer.heightfieldState(forBodyID: "field"))

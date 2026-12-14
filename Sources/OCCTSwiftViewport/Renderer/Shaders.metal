@@ -4018,10 +4018,10 @@ vertex PickVertexOut heightfield_skirt_depth_vertex(
 // A cell with no surface is stored as +infinity in the height texture, which the min pyramid passes
 // over. A quad with one at a corner is never drawn: a draw tile with an empty cell is drawn as 8 x
 // 8-cell patches, those with an empty cell among their vertices at level 0 from a triangle list of
-// their own (`HeightfieldHolePatch`), through the sheet's vertex functions unchanged. What needs more
-// is here: the normal beside an empty cell, the walls round the drawn surface and the base under it.
-// They are entry points of their own, so a field with no empty cell compiles and draws as before. See
-// docs/reference/Heightfield.md#empty-cells.
+// their own (`HeightfieldHolePiece`; past `maxHolePatches`, the whole tile is one), through the
+// sheet's vertex functions unchanged. What needs more is here: the normal beside an empty cell, the
+// walls round the drawn surface and the base under it. They are entry points of their own, so a field
+// with no empty cell compiles and draws as before. See docs/reference/Heightfield.md#empty-cells.
 
 // Read from a texture, so compared as bits: fast math may assume a float is never infinite.
 inline bool hfIsEmptyHeight(float h) { return as_type<uint>(h) == 0x7f800000u; }

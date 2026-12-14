@@ -505,6 +505,8 @@ final class HeightfieldRenderCache {
 
     /// Draws every tile at this level (tests).
     var forcedLevel: Int?
+    /// `HeightfieldLayout.maxHolePatches` outside tests; set before the first frame.
+    var maxHolePatches = HeightfieldLayout.maxHolePatches
     /// Whether a skirt's far-facing triangles are left undrawn where nothing can show through them
     /// (#284); `.automatic` outside tests.
     var skirtCulling: SkirtCullingPolicy = .automatic
@@ -666,6 +668,7 @@ final class HeightfieldRenderCache {
                 }
             }
             guard let state = states[body.id] else { continue }
+            state.maxHolePatches = maxHolePatches
             state.encodeUpdates(commandBuffer: commandBuffer)
             let planView = HeightfieldView(
                 model: body.transform, view: view, projection: projection,
@@ -745,6 +748,7 @@ final class HeightfieldGPU {
     private var rampSpace: AuthoredColorSpace = .sRGB
     /// The tiles with empty cells as of `seenVersion`; `nil` while the field has none.
     private(set) var holes: HeightfieldHoles?
+    var maxHolePatches = HeightfieldLayout.maxHolePatches
 
     /// Bytes copied into staging buffers, tiles uploaded, and full uploads, since creation.
     private(set) var uploadedBytes = 0
@@ -868,6 +872,8 @@ final class HeightfieldGPU {
             updateHoles(pending, heights: heights)
             return pending
         }
+        // Outside the lock: a writer need not wait for buffer allocations.
+        holes?.makeBuffers(device: device)
         if pending.rampVersion != seenRampVersion {
             updateRamp(commandBuffer: commandBuffer)
         }
@@ -929,10 +935,11 @@ final class HeightfieldGPU {
         }
         // Tiles not re-read were whole when the field had no empty cell, which is what a new
         // value assumes.
-        var updated = holes ?? HeightfieldHoles(width: field.width, height: field.height)
-        updated.update(
-            regions: regions, width: field.width, height: field.height, heights: heights,
-            device: device)
+        var updated =
+            holes
+            ?? HeightfieldHoles(
+                width: field.width, height: field.height, maxPatches: maxHolePatches)
+        updated.update(regions: regions, width: field.width, height: field.height, heights: heights)
         holes = updated
     }
 
@@ -1291,7 +1298,7 @@ final class HeightfieldGPU {
                     origin: SIMD2(UInt32(tx * t), UInt32(ty * t)), levels: packed,
                     lattice: UInt32(tileLevels.lattice[ty * cols + tx]))
                 if tileLevels.isHoley(ty * cols + tx) {
-                    parts.append(tx: tx, ty: ty, lattice: instance.lattice, borders: packed >> 24)
+                    parts.append(tx: tx, ty: ty, tileInstance: instance)
                     continue
                 }
                 perLevel[own].append(instance)
@@ -1369,9 +1376,9 @@ final class HeightfieldGPU {
         let holePlan = tileLevels.holes.map { _ in
             HeightfieldHolePlan(
                 wholeCount: sheetTotal, patchRanges: patchRanges, patchWallRanges: patchWallRanges,
-                patches: parts.holed.enumerated().map {
-                    (holedFirst + $0.offset, $0.element.patch)
-                })
+                pieces: parts.holed.enumerated().map {
+                    (holedFirst + $0.offset, $0.element.piece)
+                }, pieceCells: tileLevels.holes?.pieceCells ?? HeightfieldLayout.patchCells)
         }
         return HeightfieldDrawPlan(
             instanceBuffer: buffer, ranges: ranges, levelHistogram: histogram,
