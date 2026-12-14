@@ -15,6 +15,10 @@ if [[ $command != dump && $command != diff ]] || [[ -z $file ]]; then
     echo "usage: $0 dump|diff FILE" >&2
     exit 2
 fi
+if [[ $command == diff && ! -r $file ]]; then
+    echo "$0: cannot read $file" >&2
+    exit 2
+fi
 
 scripts=$(cd "$(dirname "$0")" && pwd)
 package=$(dirname "$scripts")
@@ -42,5 +46,5 @@ comm -23 <(sort "$file") <(sort "$work/now") \
     | sed -n 's/^s:/$s/p' \
     | xcrun swift-demangle \
     | sed 's/OCCTSwift\.//g' \
-    | grep -vE '\.(getter|setter|modify|read)\b|\.(getter|setter|modify) :' \
-    | sort || true
+    | sed -E '/\.(getter|setter|modify|read)([^[:alnum:]_]|$)|\.(getter|setter|modify) :/d' \
+    | sort

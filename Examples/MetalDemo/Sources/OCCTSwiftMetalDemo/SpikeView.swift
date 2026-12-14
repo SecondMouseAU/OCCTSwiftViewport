@@ -539,8 +539,22 @@ struct SpikeView: View {
             run.failures.isEmpty
             ? run.summary : "Failed: \(run.failures.joined(separator: ", "))"
         proximityInfo = nil
-        focusOnBounds()
-        controller.goToStandardView(run.view)
+        dimensions = []
+        geomTolerances = []
+        datums = []
+        loadError = nil
+        frame(run.bodies, from: run.view)
+    }
+
+    /// Frames `scene` seen from `view` in one animation. `focusOnBounds()` followed by
+    /// `goToStandardView(_:)` does not: the second replaces the first before it has moved.
+    private func frame(_ scene: [ViewportBody], from view: StandardView) {
+        let aspect = controller.lastAspectRatio
+        if let camera = view.cameraState().fit(to: scene, aspectRatio: aspect) {
+            controller.animateTo(camera)
+        } else {
+            controller.goToStandardView(view)
+        }
     }
 
     // MARK: - GD&T Section
@@ -630,7 +644,7 @@ struct SpikeView: View {
 
     private var standardViewsSection: some View {
         Section("Standard Views") {
-            Button("Fit All") { focusOnBounds(); controller.goToStandardView(.isometricFrontRight) }
+            Button("Fit All") { frame(bodies, from: .isometricFrontRight) }
             Button("Top") { controller.goToStandardView(.top) }
             Button("Front") { controller.goToStandardView(.front) }
             Button("Right") { controller.goToStandardView(.right) }
