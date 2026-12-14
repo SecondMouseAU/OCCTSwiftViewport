@@ -130,6 +130,7 @@ enum VectorExportDemos {
 
         let pageWriter = PDFWriter(pageSize: Exporter.pdfA3Landscape)
         pageWriter.collectFromDrawing(drawing, translate: SIMD2(200, 200), scale: 2)
+        pageWriter.collectFromDrawing(drawing.transformed(translate: SIMD2(600, 200), scale: 1))
         pageWriter.addCircle(centre: SIMD2(100, 100), radius: 30)
         pageWriter.addText("A3", at: SIMD2(40, 40), height: 8)
         let second = s.temporaryURL("writer.pdf")

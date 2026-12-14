@@ -15,6 +15,7 @@ enum ExchangeDemos {
         Demo(.exchange, "stepOptions", "STEP and IGES Options", stepOptions),
         Demo(.exchange, "inMemory", "In-memory and Binary Data", inMemory),
         Demo(.exchange, "assembly", "STEP Assembly", assembly),
+        Demo(.exchange, "progress", "Progress, Cancellation and Roots", progress),
     ]
 
     /// A bracket with a hole, so a format that loses faces or units is visible.
@@ -173,14 +174,81 @@ enum ExchangeDemos {
                 + "\(s.fileSize(url, "assembly STEP")) bytes")
     }
 
+    private static func progress(_ s: DemoScene) throws {
+        let part = try part(s)
+        let step = s.temporaryURL("watched.step")
+        let iges = s.temporaryURL("watched.igs")
+        let writing = Watcher()
+        try Exporter.writeSTEP(shape: part, to: step, progress: writing)
+        try Exporter.writeIGES(shape: part, to: iges, progress: writing)
+
+        // A watcher that asks to stop ends a read or a write with a `cancelled` error.
+        var cancelled: [String] = []
+        do {
+            _ = try Shape.loadSTEP(fromPath: step.path, progress: Watcher(cancelling: true))
+        } catch ImportError.cancelled {
+            cancelled.append("import")
+        }
+        do {
+            try Exporter.writeSTEP(
+                shape: part, to: s.temporaryURL("stopped.step"),
+                progress: Watcher(cancelling: true))
+        } catch Exporter.ExportError.cancelled {
+            cancelled.append("export")
+        }
+        s.expect(!cancelled.isEmpty, "a cancelled operation")
+
+        let reading = Watcher()
+        let whole = try Shape.loadSTEP(fromPath: step.path, progress: reading)
+        try s.add(whole, Paint.blue, "STEP read by path")
+        let stepRoots = Shape.stepRootCount(path: step.path)
+        let shapes = Shape.stepShapeCount(path: step.path)
+        let root = try Shape.loadSTEPRoot(fromPath: step.path, rootIndex: 1)
+        try s.add(root, Paint.green, at: SIMD3(0, 4, 0), "STEP root by path")
+        let igesRoots = Shape.igesRootCount(path: iges.path)
+        let other = try Shape.loadIGESRoot(fromPath: iges.path, rootIndex: 1)
+        try s.add(other, Paint.orange, at: SIMD3(0, 8, 0), "IGES root by path")
+
+        let vrml = s.temporaryURL("part.wrl")
+        s.expect(
+            part.writeVRML(to: vrml, version: 1, deflection: 0.02, representation: .wireFrame),
+            "a VRML file")
+        let tetrahedron = [
+            SIMD3(0.0, 0, 0), SIMD3(3, 0, 0), SIMD3(0, 3, 0), SIMD3(0, 0, 3),
+        ]
+        let sewn = try s.require(
+            Shape.fromMesh(
+                points: tetrahedron,
+                triangles: [(1, 3, 2), (1, 2, 4), (1, 4, 3), (2, 3, 4)]),
+            "shape from a mesh")
+        try s.add(sewn, Paint.purple, at: SIMD3(5, 0, 0), "shape from a mesh")
+
+        let messenger = try s.require(Messenger(), "messenger")
+        let log = s.temporaryURL("messages.log")
+        s.expect(messenger.addFilePrinter(path: log.path, gravity: .warning), "a printer")
+        messenger.send("cancelled: \(cancelled.joined(separator: ", "))", gravity: .warning)
+        s.note(
+            "\(writing.count) reports writing, \(reading.count) reading; cancelled "
+                + "\(cancelled.joined(separator: " and ")); STEP \(stepRoots) root, \(shapes) "
+                + "shape, IGES \(igesRoots); VRML \(s.fileSize(vrml, "VRML")) bytes; glTF is "
+                + "\(MeshCoordinateSystem.gltf), Blender \(MeshCoordinateSystem.blender)")
+    }
+
     private final class Watcher: ImportProgress, @unchecked Sendable {
         private let lock = NSLock()
         private var reports = 0
+        private let cancelling: Bool
+
+        init(cancelling: Bool = false) {
+            self.cancelling = cancelling
+        }
 
         var count: Int { lock.withLock { reports } }
 
         func progress(fraction: Double, step: String) {
             lock.withLock { reports += 1 }
         }
+
+        func shouldCancel() -> Bool { cancelling }
     }
 }
