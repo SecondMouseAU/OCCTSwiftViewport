@@ -40,6 +40,7 @@ enum DemoCatalog {
         BRepGraphDemos.all,
         AnnotationDemos.all,
         DrawingDemos.all,
+        ConstructionDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
