@@ -17,6 +17,10 @@ enum DemoCatalog {
         ShapeHLRDemos.all,
         WireDemos.all,
         EdgeFaceDemos.all,
+        Curve2DDemos.all,
+        Curve2DAnalysisDemos.all,
+        Curve2DAnalyticDemos.all,
+        Curve2DSolverDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
