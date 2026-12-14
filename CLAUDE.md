@@ -120,7 +120,9 @@ Three rotation styles: **arcball** (Ken Shoemake virtual sphere), **turntable** 
 
 ## Demo App
 
-`Examples/MetalDemo/Sources/OCCTSwiftMetalDemo/` is a gallery-based demo app exercising OCCTSwift features. It is a **standalone SPM package** (`Examples/MetalDemo/Package.swift`, taking Viewport via `path: "../.."`), kept out of the root manifest to avoid a Viewport → Tools → Viewport cycle. Entry point is `MetalSpikeApp.swift` → `SpikeView.swift`. Each OCCTSwift capability gets its own gallery file (e.g., `Curve2DGallery.swift`, `SurfaceGallery.swift`, `OCCT8Gallery.swift`, `NamingGallery.swift`, `AnnotationGallery.swift`). The `SelectionManager` handles body/face selection with highlighting. `CADFileLoader` handles STEP/STL/OBJ/BREP file import. New demos for each OCCTSwift release are added as gallery functions; see existing galleries for the pattern.
+`Examples/MetalDemo/Sources/OCCTSwiftMetalDemo/` is a gallery-based demo app exercising OCCTSwift features. It is a **standalone SPM package** (`Examples/MetalDemo/Package.swift`, taking Viewport via `path: "../.."`), kept out of the root manifest to avoid a Viewport → Tools → Viewport cycle. It builds only from a checkout directory named `OCCTSwiftViewport`; `Examples/MetalDemo/README.md` says how to do that from a worktree, how to run the headless check (`--test-all-demos --render`), and how to rewrite the gallery at the next OCCTSwift major.
+
+Entry point is `MetalSpikeApp.swift` → `SpikeView.swift`. The gallery is under `Demos/`, one file per area of OCCTSwift's `docs/reference` (`ShapeDemos.swift`, `BRepGraphDemos.swift`, ...), listed in `DemoCatalog.swift` and grouped by `DemoArea`. A demo draws through `DemoScene`, which records an empty or invalid result as a failure. `SelectionManager` handles body/face selection with highlighting. `CADFileLoader` (OCCTSwiftTools) handles STEP/STL/OBJ/BREP file import. New OCCTSwift API gets a demo in the file for its reference page.
 
 ## Script Harness
 

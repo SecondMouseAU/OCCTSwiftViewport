@@ -21,8 +21,9 @@ import PackageDescription
 // only works when this checkout's directory is named `OCCTSwiftViewport`. In a
 // worktree or renamed clone, Tools' remote OCCTSwiftViewport is pulled in as a
 // second package and resolution fails with "multiple similar targets
-// 'OCCTSwiftViewport'". Build the demo from a checkout named OCCTSwiftViewport
-// (or a symlink of that name pointing at the worktree).
+// 'OCCTSwiftViewport'". Build the demo from a checkout named OCCTSwiftViewport.
+// A symlink of that name does not do it, because SwiftPM resolves it; README.md
+// here gives the layout that works from a worktree.
 let package = Package(
     name: "OCCTSwiftMetalDemo",
     platforms: [
@@ -33,8 +34,8 @@ let package = Package(
         .package(name: "OCCTSwiftViewport", path: "../.."),
         .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", from: "4.0.1"),
         // OCCTSwiftTools is a product of OCCTSwiftInteraction (the standalone OCCTSwiftTools
-        // package stopped at 1.6.4, on OCCTSwift < 4.0.0). Interaction 3.0.0 needs OCCTSwift 4.0.0+.
-        .package(url: "https://github.com/SecondMouseAU/OCCTSwiftInteraction.git", from: "3.0.0"),
+        // package stopped at 1.6.4, on OCCTSwift < 4.0.0). Interaction 3.x needs OCCTSwift 4.0.0+.
+        .package(url: "https://github.com/SecondMouseAU/OCCTSwiftInteraction.git", from: "3.2.0"),
     ],
     targets: [
         .executableTarget(

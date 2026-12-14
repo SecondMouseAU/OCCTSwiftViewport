@@ -1,9 +1,12 @@
 // DemoSmokeTests.swift
-// Systematically taps every demo button to verify no crashes.
+// Taps the first demo of every gallery area, to show the sidebar builds and the app survives.
+//
+// Every demo is built and rendered by the headless runner (`--test-all-demos --render`); this
+// covers only what it cannot, which is the SwiftUI sidebar.
 //
 // Uses XCUIAutomation APIs (XCUIApplication, XCUIElement) via XCTest.
-// Run with: xcodebuild test -project OCCTSwiftViewport.xcodeproj -scheme OCCTSwiftMetalDemoUITests_macOS -destination 'platform=macOS'
-//       or: xcodebuild test -project OCCTSwiftViewport.xcodeproj -scheme OCCTSwiftMetalDemoUITests_iOS -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+// `project.yml` has the targets (OCCTSwiftMetalDemoUITests_macOS and _iOS) but generates no scheme
+// for them: add one in Xcode, then run it against a Mac or a simulator.
 
 @preconcurrency import XCTest
 @preconcurrency import XCUIAutomation
@@ -31,399 +34,107 @@ final class DemoSmokeTests: XCTestCase {
         #endif
     }
 
-    // MARK: - Curve2D Demos
+    /// Each sidebar area (`DemoArea.title`) with the id of its first demo, in sidebar order.
+    /// `OCCTSwiftMetalDemo --list-demos` prints the areas.
+    private static let areas: [(title: String, demo: String)] = [
+        ("Shape", "shape/primitives"),
+        ("Shape Features", "shapeFeatures/faces"),
+        ("Shape Builders", "shapeBuilders/split"),
+        ("Shape Completions", "shapeCompletions/distances"),
+        ("Shape Healing", "shapeHealing/analysis"),
+        ("Shape Measurement", "shapeMeasurement/contents"),
+        ("Shape Recognition", "shapeRecognition/canonical"),
+        ("Shape HLR and Geometry", "shapeHLR/hiddenLines"),
+        ("Wire and Curve Adaptors", "wire/profiles"),
+        ("Edge and Face", "edgeFace/edges"),
+        ("Curve2D", "curve2D/lines"),
+        ("Curve2D Analysis", "curve2DAnalysis/curvature"),
+        ("Curve2D Analytic Types", "curve2DAnalytic/conicProperties"),
+        ("Curve2D Constraint Solvers", "curve2DSolvers/circleSolvers"),
+        ("Curve3D", "curve3D/conics"),
+        ("Curve3D Analysis", "curve3DAnalysis/frames"),
+        ("Surface", "surface/analytic"),
+        ("Surface BSpline and Bezier", "surfaceFreeform/fills"),
+        ("Surface Analysis", "surfaceAnalysis/curvature"),
+        ("Mesh", "mesh/parameters"),
+        ("Import and Export", "exchange/roundTrip"),
+        ("Vector Export", "vectorExport/dxf"),
+        ("Document Assembly", "documentAssembly/assembly"),
+        ("Document Persistence", "documentPersistence/ocaf"),
+        ("Document XCAF Notes", "documentNotes/notes"),
+        ("Document OCAF Attributes", "documentAttributes/arrays"),
+        ("Document Transforms", "documentTransforms/frames"),
+        ("Math and Bounds", "documentMath/linear"),
+        ("Geometry Constructors", "documentGeometry/extrema"),
+        ("Builders and Mesh Fixing", "documentBuilders/fillets"),
+        ("BRepGraph", "brepGraph/topology"),
+        ("Annotation and GD&T", "annotation/dimensions"),
+        ("Drawing", "drawing/views"),
+        ("Construction and 2D Geometry", "construction/entities"),
+        ("Recognition and Reconstruction", "recognition/pockets"),
+        ("Sheet Metal and Threads", "sheetMetalThreads/bracket"),
+        ("Color, Material and Display", "colorDisplay/colors"),
+        ("Selection, BOM and Dates", "selectionDates/picking"),
+        ("Geometry Solvers", "geometrySolvers/approximation"),
+        ("Kernel and Diagnostics", "platform/diagnostics"),
+        ("Viewport", "viewport/directMesh"),
+    ]
 
-    func testCurve2DDemos() {
-        expandGroup("Geometry Demos")
-        expandGroup("Curves 2D")
-        tapDemo("Curve Showcase")
-        tapDemo("Intersections")
-        tapDemo("Hatching")
-        tapDemo("Tangent Circles")
-    }
-
-    // MARK: - Curve3D Demos
-
-    func testCurve3DDemos() {
-        expandGroup("Geometry Demos")
-        expandGroup("Curves 3D")
-        tapDemo("3D Curve Showcase")
-        tapDemo("Helix & Spirals")
-        tapDemo("Curvature Combs")
-        tapDemo("BSpline Fitting")
-    }
-
-    // MARK: - Surface Demos
-
-    func testSurfaceDemos() {
-        expandGroup("Geometry Demos")
-        expandGroup("Surfaces")
-        tapDemo("Analytic Surfaces")
-        tapDemo("Swept Surfaces")
-        tapDemo("Freeform Surfaces")
-        tapDemo("Pipe Surfaces")
-        tapDemo("Iso Curves")
-    }
-
-    // MARK: - Sweep Demos
-
-    func testSweepDemos() {
-        expandGroup("Geometry Demos")
-        expandGroup("Sweeps")
-        tapDemo("Constant Pipe")
-        tapDemo("Linear Taper")
-        tapDemo("S-Curve Sweep")
-        tapDemo("Interpolated Sweep")
-    }
-
-    // MARK: - Projection Demos
-
-    func testProjectionDemos() {
-        expandGroup("Geometry Demos")
-        expandGroup("Projections")
-        tapDemo("Curve on Cylinder")
-        tapDemo("Curve on Sphere")
-        tapDemo("Composite Projection")
-        tapDemo("Point Projection")
-    }
-
-    // MARK: - Plate Demos
-
-    func testPlateDemos() {
-        expandGroup("Geometry Demos")
-        expandGroup("Plates")
-        tapDemo("Plate from Points")
-        tapDemo("Deformed Plate (G0)")
-        tapDemo("Tangent Deformation (G1)")
-    }
-
-    // MARK: - Medial Axis Demos
-
-    func testMedialAxisDemos() {
-        expandGroup("Modeling Demos")
-        expandGroup("Medial Axis")
-        tapDemo("Rectangle Skeleton")
-        tapDemo("L-Shape Skeleton")
-        tapDemo("Thickness Map")
-        tapDemo("Custom Profile")
-    }
-
-    // MARK: - Naming Demos
-
-    func testNamingDemos() {
-        expandGroup("Modeling Demos")
-        expandGroup("Naming")
-        tapDemo("Primitive History")
-        tapDemo("Modification Tracking")
-        tapDemo("Forward/Backward Trace")
-        tapDemo("Named Selection")
-    }
-
-    // MARK: - Annotation Demos
-
-    func testAnnotationDemos() {
-        expandGroup("Modeling Demos")
-        expandGroup("Annotations")
-        tapDemo("Length Dimensions")
-        tapDemo("Radius & Diameter")
-        tapDemo("Angle Dimensions")
-        tapDemo("Labels & Point Cloud")
-    }
-
-    // MARK: - OCCT 8 Demos (Part 1: geometry primitives & analysis)
-
-    func testOCCT8DemosPart1() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("Primitives & Analysis")
-        tapDemo("Helix Curves")
-        tapDemo("KD-Tree Queries")
-        tapDemo("Wedge Primitives")
-        tapDemo("Hatch Patterns")
-        tapDemo("Shape Operations")
-        tapDemo("Polynomial Roots")
-        tapDemo("Transforms & Offset")
-        tapDemo("Shape Analysis")
-        tapDemo("Intersection Analysis")
-        tapDemo("Volume & Connected")
-        tapDemo("Curve Sampling")
-        tapDemo("Bezier Surface Fill")
-    }
-
-    // MARK: - OCCT 8 Demos (Part 2: modeling operations)
-
-    func testOCCT8DemosPart2() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("Modeling Operations")
-        tapDemo("Revolution from Curve")
-        tapDemo("Linear Rib")
-        tapDemo("Asymmetric Chamfer")
-        tapDemo("Loft Advanced")
-        tapDemo("Offset by Join")
-        tapDemo("Feature Ops")
-        tapDemo("Pipe Transitions")
-        tapDemo("Face from Surface")
-        tapDemo("Section & Validation")
-        tapDemo("Shape Repair")
-        tapDemo("Multi-Fuse")
-        tapDemo("Split Face by Wire")
-    }
-
-    // MARK: - OCCT 8 Demos (Part 3: advanced operations)
-
-    func testOCCT8DemosPart3() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("Advanced Operations")
-        tapDemo("Projection & Offset")
-        tapDemo("Face Division")
-        tapDemo("Hollow & Analysis")
-        tapDemo("Oriented Bounding Box")
-        tapDemo("Fuse & Blend")
-        tapDemo("Variable Offset")
-        tapDemo("Free Bounds & Features")
-        tapDemo("Inertia & Distance")
-        tapDemo("Surgery & Detection")
-        tapDemo("Solid & 2D Fillets")
-        tapDemo("BSpline Fill & Subdivision")
-        tapDemo("Extrema & Arcs")
-    }
-
-    // MARK: - OCCT 8 Demos (Part 4: curves, geometry & OCAF)
-
-    func testOCCT8DemosPart4() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("Curves & Geometry")
-        tapDemo("Filling & Self-Intersection")
-        tapDemo("Concavity & Inertia")
-        tapDemo("Local Ops & Validation")
-        tapDemo("Split Ops & Extrema")
-        tapDemo("Extrema & Curve Analysis")
-        tapDemo("Conics & Poly Distance")
-        expandGroup("Transforms & OCAF")
-        tapDemo("Transforms & Topology")
-        tapDemo("BRepFill & Healing")
-        tapDemo("2D Geometry Suite")
-        tapDemo("OCAF Framework")
-        tapDemo("OCAF Persistence & STEP")
-    }
-
-    // MARK: - OCCT 8 Demos (Part 5: I/O, assembly, advanced geometry)
-
-    func testOCCT8DemosPart5() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("I/O & Assembly")
-        tapDemo("File I/O Formats")
-        tapDemo("XDE Assembly")
-        tapDemo("Split & Contours")
-        tapDemo("Point Cloud & Rays")
-        tapDemo("Curvature & Intersection")
-        tapDemo("Trihedrons & Filling")
-        tapDemo("Feat Booleans & Contours")
-        tapDemo("TkG2d Toolkit")
-        tapDemo("FairCurve & Analysis")
-        tapDemo("CurveTrans & GeomFill")
-        tapDemo("Plate & GeomFill")
-        tapDemo("TKBool Intersection")
-        tapDemo("TKFeat Operations")
-        tapDemo("TKFillet Operations")
-        tapDemo("HLR & Reflect Lines")
-        tapDemo("Mesh & Validation")
-        tapDemo("Blend & Sampling")
-        tapDemo("Geom Entities & Bisector")
-        tapDemo("GccAna Solvers")
-        tapDemo("Modifiers & Polygons")
-        tapDemo("Evolved & Mesh Ops")
-        tapDemo("Extrema & Factories")
-        tapDemo("Color & Material")
-        tapDemo("Date & PixMap")
-        tapDemo("XCAF Attributes")
-        tapDemo("VRML & Doc Attributes")
-        tapDemo("Units & Binary I/O")
-        tapDemo("Ext Attributes & Fix")
-        // v0.87 onward — added to the same I/O & Assembly group.
-        tapDemo("Transform & Recognition")
-        tapDemo("TNaming & PackedMaps")
-        tapDemo("Transactions & Deltas")
-        tapDemo("Path & Presentation")
-        tapDemo("Curve Eval & Quaternion")
-        tapDemo("OBB & Classification")
-        tapDemo("Patterns & Interpolation")
-        tapDemo("Linear Algebra & Conversions")
-        tapDemo("Conic & Surface Conversions")
-        tapDemo("Assembly Ref & Paths")
-        tapDemo("Spatial Query & Precision")
-        tapDemo("Analytic Intersections")
-        tapDemo("CompBezier → BSpline")
-        tapDemo("File I/O & Wireframe Fix")
-        tapDemo("STL I/O & Curve Analysis")
-        tapDemo("Trimmed Curve & Surface")
-        tapDemo("Adjacency & Edge Analysis")
-        tapDemo("Transforms & Geometry Props")
-        tapDemo("Analytic Bounds & Quadrics")
-        tapDemo("Geometry Factories & Pipe")
-        tapDemo("Surface & Wire Analysis")
-        tapDemo("BSpline & Sewing")
-        tapDemo("Geom Property Coverage")
-        tapDemo("Extrema & Conic 2D")
-        tapDemo("Math Solvers & Eval")
-        tapDemo("Mesh & Projection")
-        tapDemo("Builder & Mass Props")
-        tapDemo("Interpolation & Lofting")
-        tapDemo("Helix & Quaternion")
-    }
-
-    // MARK: - End-to-End stress demos
-
-    func testEndToEndDemos() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("I/O & Assembly")
-        tapDemo("Mounting Bracket")
-        tapDemo("Involute Gear")
-        tapDemo("Bottle Profile")
-        tapDemo("Fluent Chain")
-        tapDemo("Assembly Interference")
-        tapDemo("CAM Pocket & Slicing")
-        tapDemo("CAM Holes & Contouring")
-        tapDemo("Draft & Thickness")
-        tapDemo("Boolean Stress & OBB")
-        tapDemo("Scallop Curvature")
-        tapDemo("UV Surface & Geodesic")
-    }
-
-    // MARK: - OCCT 8 Demos (Part 6: v0.117–v0.135)
-
-    func testOCCT8DemosPart6() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("I/O & Assembly")
-        tapDemo("v0.117 Curvature & Solvers")
-        tapDemo("v0.118 BBox & Validation")
-        tapDemo("v0.119 BREP & Bezier")
-        tapDemo("v0.120 Continuity & Vectors")
-        tapDemo("v0.121 Fillet & Chamfer Builders")
-        tapDemo("v0.122 Wire Fix & Repair")
-        tapDemo("v0.123 Builders & Section Ops")
-        tapDemo("v0.124 WireAnalyzer & Queries")
-        tapDemo("v0.125-126 BSpline & XDE")
-        tapDemo("v0.130 GeomEval & PointSet")
-        tapDemo("v0.131 Approx & Surfaces")
-        tapDemo("v0.132 Topology Graph")
-        tapDemo("v0.133 Graph Geometry")
-        tapDemo("v0.134 Assembly & Refs")
-        tapDemo("v0.135 Graph Builder")
-    }
-
-    // MARK: - OCCT 8 Demos (Part 7: v0.137–v0.155)
-
-    func testOCCT8DemosPart7() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("I/O & Assembly")
-        tapDemo("v0.137 Revolution Axes")
-        tapDemo("v0.137 Drawing Dimensions")
-        tapDemo("v0.137 Auto Centrelines")
-        tapDemo("v0.138 Thread Features")
-        tapDemo("v0.138 DXF Export")
-        tapDemo("v0.139 Thread Form v2")
-        tapDemo("v0.140 GD&T Write")
-        tapDemo("v0.141 Topology Refs")
-        tapDemo("v0.142 Construction Geometry")
-        tapDemo("v0.142 Sketch + Reconstructor")
-        tapDemo("v0.143 Measurements")
-        tapDemo("v0.143 Deferrals Cleared")
-        tapDemo("v0.144 Section + Hatch")
-        tapDemo("v0.145 Sheet Layout")
-        tapDemo("v0.146 Annotations")
-        tapDemo("v0.147 Consumer Polish")
-        tapDemo("v0.148 Drawing.append")
-        tapDemo("v0.149 Automation + Tolerance")
-        tapDemo("v0.150 PDF/SVG/BOM")
-        tapDemo("v0.151 SheetMetal Compose")
-        tapDemo("v0.152 inputBody Chain")
-        tapDemo("v0.152.1 JSON Boolean")
-        tapDemo("v0.153 Step-Aware Bends")
-        tapDemo("v0.154 Face/Edge Inits")
-        tapDemo("v0.155 Convex Bends")
-    }
-
-    // MARK: - OCCT 8 Demos (Part 8: v0.155.1+ — OCCT 8.0.0 beta1)
-
-    func testOCCT8DemosPart8() {
-        expandGroup("OCCT 8 Features")
-        expandGroup("I/O & Assembly")
-        tapDemo("v0.155.1 Wire(Shape)")
-        tapDemo("v0.156.1 Document.node(at:)")
-        tapDemo("v0.156.2 Mesh from arrays")
-        tapDemo("v0.158 MeshView Read")
-        tapDemo("v0.160 Triangulation+Cache Write")
-        tapDemo("v0.163 ProductOps Assembly")
-        tapDemo("v0.164 Cache Inspection")
-        tapDemo("v0.168 Import Progress")
-        tapDemo("v0.169 Mesh Progress")
-        tapDemo("v0.169 Export Progress")
-        tapDemo("v1.0 RootNodes & EdgeRegularity")
+    func testFirstDemoOfEveryArea() {
+        toggleGroup("OCCTSwift Demos")
+        for area in Self.areas {
+            toggleGroup(area.title)
+            tapDemo("demo.\(area.demo)")
+            // Collapse again, so the next area is close by.
+            toggleGroup(area.title)
+        }
     }
 
     // MARK: - Helpers
 
-    /// Expands a disclosure group by tapping its label button, scrolling to find it if needed.
-    private func expandGroup(_ label: String) {
+    /// Opens or closes a disclosure group by tapping its label, scrolling to find it if needed.
+    private func toggleGroup(_ label: String) {
         let toggle = app.buttons[label].firstMatch
-
-        if toggle.waitForExistence(timeout: 2) && toggle.isHittable {
-            toggle.tap()
-            Thread.sleep(forTimeInterval: 0.3)
+        guard reveal(toggle) else {
+            XCTFail("Disclosure group '\(label)' not found after scrolling")
             return
         }
-
-        // Scroll to find the disclosure group
-        for _ in 0..<50 {
-            scrollSidebar()
-            if toggle.waitForExistence(timeout: 0.5) && toggle.isHittable {
-                toggle.tap()
-                Thread.sleep(forTimeInterval: 0.3)
-                return
-            }
-        }
-
-        XCTFail("Disclosure group '\(label)' not found after scrolling")
+        toggle.tap()
+        Thread.sleep(forTimeInterval: 0.3)
     }
 
-    /// Scrolls the sidebar to find a button, taps it, and verifies the app stays alive.
-    private func tapDemo(_ label: String) {
-        let button = app.buttons[label].firstMatch
-
-        // If the button is already visible and tappable, use it directly
-        if button.waitForExistence(timeout: 2) && button.isHittable {
-            button.tap()
-            verifyAppAlive(after: label)
+    /// Taps a demo button and verifies the app stays alive.
+    private func tapDemo(_ identifier: String) {
+        let button = app.buttons[identifier].firstMatch
+        guard reveal(button) else {
+            XCTFail("Button '\(identifier)' not found or not hittable after scrolling")
             return
         }
-
-        // Scroll down incrementally to find the button
-        var found = false
-        for _ in 0..<50 {
-            scrollSidebar()
-
-            if button.waitForExistence(timeout: 0.5) && button.isHittable {
-                found = true
-                break
-            }
-        }
-
-        guard found else {
-            XCTFail("Button '\(label)' not found or not hittable after scrolling")
-            return
-        }
-
         button.tap()
-        verifyAppAlive(after: label)
+        verifyAppAlive(after: identifier)
     }
 
-    private func scrollSidebar() {
+    /// Scrolls the sidebar down, then back up, until the element can be tapped.
+    private func reveal(_ element: XCUIElement) -> Bool {
+        if element.waitForExistence(timeout: 2) && element.isHittable { return true }
+        for direction in [1.0, -1.0] {
+            for _ in 0..<50 {
+                scrollSidebar(direction)
+                if element.waitForExistence(timeout: 0.5) && element.isHittable { return true }
+            }
+        }
+        return false
+    }
+
+    /// `direction` 1 moves down the list, -1 up it.
+    private func scrollSidebar(_ direction: Double) {
         #if os(macOS)
-        app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -100)
+        app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -100 * direction)
         #else
         let sv = sidebarScrollable
-        let start = sv.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-        let end = sv.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let low = sv.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let high = sv.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let (start, end) = direction > 0 ? (low, high) : (high, low)
         start.press(forDuration: 0.05, thenDragTo: end)
         #endif
     }
@@ -440,7 +151,7 @@ final class DemoSmokeTests: XCTestCase {
     /// The scrollable container holding the sidebar list.
     private var sidebarScrollable: XCUIElement {
         #if os(macOS)
-        // NavigationSplitView sidebar — SwiftUI List renders as an outline view
+        // NavigationSplitView sidebar: SwiftUI List renders as an outline view
         return app.outlines.firstMatch
         #else
         return app.collectionViews.firstMatch
