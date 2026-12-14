@@ -7,6 +7,7 @@
 //   --test-all-demos       Run every demo once.
 //   --render               Also render each demo offscreen and require visible pixels.
 //   --only TEXT            Run only the demos whose id contains TEXT.
+//   --snapshots DIR        Also write each demo's picture to DIR as a PNG, to look at.
 //   --list-demos           Print each demo's area and title, then exit.
 //   --iterations N         Run the set N times, logging RSS between runs. N >= 3 surfaces leaks.
 //   --baseline-check PATH  Fail a demo that takes more than 2x its time in the JSON at PATH.
@@ -15,7 +16,9 @@
 import CoreGraphics
 import Darwin
 import Foundation
+import ImageIO
 import OCCTSwiftViewport
+import UniformTypeIdentifiers
 import simd
 
 /// What makes one demo run a failure.
@@ -84,9 +87,8 @@ enum DemoValidator {
     /// Fewer lit pixels than this (of 65,536) counts as showing nothing.
     static let minimumPixels = 120
 
-    /// The number of pixels a run lights, framed as the app frames it with no grid and no axes,
-    /// or nil when the render failed.
-    static func litPixels(_ run: DemoRun, renderer: OffscreenRenderer) -> Int? {
+    /// A run framed as the app frames it, on black, with no grid and no axes.
+    static func picture(_ run: DemoRun, side: Int, renderer: OffscreenRenderer) -> CGImage? {
         guard
             let camera = run.view.cameraState().fit(to: run.bodies, aspectRatio: 1)
         else { return nil }
@@ -94,7 +96,22 @@ enum DemoValidator {
             width: side, height: side, cameraState: camera,
             backgroundColor: SIMD4<Float>(0, 0, 0, 1), darkModeBackgroundColor: nil,
             showGrid: false, showAxes: false)
-        guard let image = renderer.render(bodies: run.bodies, options: options) else { return nil }
+        return renderer.render(bodies: run.bodies, options: options)
+    }
+
+    /// Writes the run's picture as a PNG, and returns whether it did.
+    static func snapshot(_ run: DemoRun, to url: URL, renderer: OffscreenRenderer) -> Bool {
+        guard let image = picture(run, side: 800, renderer: renderer),
+            let file = CGImageDestinationCreateWithURL(
+                url as CFURL, UTType.png.identifier as CFString, 1, nil)
+        else { return false }
+        CGImageDestinationAddImage(file, image, nil)
+        return CGImageDestinationFinalize(file)
+    }
+
+    /// The number of pixels a run lights, or nil when the render failed.
+    static func litPixels(_ run: DemoRun, renderer: OffscreenRenderer) -> Int? {
+        guard let image = picture(run, side: side, renderer: renderer) else { return nil }
 
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
@@ -126,6 +143,8 @@ enum DemoTestRunner {
         var render = false
         var iterations = 1
         var only: String?
+        /// Directory to write one PNG per demo into.
+        var snapshotsURL: URL?
         /// Multiplier on baseline timings before a demo counts as regressed.
         var regressionThreshold = 2.0
         var baselineURL: URL?
@@ -140,6 +159,7 @@ enum DemoTestRunner {
             var options = RunOptions()
             options.render = args.contains("--render")
             options.only = value(after: "--only")
+            options.snapshotsURL = value(after: "--snapshots").map(URL.init(fileURLWithPath:))
             if let n = value(after: "--iterations").flatMap(Int.init), n >= 1 {
                 options.iterations = n
             }
@@ -196,10 +216,15 @@ enum DemoTestRunner {
             failed += 1
         }
 
-        let renderer: OffscreenRenderer? = options.render ? OffscreenRenderer() : nil
-        if options.render && renderer == nil {
-            print("❌ --render requested but OffscreenRenderer could not be created")
+        let wantsPictures = options.render || options.snapshotsURL != nil
+        let renderer: OffscreenRenderer? = wantsPictures ? OffscreenRenderer() : nil
+        if wantsPictures && renderer == nil {
+            print("❌ pictures requested but OffscreenRenderer could not be created")
             failed += 1
+        }
+        if let directory = options.snapshotsURL {
+            try? FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
         }
 
         var baseline: [String: Double] = [:]
@@ -229,7 +254,14 @@ enum DemoTestRunner {
 
                     var problems = DemoValidator.problems(in: run)
                     var lit = ""
-                    if let renderer, !run.bodies.isEmpty {
+                    if let renderer, let directory = options.snapshotsURL {
+                        let file = directory.appendingPathComponent(
+                            demo.id.replacingOccurrences(of: "/", with: "-") + ".png")
+                        if !DemoValidator.snapshot(run, to: file, renderer: renderer) {
+                            problems.append("snapshot failed")
+                        }
+                    }
+                    if options.render, let renderer, !run.bodies.isEmpty {
                         let count = DemoValidator.litPixels(run, renderer: renderer)
                         lit = count.map { ", \($0) px" } ?? ""
                         if (count ?? 0) < DemoValidator.minimumPixels {

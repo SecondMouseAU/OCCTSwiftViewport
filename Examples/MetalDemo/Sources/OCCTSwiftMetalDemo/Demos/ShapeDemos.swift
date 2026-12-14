@@ -37,25 +37,32 @@ enum ShapeDemos {
             Shape.cylinder(at: SIMD2(4, 0), bottomZ: 0, radius: 1, height: 2),
             Shape.cylinder(at: SIMD3(8, 0, 0), direction: tilted, radius: 1, height: 2),
         ]
-        let rounds = [
+        let spheres = [
             Shape.sphere(radius: 1),
             Shape.sphere(center: SIMD3(4, 0, 0), radius: 1),
             Shape.sphere(at: SIMD3(8, 0, 0), direction: tilted, radius: 1),
-            Shape.cone(bottomRadius: 1, topRadius: 0.3, height: 2)?.translated(by: SIMD3(12, 0, 0)),
-            Shape.cone(
-                at: SIMD3(16, 0, 0), direction: z, bottomRadius: 1, topRadius: 0, height: 2),
-            Shape.torus(majorRadius: 1, minorRadius: 0.3)?.translated(by: SIMD3(20, 0, 0)),
-            Shape.torus(at: SIMD3(24, 0, 0), direction: tilted, majorRadius: 1, minorRadius: 0.3),
+        ]
+        let cones = [
+            Shape.cone(bottomRadius: 1, topRadius: 0.3, height: 2),
+            Shape.cone(at: SIMD3(4, 0, 0), direction: z, bottomRadius: 1, topRadius: 0, height: 2),
+        ]
+        let tori = [
+            Shape.torus(majorRadius: 1, minorRadius: 0.3),
+            Shape.torus(at: SIMD3(4, 0, 0), direction: tilted, majorRadius: 1, minorRadius: 0.3),
         ]
         var total = 0.0
-        for (row, shapes) in [boxes, cylinders, rounds].enumerated() {
+        var count = 0
+        for (row, shapes) in [boxes, cylinders, spheres, cones + tori].enumerated() {
             for (i, shape) in shapes.enumerated() {
                 let solid = try s.require(shape, "primitive \(row).\(i)")
                 total += try s.require(solid.volume, "volume of primitive \(row).\(i)")
-                try s.add(solid, Paint.series(row * 3 + i), at: SIMD3(0, Double(row) * 4, 0))
+                // The last row holds cones then tori; the tori go to the right of the cones.
+                let shift = row == 3 && i >= cones.count ? 8.0 : 0
+                try s.add(solid, Paint.series(count), at: SIMD3(shift, Double(row) * -4, 0))
+                count += 1
             }
         }
-        s.note("13 primitives, total volume \(s.num(total, "total volume"))")
+        s.note("\(count) primitives, total volume \(s.num(total, "total volume"))")
     }
 
     /// The angular and latitude-limited forms of the round primitives.
