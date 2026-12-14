@@ -1,0 +1,15 @@
+// DemoCatalog.swift
+// OCCTSwiftMetalDemo
+//
+// Every demo, in sidebar order. Add a file's `all` here when a new reference area gets demos.
+
+@MainActor
+enum DemoCatalog {
+    static let all: [Demo] = [
+        ViewportDemos.all
+    ].flatMap { $0 }
+
+    static func demos(in area: DemoArea) -> [Demo] {
+        all.filter { $0.area == area }
+    }
+}
