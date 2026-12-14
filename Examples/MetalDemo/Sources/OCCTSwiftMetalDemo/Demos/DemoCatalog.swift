@@ -6,7 +6,8 @@
 @MainActor
 enum DemoCatalog {
     static let all: [Demo] = [
-        ViewportDemos.all
+        ShapeDemos.all,
+        ViewportDemos.all,
     ].flatMap { $0 }
 
     static func demos(in area: DemoArea) -> [Demo] {
