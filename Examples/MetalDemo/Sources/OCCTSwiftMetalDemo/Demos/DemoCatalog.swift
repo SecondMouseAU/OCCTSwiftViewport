@@ -14,6 +14,7 @@ enum DemoCatalog {
         ShapeHealingDemos.all,
         ShapeRecognitionDemos.all,
         ShapeMeasurementDemos.all,
+        ShapeHLRDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
