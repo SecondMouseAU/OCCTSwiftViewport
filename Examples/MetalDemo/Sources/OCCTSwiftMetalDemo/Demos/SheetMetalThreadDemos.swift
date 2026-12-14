@@ -37,7 +37,17 @@ enum SheetMetalThreadDemos {
                 (corners + [corners[0]]).map { $0 + SIMD3(0, 55, 0) }, Paint.yellow,
                 "flange \(flange.id)")
         }
-        s.note("volume \(s.num(part.volume, "volume")), \(part.faces().count) faces")
+        // A description that cannot be built says why.
+        var refusal = "none"
+        do {
+            _ = try SheetMetal.Builder(thickness: 2).build(flanges: [foot, foot])
+        } catch let error as SheetMetal.BuildError {
+            refusal = error.description
+        }
+        s.expect(refusal != "none", "duplicate flange identifiers refused")
+        s.note(
+            "volume \(s.num(part.volume, "volume")), \(part.faces().count) faces; refused: "
+                + refusal)
     }
 
     private static func threads(_ s: DemoScene) throws {
@@ -66,6 +76,17 @@ enum SheetMetalThreadDemos {
                     Shape.box(origin: SIMD3(-20, -20, -2), width: 40, height: 20, depth: 14),
                     "cutting block")), "sectioned plate")
         try s.add(half, Paint.steel, at: SIMD3(20, 0, 0), deflection: 0.02, "tapped hole")
+
+        // How the groove leaves the rod at the end of the threaded length.
+        let runouts: [RunoutStyle] = [.none, .filleted(radius: 0.4), .tapered(turns: 1)]
+        for (i, runout) in runouts.enumerated() {
+            try s.add(
+                rod.threadedShaft(
+                    axisOrigin: .zero, axisDirection: SIMD3(0, 0, 1), spec: spec, length: 9,
+                    runout: runout),
+                Paint.series(i), at: SIMD3(Double(i) * 13, -18, 0), deflection: 0.02,
+                "runout \(i)")
+        }
 
         s.note(
             "\(spec.form) \(spec.nominalDiameter) x \(spec.pitch): minor "
@@ -98,10 +119,16 @@ enum SheetMetalThreadDemos {
         let own = ThreadSpec(
             customProfile: custom, nominalDiameter: 12, pitch: 2, cutDepth: 0.8)
         let form = ThreadSpec(form: .acme, nominalDiameter: 20, pitch: 4)
+        let forms: [ThreadForm] = [.iso68, .whitworth, .trapezoidal, .square, .buttress]
+        let minors = forms.map {
+            let spec = ThreadSpec(form: $0, nominalDiameter: 20, pitch: 4)
+            return "\($0) \(s.num(spec.minorDiameter, "minor"))"
+        }
         s.note(
             "\(named.map(\.0).joined(separator: ", ")); custom spec minor "
                 + "\(s.num(own.minorDiameter, "minor")), ACME minor "
                 + "\(s.num(form.minorDiameter, "minor")) with a half flank of "
-                + "\(s.num(form.halfFlankAngle, "flank"))")
+                + "\(s.num(form.halfFlankAngle, "flank")); minor diameters "
+                + minors.joined(separator: ", "))
     }
 }

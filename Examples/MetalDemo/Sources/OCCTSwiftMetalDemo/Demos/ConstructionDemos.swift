@@ -44,13 +44,12 @@ enum ConstructionDemos {
                 .absolute(origin: SIMD3(6, 0, 0), direction: SIMD3(0, 0, 1)), name: "vertical"),
             context.add(.alongEdge(edge), name: "along an edge"),
         ]
-        let points = [
-            context.add(.absolute(SIMD3(0, 0, 8)), name: "apex"),
-            context.add(.midpointOfEdge(edge), name: "edge middle"),
-            context.add(.atVertex(vertex), name: "corner"),
-            context.add(.centroidOfFace(face), name: "face centre"),
-            context.add(.atEdgeParameter(edge: edge, t: 0.25), name: "quarter"),
+        let definitions: [(ConstructionPoint, String)] = [
+            (.absolute(SIMD3(0, 0, 8)), "apex"), (.midpointOfEdge(edge), "edge middle"),
+            (.atVertex(vertex), "corner"), (.centroidOfFace(face), "face centre"),
+            (.atEdgeParameter(edge: edge, t: 0.25), "quarter"),
         ]
+        let points = definitions.map { context.add($0.0, name: $0.1) }
         var normals: [SIMD3<Double>] = []
         for (i, id) in planes.enumerated() {
             let placement = try context.resolve(id, in: graph).get()
@@ -72,10 +71,17 @@ enum ConstructionDemos {
             to: try s.require(context.axis(axes[1]), "axis"), in: graph)
 
         // A reference to a node that does not exist is reported, not invented.
-        let missing = context.add(
-            .midpointOfEdge(.literal(BRepGraph.NodeRef(kind: .edge, index: 999))), name: "gone")
+        let noEdge = TopologyRef.literal(BRepGraph.NodeRef(kind: .edge, index: 999))
+        let noFace = TopologyRef.literal(BRepGraph.NodeRef(kind: .face, index: 999))
+        let missing = context.add(.midpointOfEdge(noEdge), name: "gone")
+        _ = context.add(.alongEdge(noEdge), name: "gone axis")
+        _ = context.add(.offsetFromFace(face: noFace, distance: 1), name: "gone plane")
         let broken = context.allBroken(in: graph)
-        s.expect(broken.totalCount == 1 && !broken.isEmpty, "one broken entity")
+        s.expect(broken.totalCount == 3 && !broken.isEmpty, "three broken entities")
+        let reasons = [
+            broken.planes.map { "\($0.error)" }, broken.axes.map { "\($0.error)" },
+            broken.points.map { "\($0.error)" },
+        ].compactMap(\.first)
         let counts = context.count
         let listing =
             "\(context.allPlanes.count) planes (\(context.name(planes[1]) ?? "?")), "
@@ -89,8 +95,8 @@ enum ConstructionDemos {
         context.removeAll()
         s.note(
             "\(counts.planes)/\(counts.axes)/\(counts.points) entities: \(listing); plane angle "
-                + "\(s.num(angle, "angle")), axis angle \(s.num(between, "angle")); broken points "
-                + "\(broken.points.count), found \(found); after removal \(after.planes)/"
+                + "\(s.num(angle, "angle")), axis angle \(s.num(between, "angle")); broken "
+                + "\(reasons), found \(found); after removal \(after.planes)/"
                 + "\(after.axes)/\(after.points), then \(context.count.points)")
     }
 
