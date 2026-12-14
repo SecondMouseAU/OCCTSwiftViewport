@@ -43,6 +43,8 @@ enum DemoCatalog {
         ConstructionDemos.all,
         SheetMetalThreadDemos.all,
         RecognitionDemos.all,
+        ColorDisplayDemos.all,
+        SelectionDateDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
