@@ -26,6 +26,7 @@ enum DemoCatalog {
         SurfaceDemos.all,
         SurfaceFreeformDemos.all,
         SurfaceAnalysisDemos.all,
+        MeshDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
