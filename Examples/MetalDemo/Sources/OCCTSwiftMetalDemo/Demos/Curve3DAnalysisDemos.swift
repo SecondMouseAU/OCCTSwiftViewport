@@ -106,6 +106,11 @@ enum Curve3DAnalysisDemos {
         let nearest = try s.require(first.minimumDistance(from: probe), "distance from probe")
         let parameter = try s.require(first.nearestParameter(to: probe), "nearest parameter")
         s.marker(first.point(at: parameter), Paint.cyan, radius: 0.18)
+        let square = first.extremaCCPoint(other: tilted, index: 1).squareDistance
+        s.note(
+            "first pair squared distance \(s.num(square, "square")), parallel \(report.isParallel);"
+                + " probe projects at \(s.num(projection.parameter, "parameter")), "
+                + "\(s.num(projection.distance, "distance")) away")
         s.expect(report.isDone, "the curve to curve search")
         s.expect(local.isDone, "the local search")
         s.note(
@@ -181,8 +186,22 @@ enum Curve3DAnalysisDemos {
                 first.continuityWith(
                     next, u1: first.domain.upperBound, u2: next.domain.lowerBound, order: .g1),
                 "continuity report")
+            let checks = [report.isC0, report.isC1, report.isG1, report.isG2].map {
+                $0.map { "\($0)" } ?? "-"
+            }
+            // A negative angle is one the analysis could not measure, as at the kink.
+            func angle(_ value: Double) -> String {
+                value < 0 ? "not measured" : s.num(value, "angle", digits: 4)
+            }
+            orders.append("\(join.0): \(report.order), G1 angle \(angle(report.g1Angle))")
+            let smooth = try s.require(
+                first.continuityWith(
+                    next, u1: first.domain.upperBound, u2: next.domain.lowerBound, order: .c1),
+                "first order report")
             orders.append(
-                "\(join.0): \(report.order), G1 angle \(s.num(report.g1Angle, "angle", digits: 4))")
+                "C0 C1 G1 G2 \(checks.joined(separator: " ")), gap "
+                    + "\(s.num(smooth.c0Value, "gap", digits: 4)), C1 angle "
+                    + angle(smooth.c1Angle))
         }
         s.marker(SIMD3(4, 0, 0), Paint.yellow, radius: 0.15)
         s.note(orders.joined(separator: "; "))
@@ -306,10 +325,56 @@ enum Curve3DAnalysisDemos {
         for curve in restored.prefix(2) {
             try s.add(curve.translated(by: SIMD3(0, -8, 0)), Paint.grey, "restored curve")
         }
+        try edits(s)
         let analytic = try s.require(circle.toAnalytical(), "analytic circle")
         s.expect(restored.count == curves.count, "every curve to come back")
         s.note(
             "\(curves.count) curves, \(text.count) characters, \(restored.count) restored, "
                 + "analytic circle length \(s.num(analytic.length, "length"))")
+    }
+
+    /// Reversing, trimming and copying, with what a curve says about itself.
+    private static func edits(_ s: DemoScene) throws {
+        let segment = try s.require(
+            Curve3D.segment(from: SIMD3(0, -16, 0), to: SIMD3(6, -16, 0)), "segment")
+        let offsetCurve = try s.require(
+            Curve3D.offset(basis: segment, offset: 1.5, dirX: 0, dirY: 0, dirZ: 1), "offset")
+        let basis = try s.require(offsetCurve.offsetBasisCurve, "basis curve")
+        try s.add(offsetCurve, Paint.orange, "offset curve")
+        try s.add(basis, Paint.grey, "basis curve")
+
+        let ring = try s.require(
+            Curve3D.circle(center: SIMD3(10, -16, 0), normal: SIMD3(0, 0, 1), radius: 2), "ring")
+        let arc = try s.require(ring.trimmed(u1: 0, u2: 4), "trimmed arc")
+        let whole = try s.require(arc.trimmedBasis, "untrimmed curve")
+        s.expect(arc.setTrim(u1: 1, u2: 5), "a new trim")
+        let copy = try s.require(arc.copy(), "copy")
+        s.expect(copy.reverse(), "a reversal")
+        try s.add(arc, Paint.green, "arc")
+        try s.add(whole, Paint.translucent(Paint.grey, 0.5), at: SIMD3(0, 0, -1), "whole circle")
+        let start = copy.evalD0(at: copy.domain.lowerBound)
+        s.marker(start, Paint.red, radius: 0.3)
+        let tangent = copy.evalD1(at: copy.domain.lowerBound)
+        try s.arrow(tangent.point, tangent.point + tangent.d1, Paint.red)
+
+        let spline = try s.require(
+            Curve3D.interpolate(
+                points: [SIMD3(14, -16, 0), SIMD3(16, -14, 0), SIMD3(18, -17, 0),
+                    SIMD3(20, -15, 0)]),
+            "spline")
+        s.expect(spline.bsplineReverse(), "a reversed spline")
+        try s.add(spline, Paint.purple, "reversed spline")
+        let range = spline.validateRange(first: -5, last: 500)
+        let line = try s.require(
+            Curve3D.line(through: SIMD3(0, -16, 0), direction: SIMD3(1, 0, 0)), "line")
+        s.note(
+            "segment closed \(segment.isClosedWithPrecision(0.01)), ring periodic "
+                + "\(ring.isPeriodicSA), C2 \(spline.isCN(2)); range "
+                + "\(s.num(range.first, "first"))...\(s.num(range.last, "last")) adjusted "
+                + "\(range.wasAdjusted); parameter 1 reversed is "
+                + "\(s.num(ring.reversedParameter(1), "parameter")); radius "
+                + "\(s.num(ring.circleProperties.radius, "radius")), line along "
+                + "\(line.lineProperties.direction) from \(line.lineProperties.location); "
+                + "Bezier degree limit \(Curve3D.bezierMaxDegree)")
     }
 }
