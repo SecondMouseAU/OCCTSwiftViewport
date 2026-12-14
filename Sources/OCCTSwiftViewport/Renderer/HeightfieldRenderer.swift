@@ -174,7 +174,10 @@ final class HeightfieldShared {
 
 /// The render pipelines of the heightfield passes for one sample count.
 struct HeightfieldPipelines {
+    /// The surface and skirt of an opaque field.
     let shaded: HeightfieldPipeline
+    /// `shaded` with source-over blending, for a translucent one.
+    let translucent: HeightfieldPipeline
     /// The `.wireframe` lattice, built on first use so a renderer that never draws one never
     /// compiles it.
     let lattice: LazyPipeline
@@ -186,24 +189,34 @@ struct HeightfieldPipelines {
     let latticeOverSurface: LazyPipeline
 
     init?(device: MTLDevice, library: MTLLibrary, sampleCount: Int, depthFormat: MTLPixelFormat) {
-        guard
-            let shaded = RendererSharedSetup.makePipelineState(
-                device: device, label: "heightfield_shaded", library: library,
-                vertexFunction: "heightfield_vertex", fragmentFunction: "heightfield_fragment",
-                colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
-                stencilPixelFormat: depthFormat, sampleCount: sampleCount, blending: .sourceOver)
-        else { return nil }
-        self.shaded = HeightfieldPipeline(
-            sheet: shaded,
-            skirt: LazyPipeline {
-                RendererSharedSetup.makePipelineState(
-                    device: device, label: "heightfield_skirt_shaded", library: library,
-                    vertexFunction: "heightfield_skirt_vertex",
-                    fragmentFunction: "heightfield_skirt_fragment",
+        func surface(
+            _ blending: RendererSharedSetup.ColorBlending, suffix: String
+        ) -> HeightfieldPipeline? {
+            guard
+                let sheet = RendererSharedSetup.makePipelineState(
+                    device: device, label: "heightfield_\(suffix)", library: library,
+                    vertexFunction: "heightfield_vertex",
+                    fragmentFunction: "heightfield_fragment",
                     colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
-                    stencilPixelFormat: depthFormat, sampleCount: sampleCount,
-                    blending: .sourceOver)
-            })
+                    stencilPixelFormat: depthFormat, sampleCount: sampleCount, blending: blending)
+            else { return nil }
+            return HeightfieldPipeline(
+                sheet: sheet,
+                skirt: LazyPipeline {
+                    RendererSharedSetup.makePipelineState(
+                        device: device, label: "heightfield_skirt_\(suffix)", library: library,
+                        vertexFunction: "heightfield_skirt_vertex",
+                        fragmentFunction: "heightfield_skirt_fragment",
+                        colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
+                        stencilPixelFormat: depthFormat, sampleCount: sampleCount,
+                        blending: blending)
+                })
+        }
+        guard let shaded = surface(.disabled, suffix: "shaded"),
+            let translucent = surface(.sourceOver, suffix: "translucent")
+        else { return nil }
+        self.shaded = shaded
+        self.translucent = translucent
         lattice = LazyPipeline {
             RendererSharedSetup.makePipelineState(
                 device: device, label: "heightfield_lattice", library: library,
