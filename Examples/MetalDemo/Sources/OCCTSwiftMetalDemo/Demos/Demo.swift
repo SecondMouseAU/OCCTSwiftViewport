@@ -18,7 +18,7 @@ enum DemoArea: String, CaseIterable, Identifiable, Sendable {
     case documentTransforms, documentMath, documentGeometry, documentBuilders
     case brepGraph, annotation, drawing, construction, recognition
     case sheetMetalThreads, colorDisplay, selectionDates, geometrySolvers, platform
-    case workflows, viewport
+    case viewport
 
     var id: String { rawValue }
 
@@ -64,8 +64,7 @@ enum DemoArea: String, CaseIterable, Identifiable, Sendable {
         case .colorDisplay: "Color, Material and Display"
         case .selectionDates: "Selection, BOM and Dates"
         case .geometrySolvers: "Geometry Solvers"
-        case .platform: "Concurrency and Kernel"
-        case .workflows: "Workflows"
+        case .platform: "Kernel and Diagnostics"
         case .viewport: "Viewport"
         }
     }

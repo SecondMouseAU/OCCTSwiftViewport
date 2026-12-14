@@ -50,6 +50,7 @@ enum DemoCatalog {
         MeasurementDemos.all,
         ShapeQueryDemos.all,
         ShapeRebuildDemos.all,
+        PlatformDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
