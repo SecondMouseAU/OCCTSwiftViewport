@@ -37,6 +37,7 @@ enum DemoCatalog {
         DocumentMathDemos.all,
         DocumentGeometryDemos.all,
         DocumentBuilderDemos.all,
+        BRepGraphDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
