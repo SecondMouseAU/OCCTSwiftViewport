@@ -930,6 +930,9 @@ final class HeightfieldGPU {
         if case .full = pending.changes {
             regions = nil
         } else {
+            // No edit since the last update changed which cells hold a surface, so `holes` still
+            // stands. It cannot be `nil` here: the first empty cell since then would be one such
+            // edit.
             guard !pending.presenceRegions.isEmpty else { return }
             regions = pending.presenceRegions
         }

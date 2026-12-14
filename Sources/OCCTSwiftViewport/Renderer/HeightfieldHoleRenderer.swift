@@ -238,8 +238,6 @@ struct HeightfieldHoles {
     /// The buffers of what draws anything: holed patches by patch index, or with `drawsTiles` holed
     /// tiles by tile index.
     private(set) var pieces: [Int: HeightfieldHolePiece] = [:]
-    /// Pieces rebuilt since creation; for tests.
-    private(set) var rebuiltPieces = 0
     /// Per patch: whether it has surface as well as an empty cell, so draws something of its own.
     private var isMixedPatch: [Bool]
     private(set) var mixedPatches = 0
@@ -371,7 +369,6 @@ struct HeightfieldHoles {
     /// field.
     mutating func makeBuffers(device: MTLDevice) {
         for (index, geometry) in pending {
-            rebuiltPieces += 1
             pieces[index] = HeightfieldHolePiece(geometry: geometry, device: device)
         }
         pending = [:]

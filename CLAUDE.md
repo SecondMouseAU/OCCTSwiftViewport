@@ -69,7 +69,7 @@ ViewportController (@MainActor, ObservableObject: central hub)
 
 `MetalViewportView` is the SwiftUI entry point. It wraps `MTKView` via platform-specific representables and attaches gesture handlers (iOS: drag/pinch/rotation/tap; macOS: mouse with modifier keys + scroll wheel).
 
-**Blend only what is translucent (#297):** every lit surface pipeline (interleaved, direct-mesh, tessellated, mesh-shader, heightfield sheet and skirt) exists with and without blending, and a draw chooses by its alpha (`RendererSharedSetup.surfaceBlending(alpha:)`). A blended draw's screen-space derivatives are wrong at some pixels and differ from run to run, so an opaque surface must not be blended. `FrameRepeatTests` catches it on the interleaved, direct-mesh, heightfield-sheet and live mesh-shader paths, not on the tessellated, skirt or overlay ones, so check those by hand. See `docs/reference/Rendering.md#frames-that-repeat`.
+**Blend only what is translucent (#297):** every lit surface pipeline (interleaved, direct-mesh, tessellated, mesh-shader, heightfield sheet and skirt) exists with and without blending, and a draw chooses by its alpha (`RendererSharedSetup.surfaceBlending(alpha:)`). A blended draw's screen-space derivatives are wrong at some pixels and differ from run to run, so an opaque surface must not be blended. `FrameRepeatTests` catches it on the interleaved, direct-mesh, heightfield-sheet (with and without empty cells) and live mesh-shader paths, not on the tessellated, skirt or overlay ones, so check those by hand. See `docs/reference/Rendering.md#frames-that-repeat`.
 
 ### Geometry Input
 

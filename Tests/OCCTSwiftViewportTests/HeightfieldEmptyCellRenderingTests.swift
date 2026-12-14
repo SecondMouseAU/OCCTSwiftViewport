@@ -16,8 +16,9 @@ import simd
 enum HoleRender {
 
     nonisolated static let size = 384
-    /// Pixels two renders of one scene may differ in: at one sample, a few pixels between two cells
-    /// shade from either from one run to the next, with empty cells or without.
+    /// Pixels two renders of one surface may differ in when the two number its cells from different
+    /// origins or cut it into different triangles: a few on outlines and cell borders can round the
+    /// other way.
     static let noise = 10
 
     static func holedField(
@@ -425,10 +426,9 @@ struct HeightfieldEmptyCellRenderingTests {
         }
     }
 
-    /// The two ways give the same triangles in a different order, and submission order is visible
-    /// in the lattice, which is blended, and in the shaded pass's curvature term, which takes
-    /// screen-space derivatives. So colours are compared unlit, shaded frames only by how far a
-    /// pixel may be off, and the lattice by the pixels it covers.
+    /// The two ways give the same triangles in a different order. Opaque surfaces do not show the
+    /// order (#297), so those frames must agree; the lattice is blended and does, so it is compared
+    /// by the pixels it covers.
     @Test("Past the cap holed tiles are drawn whole, to the same pixels and picks", arguments: views)
     func wholeTilesMatchPatches(view: View) throws {
         let field = try HoleRender.holedField(skirt: HeightfieldSkirt(baseHeight: 5))
@@ -467,10 +467,9 @@ struct HeightfieldEmptyCellRenderingTests {
             #expect(drawn == [false, true])
             let difference = SkirtScene.difference(frames[0], frames[1])
             switch displayMode {
-            case .unlit:
-                #expect(difference.differing <= HoleRender.noise, "unlit: \(difference)")
-            case .shaded:
-                #expect(difference.worst <= 32, "shaded: \(difference)")
+            case .unlit, .shaded:
+                #expect(
+                    difference.differing <= HoleRender.noise, "\(displayMode): \(difference)")
             default:
                 let covered = frames.map { frame in
                     (0..<(size * size)).map {
@@ -509,11 +508,8 @@ struct HeightfieldEmptyCellRenderingTests {
         HoleRender.colour(field)
         let body = HeightfieldScene.body(field)
         let camera = HoleRender.camera(field, tilt: 0.8, yaw: 0.5, scale: 250)
-        // Unlit with the small cap, where the two renderers may draw different ways
-        // (`wholeTilesMatchPatches`).
         var options = HeightfieldScene.options(
-            width: HoleRender.size, height: HoleRender.size, camera: camera,
-            displayMode: forced == nil ? .shaded : .unlit)
+            width: HoleRender.size, height: HoleRender.size, camera: camera)
         options.pickRadius = 0
         func frame(_ renderer: OffscreenRenderer) throws -> [UInt8] {
             HeightfieldScene.pixels(

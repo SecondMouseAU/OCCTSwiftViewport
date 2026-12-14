@@ -4023,7 +4023,9 @@ vertex PickVertexOut heightfield_skirt_depth_vertex(
 // walls round the drawn surface and the base under it. They are entry points of their own, so a field
 // with no empty cell compiles and draws as before. See docs/reference/Heightfield.md#empty-cells.
 
-// Read from a texture, so compared as bits: fast math may assume a float is never infinite.
+// Read from a texture, so compared as bits: fast math may assume a float is never infinite. An empty
+// cell has only this pattern there: `HeightfieldGPU.stage` stores any non-finite height (NaN and
+// -infinity too) as +infinity.
 inline bool hfIsEmptyHeight(float h) { return as_type<uint>(h) == 0x7f800000u; }
 
 // `hfCellNormal`, with an empty neighbour treated as the field's edge: the difference on that side is

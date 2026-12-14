@@ -441,7 +441,8 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
             var lo = s.minHeight
             var hi = s.maxHeight
             // An old height is only read where the new one could change whether the cell holds a
-            // surface: when the field had an empty cell, or the new one is empty.
+            // surface: when the field had an empty cell, or the new one is empty. With no empty cell
+            // every old height is finite, so a finite new one changes nothing.
             let hadEmpty = s.emptyCount > 0
             let wasAllEmpty = s.emptyCount == cellCount
             var emptyChange = 0

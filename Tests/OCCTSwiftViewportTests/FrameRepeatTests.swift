@@ -24,7 +24,7 @@ import simd
 /// The tessellated, skirt and overlay paths have none: with blending restored on one of them, no
 /// small scene tried here varied often enough to fail.
 enum FrameRepeatScene: String, CaseIterable, CustomTestStringConvertible {
-    case shaded, flat, sectioned, directMesh, heightfield, meshShader
+    case shaded, flat, sectioned, directMesh, heightfield, holedHeightfield, meshShader
 
     var testDescription: String { rawValue }
 
@@ -45,9 +45,11 @@ enum FrameRepeatScene: String, CaseIterable, CustomTestStringConvertible {
         return camera
     }
 
-    /// A slab with a sphere through it, or a ridged terrain whose near ridges hide far ones.
+    /// A slab with a sphere through it, or a ridged terrain whose near ridges hide far ones, whole
+    /// or with cells that hold no surface (#298).
     func bodies() throws -> [ViewportBody] {
         if self == .heightfield { return [try Self.ridges()] }
+        if self == .holedHeightfield { return [try Self.holedRidges()] }
         var slab = ViewportBody.box(
             id: "slab", width: 10, height: 10, depth: 1, color: SIMD4(0.2, 0.2, 0.8, 1))
         var sphere = ViewportBody.sphere(id: "sphere", radius: 4, color: SIMD4(0.8, 0.3, 0.2, 1))
@@ -90,6 +92,21 @@ enum FrameRepeatScene: String, CaseIterable, CustomTestStringConvertible {
         return ViewportBody(
             id: "ridges", vertexData: [], indices: [], edges: [],
             color: SIMD4(0.3, 0.6, 0.3, 1), heightfield: field)
+    }
+
+    /// `ridges` with a grid of small holes, so it is drawn through the pipelines of a field with
+    /// empty cells.
+    private static func holedRidges() throws -> ViewportBody {
+        let body = try ridges()
+        let field = try #require(body.heightfield)
+        for y in stride(from: 6, to: 128, by: 12) {
+            for x in stride(from: 6, to: 128, by: 12) {
+                field.replace(
+                    region: HeightfieldRegion(x: x, y: y, width: 2, height: 2),
+                    heights: [Float](repeating: Heightfield.emptyHeight, count: 4))
+            }
+        }
+        return body
     }
 
     /// A terrain coarse enough to draw at full resolution, and the same triangles as a mesh with one
