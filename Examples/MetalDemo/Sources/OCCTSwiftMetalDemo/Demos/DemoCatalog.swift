@@ -38,6 +38,8 @@ enum DemoCatalog {
         DocumentGeometryDemos.all,
         DocumentBuilderDemos.all,
         BRepGraphDemos.all,
+        AnnotationDemos.all,
+        DrawingDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
