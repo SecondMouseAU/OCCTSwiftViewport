@@ -43,6 +43,16 @@ enum ShapeRebuildDemos {
         try s.add(square, Paint.white, "square")
         let along = try s.require(
             Shape.projectWire(square, onto: ball, direction: SIMD3(0, 0, -1)), "projection")
+        // The same wire handed over as a shape.
+        let squareShape = try s.require(Shape.fromWire(square), "square shape")
+        let sideways = try s.require(
+            Shape.projectWire(squareShape, onto: ball, direction: SIMD3(0.3, 0, -1)),
+            "slanted projection")
+        try s.add(sideways, Paint.cyan, "slanted projection")
+        let fromAbove = try s.require(
+            Shape.projectWireConical(squareShape, onto: ball, eye: SIMD3(3, -12, 14)),
+            "second conical projection")
+        try s.add(fromAbove, Paint.magenta, "second conical projection")
         try s.add(along, Paint.red, "parallel projection")
         let conical = try s.require(
             Shape.projectWireConical(square, onto: ball, eye: SIMD3(6, -12, 16)),

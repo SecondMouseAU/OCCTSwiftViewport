@@ -95,6 +95,26 @@ enum RecognitionDemos {
         let part = try s.require(result.shape, "rebuilt part")
         try s.add(part, Paint.blue, "rebuilt from specifications")
 
+        // Two bodies named by their feature id, joined and then cut, with every edge rounded.
+        func column(_ id: String, x: Double, size: Double, height: Double) -> FeatureSpec {
+            .extrude(
+                .init(
+                    profilePoints2D: [
+                        SIMD2(x, 0), SIMD2(x + size, 0), SIMD2(x + size, size), SIMD2(x, size),
+                    ], planeOrigin: .zero, planeNormal: SIMD3(0, 0, 1), length: height, id: id))
+        }
+        let combined = FeatureReconstructor.build(from: [
+            column("low", x: 0, size: 8, height: 4), column("tall", x: 5, size: 6, height: 7),
+            .boolean(.init(op: .union, leftID: "low", rightID: "tall", id: "both")),
+            column("notch", x: -2, size: 4, height: 10),
+            .boolean(.init(op: .subtract, leftID: "both", rightID: "notch", id: "notched")),
+            .fillet(.init(edgeSelector: .all, radius: 0.4, id: "softened")),
+        ])
+        s.expect(combined.skipped.isEmpty, "both booleans and the fillet built")
+        try s.add(
+            try s.require(combined.shape, "combined part"), Paint.green, at: SIMD3(36, 0, 0),
+            "joined, cut and rounded")
+
         let json = Data(
             """
             {"features": [

@@ -131,6 +131,8 @@ enum ShapeQueryDemos {
             "\(concave) concave and \(tangent) tangent by analysis, \(inner) concave and "
                 + "\(outer) convex by count; edge 0 lies between faces \(beside); "
                 + "\(part.shapeType), empty \(part.isEmpty)")
+        let expected: ShapeType = .solid
+        s.note("first solid is \(part.subShapes(ofType: .solid).first?.shapeType ?? expected)")
         s.note(
             "\(contents.solids) solid, \(contents.shells) shell, \(contents.vertices) vertices "
                 + "(\(extended.nbVertices) counted again); \(check.errorCount) errors; "

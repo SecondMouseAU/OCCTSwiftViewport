@@ -137,6 +137,7 @@ enum SelectionDateDemos {
         let total = try s.require(Period(totalSeconds: 0), "zero period")
             + (try s.require(Period(days: 48, hours: 18), "total period"))
         let back = try s.require(cursor - total, "start again")
+        s.expect(start.adding(total) == cursor, "adding the total to reach the end")
         s.expect(back == start && start < cursor, "the periods to add up")
         let components = cursor.components
         s.expect(
