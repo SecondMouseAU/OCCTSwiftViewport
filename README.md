@@ -612,7 +612,7 @@ xcodegen --spec project-verify.yml   # DirectMeshVerify rig only (no OCCTSwift n
 swift build --package-path Samples/CADInterface   # Compile the CAD interface sample
 ```
 
-The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo project does: `project.yml` takes OCCTSwift (`from: 4.0.1`) and OCCTSwiftInteraction (`from: 3.2.0`, which ships the OCCTSwiftTools product) from their published URLs, the same pins as `Examples/MetalDemo/Package.swift`, so no sibling checkout is needed. The first resolve downloads the OCCT xcframework (about 150 MB to download, 600 MB unpacked).
+The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo project does: `project.yml` takes OCCTSwift (`from: 4.0.1`) and OCCTSwiftInteraction (`from: 3.2.1`, which ships the OCCTSwiftTools product) from their published URLs, the same pins as `Examples/MetalDemo/Package.swift`, so no sibling checkout is needed. The first resolve downloads the OCCT xcframework (about 150 MB to download, 600 MB unpacked).
 
 `project-verify.yml` generates the OCCT-free `DirectMeshVerify` rig on its own, with no OCCT download at all.
 
