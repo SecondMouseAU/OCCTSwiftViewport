@@ -653,7 +653,7 @@ Rendering the same opaque scene again gives the same bytes, on the live renderer
 
 With blending on, the screen-space derivatives in the lit fragment function (the curvature shading, and the face normals of `.flat`) varied from one render to the next where one surface covered part of another's 2 x 2 pixel quads: a few pixels moved by about 1 of 255, most visibly in an orthographic view, where the curvature term is strongest. `.flat` was also wrong at some pixels in every render. An opaque `.flat` surface now matches the same triangles carrying their face normals as vertex data.
 
-So some opaque pixels differ from 1.3.8. In `.flat` the difference was up to 24 of 255 in the mesh scenes compared and 85 on a heightfield with cells about a pixel wide. In `.shaded`, where only the curvature term moves, it was at most 5 on meshes and 24 on heightfields.
+So some opaque pixels differ from 1.3.8. In `.flat` the difference was up to 24 of 255 in the mesh scenes compared and 85 on a heightfield with cells about a pixel wide. In the smooth-shaded modes, where only the curvature term moves, it was at most 5 on meshes and 24 on heightfields.
 
 **What can still vary.** A translucent surface (opacity below 1, `.xray`, a translucent overlay body) has to be blended, so where it lies over edges or other translucent surfaces a few pixels can still differ between renders, by 1 or 2 of 255. Compare those frames with a tolerance. A translucent surface in `.flat` also keeps the wrong normals at some pixels.
 
