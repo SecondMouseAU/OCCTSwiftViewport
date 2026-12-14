@@ -272,8 +272,8 @@ with a skirt the walls go round it and the base has the same opening. Two rules 
 - The surface is drawn between cell centres, **four** at a time, and all four must be present. One
   empty cell opens a hole two cells across, and a strip of present cells one cell wide draws nothing.
 - Patches of 8 x 8 cells with a hole in them are drawn at **full detail** at every distance, so a hole
-  never closes up or disappears as you zoom out. That costs GPU time (mostly under multisampling) and
-  draw calls in proportion to the length of the holes' edges: see
+  never closes up or disappears as you zoom out. That costs GPU time (far more for a translucent
+  field) and draw calls in proportion to the length of the holes' edges: see
   [Cost of empty cells](../../reference/Heightfield.md#cost-of-empty-cells) before putting holes all over
   a large field.
 
