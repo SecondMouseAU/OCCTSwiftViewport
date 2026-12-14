@@ -6,6 +6,9 @@
 // screen-space derivatives behind the curvature term and the `.flat` normals varied from render to
 // render, moving a few pixels by a level or so of 255. A single comparison misses it, so each
 // scene is rendered many times.
+//
+// The `.flat` normals were also wrong at some pixels in every render, so one test compares a `.flat`
+// frame with the same triangles carrying their face normals as vertex data.
 
 import CoreGraphics
 import Foundation
@@ -65,8 +68,7 @@ enum FrameRepeatScene: String, CaseIterable, CustomTestStringConvertible {
             color: body.color)
     }
 
-    private static func ridges() throws -> ViewportBody {
-        let side = 129
+    private static func ridgeHeights(side: Int) -> [Float] {
         var heights = [Float](repeating: 0, count: side * side)
         for y in 0..<side {
             for x in 0..<side {
@@ -75,17 +77,55 @@ enum FrameRepeatScene: String, CaseIterable, CustomTestStringConvertible {
                     + 0.4 * sin(Float(x + y) * 0.7)
             }
         }
+        return heights
+    }
+
+    private static func ridges(side: Int = 129) throws -> ViewportBody {
         let field = try Heightfield(
             width: side, height: side, origin: SIMD2(-6, -6),
-            cellSize: SIMD2(repeating: 12 / Float(side - 1)), heights: heights)
+            cellSize: SIMD2(repeating: 12 / Float(side - 1)), heights: ridgeHeights(side: side))
         return ViewportBody(
             id: "ridges", vertexData: [], indices: [], edges: [],
             color: SIMD4(0.3, 0.6, 0.3, 1), heightfield: field)
     }
+
+    /// A terrain coarse enough to draw at full resolution, and the same triangles as a mesh with one
+    /// normal per face.
+    static func facetedRidges() throws -> (heightfield: ViewportBody, mesh: ViewportBody) {
+        let side = 33
+        let heightfield = try ridges(side: side)
+        let field = try #require(heightfield.heightfield)
+        let heights = ridgeHeights(side: side)
+        var vertices: [Float] = []
+        var indices: [UInt32] = []
+        func point(_ x: Int, _ y: Int) -> SIMD3<Float> {
+            let xy = field.origin + (SIMD2(Float(x), Float(y)) + 0.5) * field.cellSize
+            return SIMD3(xy.x, xy.y, heights[y * side + x])
+        }
+        for y in 0..<(side - 1) {
+            for x in 0..<(side - 1) {
+                let corners = [
+                    point(x, y), point(x + 1, y), point(x + 1, y + 1), point(x, y + 1),
+                ]
+                for triangle in [[0, 1, 2], [0, 2, 3]] {
+                    let p = triangle.map { corners[$0] }
+                    let normal = simd_normalize(simd_cross(p[1] - p[0], p[2] - p[0]))
+                    for vertex in p {
+                        indices.append(UInt32(indices.count))
+                        vertices += [vertex.x, vertex.y, vertex.z, normal.x, normal.y, normal.z]
+                    }
+                }
+            }
+        }
+        let mesh = ViewportBody(
+            id: "facets", vertexData: vertices, indices: indices, edges: [],
+            color: heightfield.color)
+        return (heightfield, mesh)
+    }
 }
 
 @MainActor
-@Suite("Opaque frames repeat byte for byte (#297)")
+@Suite("Opaque lit frames (#297)")
 struct FrameRepeatTests {
 
     private static let renders = 20
@@ -110,6 +150,27 @@ struct FrameRepeatTests {
                 try ParityRender.render(bodies, options, renderer: renderer).pixels)
         }
         #expect(frames.count == 1, "\(frames.count) different frames")
+    }
+
+    @Test("A .flat frame matches the same triangles with face normals")
+    func flatNormals() throws {
+        guard let renderer = OffscreenRenderer() else {
+            Issue.record("Metal device unavailable; skipping")
+            return
+        }
+        var options = ParityRender.options(displayMode: .flat)
+        options.width = 160
+        options.height = 120
+        options.cameraState = FrameRepeatScene.camera
+        options.msaaSampleCount = 1
+        let scene = try FrameRepeatScene.facetedRidges()
+
+        let flat = try ParityRender.render([scene.heightfield], options, renderer: renderer)
+        options.displayMode = .shaded
+        let reference = try ParityRender.render([scene.mesh], options, renderer: renderer)
+
+        let wrong = zip(flat.pixels, reference.pixels).filter { abs(Int($0) - Int($1)) > 1 }.count
+        #expect(wrong == 0, "\(wrong) channel values differ from the face-normal frame")
     }
 
     @Test("Live", arguments: FrameRepeatScene.allCases)
