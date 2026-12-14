@@ -40,25 +40,54 @@ extension HeightfieldLayout {
 struct HeightfieldPipeline {
     let sheet: MTLRenderPipelineState
     let skirt: LazyPipeline
+    /// The walls and base of a field with empty cells (`heightfield_hole_skirt_*`).
+    let holeSkirt: LazyPipeline
+    /// The sheet of a field with empty cells where it needs a fragment function of its own, which
+    /// is the shaded pass alone.
+    var holeSheet: LazyPipeline?
 }
 
 /// What every skirt of one renderer shares: the pick pipeline and the wall index buffers.
 final class HeightfieldSkirtShared {
     /// The skirt's face pick: `heightfield_skirt_pick_vertex` + `heightfield_skirt_pick_fragment`.
     let pickPipeline: LazyPipeline
+    /// The same for the walls and base of a field with empty cells.
+    let holePickPipeline: LazyPipeline
+    /// The base of a whole tile, and of a whole patch, in a field with empty cells
+    /// (`HeightfieldLayout.baseFanIndices`).
+    let tileFan: (buffer: MTLBuffer, count: Int)
+    let patchFan: (buffer: MTLBuffer, count: Int)
     /// `uint16` indices of a tile edge's wall per level (`HeightfieldLayout.skirtWallIndices`).
     let indexBuffers: [MTLBuffer]
     let indexCounts: [Int]
 
     init?(device: MTLDevice, library: MTLLibrary) {
-        pickPipeline = LazyPipeline {
-            RendererSharedSetup.makePipelineState(
-                device: device, label: "pick_heightfield_skirt", library: library,
-                vertexFunction: "heightfield_skirt_pick_vertex",
-                fragmentFunction: "heightfield_skirt_pick_fragment",
-                colorPixelFormat: PickPipelines.colorPixelFormat,
-                depthPixelFormat: PickPipelines.depthPixelFormat)
+        func makePick(label: String, vertex: String) -> LazyPipeline {
+            LazyPipeline {
+                RendererSharedSetup.makePipelineState(
+                    device: device, label: label, library: library, vertexFunction: vertex,
+                    fragmentFunction: "heightfield_skirt_pick_fragment",
+                    colorPixelFormat: PickPipelines.colorPixelFormat,
+                    depthPixelFormat: PickPipelines.depthPixelFormat)
+            }
         }
+        pickPipeline = makePick(
+            label: "pick_heightfield_skirt", vertex: "heightfield_skirt_pick_vertex")
+        holePickPipeline = makePick(
+            label: "pick_heightfield_hole_skirt", vertex: "heightfield_hole_skirt_pick_vertex")
+        func makeFan(cells: Int) -> (buffer: MTLBuffer, count: Int)? {
+            let fan = HeightfieldLayout.baseFanIndices(cells: cells)
+            let buffer = fan.withUnsafeBytes {
+                device.makeBuffer(
+                    bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
+            }
+            return buffer.map { ($0, fan.count) }
+        }
+        guard let tileFan = makeFan(cells: HeightfieldLayout.tileCells),
+            let patchFan = makeFan(cells: HeightfieldLayout.patchCells)
+        else { return nil }
+        self.tileFan = tileFan
+        self.patchFan = patchFan
         var buffers: [MTLBuffer] = []
         var counts: [Int] = []
         for level in 0..<HeightfieldLayout.levelCount {
@@ -138,6 +167,8 @@ enum HeightfieldSkirtCulling {
     /// transform reverses it (`ViewportRenderer.translucentCullOrder`).
     static func farFaceCull(for field: Heightfield, view: HeightfieldView) -> MTLCullMode? {
         guard let skirt = view.skirt, view.clipPlanes.isEmpty else { return nil }
+        // With no base a block with holes is open below, and its inner faces show from there.
+        if !skirt.drawsBase && field.hasEmptyCells { return nil }
         let heights = field.heightRange
         let reach = max(abs(heights.lowerBound), abs(heights.upperBound))
         let halfPrecision = field.precision == .float16
@@ -208,13 +239,13 @@ extension HeightfieldDrawSet {
     /// that draws the sheet and the skirt together, opaque and depth tested (see
     /// `HeightfieldSkirtCulling`); it takes effect only where the frame's plan found it safe.
     func encodeSkirt(
-        encoder: MTLRenderCommandEncoder, pipeline: LazyPipeline, setFragmentParams: Bool,
-        leavesFarFacesUndrawn: Bool = false
+        encoder: MTLRenderCommandEncoder, pipeline: LazyPipeline, holePipeline: LazyPipeline,
+        setFragmentParams: Bool, leavesFarFacesUndrawn: Bool = false
     ) {
         guard plan.skirt != nil, let pipeline = pipeline.value else { return }
         encoder.setRenderPipelineState(pipeline)
         encodeSkirtDraws(
-            encoder: encoder, setFragmentParams: setFragmentParams,
+            encoder: encoder, holePipeline: holePipeline, setFragmentParams: setFragmentParams,
             cull: leavesFarFacesUndrawn ? skirtFarFaceCull : nil)
     }
 
@@ -222,27 +253,31 @@ extension HeightfieldDrawSet {
     ///
     /// The caller has bound the matcap, shadow map and image-based-lighting textures for the sheet.
     func encodeSkirtShaded(
-        encoder: MTLRenderCommandEncoder, pipeline: LazyPipeline, bodyUniforms: BodyUniforms,
-        leavesFarFacesUndrawn: Bool
+        encoder: MTLRenderCommandEncoder, pipeline: HeightfieldPipeline,
+        bodyUniforms: BodyUniforms, leavesFarFacesUndrawn: Bool
     ) {
-        guard let skirt = plan.skirt?.skirt, let pipeline = pipeline.value else { return }
+        guard let skirt = plan.skirt?.skirt, let state = pipeline.skirt.value else { return }
         var skirtUniforms = bodyUniforms
         if let color = skirt.color {
             skirtUniforms.color = SIMD4(color.x, color.y, color.z, bodyUniforms.color.w)
         }
         encoder.setFragmentBytes(&skirtUniforms, length: MemoryLayout<BodyUniforms>.size, index: 2)
-        encoder.setRenderPipelineState(pipeline)
+        encoder.setRenderPipelineState(state)
         encodeSkirtDraws(
-            encoder: encoder, setFragmentParams: true,
+            encoder: encoder, holePipeline: pipeline.holeSkirt, setFragmentParams: true,
             cull: leavesFarFacesUndrawn ? skirtFarFaceCull : nil)
     }
 
     /// One instanced indexed draw per wall edge and level of detail present, then the base quad.
     ///
+    /// A field with empty cells draws the walls of its holed tiles and its base through
+    /// `holePipeline` instead of the base quad.
+    ///
     /// With a `cull` mode the draws leave the far-facing triangles out, and the encoder goes back to
     /// no culling after, which is what the passes that draw a skirt expect.
     private func encodeSkirtDraws(
-        encoder: MTLRenderCommandEncoder, setFragmentParams: Bool, cull: MTLCullMode?
+        encoder: MTLRenderCommandEncoder, holePipeline: LazyPipeline, setFragmentParams: Bool,
+        cull: MTLCullMode?
     ) {
         guard let skirtPlan = plan.skirt, let instances = plan.instanceBuffer else { return }
         if let cull { encoder.setCullMode(cull) }
@@ -257,21 +292,36 @@ extension HeightfieldDrawSet {
                     &drawParams, length: MemoryLayout<HeightfieldDrawParams>.size, index: 3)
             }
         }
-        for (edge, ranges) in skirtPlan.wallRanges.enumerated() {
-            for level in 0..<HeightfieldLayout.levelCount where ranges[level].count > 0 {
-                var drawParams = params
-                drawParams.part = UInt32(edge + 1)
-                drawParams.level = UInt32(level)
-                drawParams.quads = UInt32(HeightfieldLayout.tileCells >> level)
-                drawParams.baseHeight = skirtPlan.skirt.baseHeight
-                bind(&drawParams, instanceOffset: ranges[level].first * stride)
-                encoder.drawIndexedPrimitives(
-                    type: .triangle, indexCount: skirtShared.indexCounts[level],
-                    indexType: .uint16, indexBuffer: skirtShared.indexBuffers[level],
-                    indexBufferOffset: 0, instanceCount: ranges[level].count)
+        // One strip per boundary tile, then one per whole patch of a holed tile on the boundary.
+        func drawWalls(_ edges: [[(first: Int, count: Int)]], cells: Int, indexShift: Int) {
+            for (edge, ranges) in edges.enumerated() {
+                for (level, range) in ranges.enumerated() where range.count > 0 {
+                    var drawParams = params
+                    drawParams.part = UInt32(edge + 1)
+                    drawParams.level = UInt32(level)
+                    drawParams.quads = UInt32(cells >> level)
+                    drawParams.baseHeight = skirtPlan.skirt.baseHeight
+                    bind(&drawParams, instanceOffset: range.first * stride)
+                    let index = level + indexShift
+                    encoder.drawIndexedPrimitives(
+                        type: .triangle, indexCount: skirtShared.indexCounts[index],
+                        indexType: .uint16, indexBuffer: skirtShared.indexBuffers[index],
+                        indexBufferOffset: 0, instanceCount: range.count)
+                }
             }
         }
-        if skirtPlan.drawsBase {
+        drawWalls(skirtPlan.wallRanges, cells: HeightfieldLayout.tileCells, indexShift: 0)
+        if let holes = plan.holes {
+            drawWalls(
+                holes.patchWallRanges, cells: HeightfieldLayout.patchCells,
+                indexShift: HeightfieldLayout.patchShift)
+        }
+        if plan.holes != nil {
+            guard let holePipeline = holePipeline.value else { return }
+            encoder.setRenderPipelineState(holePipeline)
+            encodeHoleSkirtDraws(
+                encoder: encoder, skirtPlan: skirtPlan, setFragmentParams: setFragmentParams)
+        } else if skirtPlan.drawsBase {
             var drawParams = params
             drawParams.part = 5
             drawParams.baseHeight = skirtPlan.skirt.baseHeight

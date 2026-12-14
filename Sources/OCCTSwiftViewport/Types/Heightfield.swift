@@ -50,6 +50,8 @@ public struct HeightfieldRegion: Sendable, Hashable {
 }
 
 /// A pick that landed on a heightfield: the cell and what it held when the pick was decoded.
+///
+/// The cell is never an empty one (``Heightfield/emptyHeight``).
 public struct HeightfieldHit: Sendable, Hashable {
     /// The cell, column `x` and row `y`.
     ///
@@ -114,7 +116,20 @@ public enum HeightfieldPrecision: Sendable, Hashable {
 /// Heights are body-local Z. Cell `(i, j)` occupies `origin + (i, j) * cellSize` to one cell
 /// further; the surface passes through the cell centres, so the drawn mesh spans half a cell
 /// inside that rectangle on every side.
+///
+/// A cell whose height is not finite (``emptyHeight``) holds no surface: a quad of the surface is
+/// drawn only when all four of its cells hold one, so a footprint that is not a rectangle, or a
+/// hole, is a set of cells outside it.
 public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
+
+    /// The height that marks a cell as holding no surface.
+    ///
+    /// Any height that is not finite (NaN, `+infinity` or `-infinity`) does, and this is the one to
+    /// write. Such a cell draws nothing, is not picked or hit by
+    /// ``raycast(origin:direction:maxDistance:)``, and takes no part in ``heightRange``. Open and
+    /// close holes by writing it, or a finite height, with
+    /// ``replace(region:heights:attributes:ids:)``.
+    public static let emptyHeight = Float.nan
 
     /// Entries in the colour ramp (and distinct attribute values).
     public static let rampSize = 256
@@ -161,17 +176,24 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         var attributes: [UInt8]
         var ids: [UInt32]
         var version: UInt64 = 1
-        var log: [(version: UInt64, region: HeightfieldRegion)] = []
+        var log: [(version: UInt64, region: HeightfieldRegion, changesPresence: Bool)] = []
         /// The version of the newest edit trimmed from `log`: the log holds every later edit.
         var logFloor: UInt64 = 0
+        /// The running range of the finite heights: `minHeight > maxHeight` when there are none.
         var minHeight: Float
         var maxHeight: Float
+        /// How many cells hold no surface.
+        var emptyCount: Int
         /// Bumped when `minHeight`/`maxHeight` change, so cached bounds can be invalidated.
         var boundsVersion: UInt64 = 1
         var ramp: [SIMD4<Float>]
         var rampSpace: AuthoredColorSpace = .sRGB
         var rampVersion: UInt64 = 1
         var skirt: HeightfieldSkirt?
+
+        var runningRange: ClosedRange<Float> {
+            minHeight <= maxHeight ? minHeight...maxHeight : 0...0
+        }
     }
 
     private let state: OSAllocatedUnfairLock<State>
@@ -230,9 +252,14 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         self.tracksIDs = tracks
         var lo = Float.infinity
         var hi = -Float.infinity
+        var empty = 0
         for value in heights {
-            lo = min(lo, value)
-            hi = max(hi, value)
+            if value.isFinite {
+                lo = min(lo, value)
+                hi = max(hi, value)
+            } else {
+                empty += 1
+            }
         }
         var ramp = [SIMD4<Float>](repeating: SIMD4(1, 1, 1, 1), count: Self.rampSize)
         for i in 1..<Self.rampSize {
@@ -246,7 +273,7 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 heights: heights,
                 attributes: attributes ?? [UInt8](repeating: 0, count: count),
                 ids: tracks ? (ids ?? [UInt32](repeating: 0, count: count)) : [],
-                minHeight: lo, maxHeight: hi, ramp: ramp, skirt: skirt))
+                minHeight: lo, maxHeight: hi, emptyCount: empty, ramp: ramp, skirt: skirt))
     }
 
     private static func validate(width: Int, height: Int, cellSize: SIMD2<Float>) throws {
@@ -271,25 +298,30 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
     /// The lowest and highest height the field has held since it was created or
     /// ``recomputeHeightRange()`` last ran.
     ///
+    /// Only finite heights count, so empty cells do not widen it; a field that has never held a
+    /// surface reports `0...0`.
+    ///
     /// A running range: it grows with every edit and never shrinks, so after an edit that lowers
     /// the surface it can exceed the true extremes. That only loosens ``localBounds`` (a larger
     /// camera fit, a slightly conservative tile cull), never the picture or a pick. Call
     /// ``recomputeHeightRange()`` to make it exact when the slack matters.
     public var heightRange: ClosedRange<Float> {
-        state.withLock { $0.minHeight...$0.maxHeight }
+        state.withLock { $0.runningRange }
     }
 
     /// Bumped whenever ``localBounds`` changes, so a cached bounding box is stale when it changes.
     ///
-    /// That is when ``heightRange`` changes, and when a ``skirt`` is added, removed or given a new
-    /// ``HeightfieldSkirt/baseHeight``.
+    /// That is when ``heightRange`` changes, when a ``skirt`` is added, removed or given a new
+    /// ``HeightfieldSkirt/baseHeight``, and when the last cell with a surface is emptied or the
+    /// first one is filled.
     public var boundsVersion: UInt64 { state.withLock { $0.boundsVersion } }
 
     /// The body-local box of the surface: the field's footprint by ``heightRange``.
     ///
-    /// With a ``skirt`` the box reaches down to its base height.
+    /// With a ``skirt`` the box reaches down to its base height. The footprint is the whole grid,
+    /// empty cells included; the height is that of ``heightRange``.
     public var localBounds: BoundingBox {
-        let (range, skirt) = state.withLock { ($0.minHeight...$0.maxHeight, $0.skirt) }
+        let (range, skirt) = state.withLock { ($0.runningRange, $0.skirt) }
         let lower = skirt.map { min(range.lowerBound, $0.baseHeight) } ?? range.lowerBound
         let upper = skirt.map { max(range.upperBound, $0.baseHeight) } ?? range.upperBound
         return BoundingBox(
@@ -404,9 +436,16 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         let stride = region.width
         let fieldWidth = width
         let tracks = tracksIDs
+        let cellCount = width * height
         state.withLock { s in
             var lo = s.minHeight
             var hi = s.maxHeight
+            // An old height is only read where the new one could change whether the cell holds a
+            // surface: when the field had an empty cell, or the new one is empty.
+            let hadEmpty = s.emptyCount > 0
+            let wasAllEmpty = s.emptyCount == cellCount
+            var emptyChange = 0
+            var changesPresence = false
             for row in 0..<clipped.height {
                 let src = (clipped.y - region.y + row) * stride + (clipped.x - region.x)
                 let dst = (clipped.y + row) * fieldWidth + clipped.x
@@ -414,9 +453,16 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                     s.heights.withUnsafeMutableBufferPointer { m in
                         for i in 0..<clipped.width {
                             let v = h[src + i]
+                            let isFinite = v.isFinite
+                            if !isFinite || hadEmpty, isFinite != m[dst + i].isFinite {
+                                changesPresence = true
+                                emptyChange += isFinite ? -1 : 1
+                            }
                             m[dst + i] = v
-                            lo = min(lo, v)
-                            hi = max(hi, v)
+                            if isFinite {
+                                lo = min(lo, v)
+                                hi = max(hi, v)
+                            }
                         }
                     }
                 }
@@ -437,11 +483,14 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                     }
                 }
             }
-            if lo < s.minHeight || hi > s.maxHeight { s.boundsVersion &+= 1 }
+            s.emptyCount += emptyChange
+            if lo < s.minHeight || hi > s.maxHeight || wasAllEmpty != (s.emptyCount == cellCount) {
+                s.boundsVersion &+= 1
+            }
             s.minHeight = lo
             s.maxHeight = hi
             s.version &+= 1
-            s.log.append((s.version, clipped))
+            s.log.append((s.version, clipped, changesPresence))
             if s.log.count > Self.logCapacity * 2 {
                 s.logFloor = s.log[Self.logCapacity - 1].version
                 s.log.removeFirst(Self.logCapacity)
@@ -457,7 +506,7 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         state.withLock { s in
             var lo = Float.infinity
             var hi = -Float.infinity
-            for v in s.heights {
+            for v in s.heights where v.isFinite {
                 lo = min(lo, v)
                 hi = max(hi, v)
             }
@@ -472,8 +521,9 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
     /// The first hit of a body-local ray on the full-resolution surface, by walking the grid.
     ///
     /// Walks the quads the ray's XY projection crosses (Amanatides and Woo), skipping a quad whose
-    /// corner heights the ray passes clear of, and tests the two triangles the renderer draws per
-    /// quad. Exact at any level of detail, so it can refine a GPU pick. `direction` need not be
+    /// corner heights the ray passes clear of, or one with an empty cell at a corner, and tests the
+    /// two triangles the renderer draws per quad. Exact at any level of detail, so it can refine a
+    /// GPU pick. `direction` need not be
     /// unit length; the distance is in its units. The cost is one step per quad crossed, so a ray
     /// across a 2000-cell field is a few thousand steps.
     ///
@@ -542,7 +592,8 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 let bottom = min(min(h00, h10), min(h01, h11))
                 let zIn = o.z + d.z * tIn
                 let zOut = o.z + d.z * tOut
-                if min(zIn, zOut) <= top + 1e-4 && max(zIn, zOut) >= bottom - 1e-4 {
+                let drawn = h00.isFinite && h10.isFinite && h01.isFinite && h11.isFinite
+                if drawn && min(zIn, zOut) <= top + 1e-4 && max(zIn, zOut) >= bottom - 1e-4 {
                     let x0 = lo.x + Float(qx) * cs.x
                     let y0 = lo.y + Float(qy) * cs.y
                     let p00 = SIMD3(x0, y0, h00)
@@ -581,7 +632,11 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
 
     // MARK: - Body content
 
-    var contentBounds: BoundingBox? { localBounds }
+    /// `nil` when no cell holds a surface.
+    var contentBounds: BoundingBox? {
+        let cellCount = width * height
+        return state.withLock { $0.emptyCount == cellCount } ? nil : localBounds
+    }
 
     // MARK: - Renderer access
 
@@ -592,14 +647,52 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
         case full
     }
 
+    /// The edits since a version, and what a renderer needs to know to apply them.
+    struct PendingChanges {
+        var version: UInt64
+        var changes: Changes
+        var rampVersion: UInt64
+        /// The regions of `changes` in which a cell gained or lost its surface.
+        var presenceRegions: [HeightfieldRegion]
+        /// How many cells hold no surface now.
+        var emptyCount: Int
+    }
+
     /// The edits after version `seen`, or `.full` when the log no longer reaches back to it.
-    func changes(since seen: UInt64) -> (version: UInt64, changes: Changes, rampVersion: UInt64) {
-        state.withLock { s in
-            if seen == s.version { return (s.version, .none, s.rampVersion) }
-            // Never drawn, or the edits since `seen` were trimmed from the log.
-            guard seen > 0, seen >= s.logFloor else { return (s.version, .full, s.rampVersion) }
-            let regions = s.log.filter { $0.version > seen }.map(\.region)
-            return (s.version, regions.isEmpty ? .none : .regions(regions), s.rampVersion)
+    func changes(since seen: UInt64) -> PendingChanges {
+        state.withLock { Self.pending(since: seen, in: $0) }
+    }
+
+    private static func pending(since seen: UInt64, in s: State) -> PendingChanges {
+        var result = PendingChanges(
+            version: s.version, changes: .none, rampVersion: s.rampVersion, presenceRegions: [],
+            emptyCount: s.emptyCount)
+        if seen == s.version { return result }
+        // Never drawn, or the edits since `seen` were trimmed from the log.
+        guard seen > 0, seen >= s.logFloor else {
+            result.changes = .full
+            return result
+        }
+        var regions: [HeightfieldRegion] = []
+        for entry in s.log where entry.version > seen {
+            regions.append(entry.region)
+            if entry.changesPresence { result.presenceRegions.append(entry.region) }
+        }
+        if !regions.isEmpty { result.changes = .regions(regions) }
+        return result
+    }
+
+    /// Runs `body` over the edits after `seen` and the CPU mirrors, under one lock, so the data
+    /// `body` reads is the data those edits left.
+    func withChanges<R>(
+        since seen: UInt64,
+        _ body: (PendingChanges, UnsafeBufferPointer<Float>, UnsafeBufferPointer<UInt8>) -> R
+    ) -> R {
+        state.withLockUnchecked { s in
+            let pending = Self.pending(since: seen, in: s)
+            return s.heights.withUnsafeBufferPointer { h in
+                s.attributes.withUnsafeBufferPointer { a in body(pending, h, a) }
+            }
         }
     }
 
@@ -613,6 +706,9 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
             }
         }
     }
+
+    /// Whether any cell holds no surface.
+    var hasEmptyCells: Bool { state.withLock { $0.emptyCount > 0 } }
 
     /// The ramp, its colour space and its version, as the renderer uploads them.
     func rampSnapshot() -> (ramp: [SIMD4<Float>], space: AuthoredColorSpace, version: UInt64) {

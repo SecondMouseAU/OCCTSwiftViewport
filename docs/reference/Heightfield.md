@@ -14,12 +14,13 @@ Entry points: build a [`Heightfield`](#heightfield-1), attach it with
 [`ViewportBody.heightfield`](#viewportbodyheightfield), change it with
 [`replace(region:heights:attributes:ids:)`](#replaceregionheightsattributesids), and read a pick
 from [`PickResult.heightfield`](#pickresultheightfield). To make the surface read as the top of a
-solid block, give it a [`HeightfieldSkirt`](#heightfieldskirt).
+solid block, give it a [`HeightfieldSkirt`](#heightfieldskirt). For a footprint that is not a full
+rectangle, leave cells [empty](#empty-cells).
 
 ## Topics
 - [Heightfield](#heightfield-1) · [HeightfieldRegion](#heightfieldregion) · [HeightfieldHit](#heightfieldhit) · [HeightfieldPrecision](#heightfieldprecision) · [HeightfieldSkirt](#heightfieldskirt) · [HeightfieldPart](#heightfieldpart) · [HeightfieldError](#heightfielderror)
 - [ViewportBody.heightfield](#viewportbodyheightfield) · [PickResult.heightfield](#pickresultheightfield) · [heightfieldMeshCellPixels](#heightfieldmeshcellpixels) · [heightfieldLatticePixels](#heightfieldlatticepixels) · [ViewportController.refinePick](#viewportcontrollerrefinepick)
-- [How it is drawn](#how-it-is-drawn) · [The skirt](#the-skirt) · [The wireframe lattice](#the-wireframe-lattice) · [Trade-offs](#trade-offs) · [Limits](#limits-and-failure) · [What is supported](#what-is-supported) · [Cost](#cost)
+- [How it is drawn](#how-it-is-drawn) · [The skirt](#the-skirt) · [Empty cells](#empty-cells) · [The wireframe lattice](#the-wireframe-lattice) · [Trade-offs](#trade-offs) · [Limits](#limits-and-failure) · [What is supported](#what-is-supported) · [Cost](#cost)
 
 ---
 
@@ -71,6 +72,7 @@ Row-major arrays, row 0 first. `attributes` and `ids` default to 0; passing `ids
 | `meshCellPixelsRange` | `1...32` |
 | `defaultLatticePixels` | 16 |
 | `latticePixelsRange` | `1...256` |
+| `emptyHeight` | `Float.nan`: the height of a cell with [no surface](#empty-cells). |
 
 #### `static let maximumDimension`
 
@@ -88,7 +90,7 @@ larger field throws at creation, never at draw time. Memory is the other limit; 
 | `precision` | GPU storage precision of the heights. The CPU mirror is always 32-bit. |
 | `tracksIDs` | Whether the field keeps an id per cell. |
 | `version` | Incremented by every `replace`, ramp change and change of `skirt`. |
-| `heightRange` | The lowest and highest height held; see [the running range](#heightrange-and-recomputeheightrange). |
+| `heightRange` | The lowest and highest height held, [empty cells](#empty-cells) apart; see [the running range](#heightrange-and-recomputeheightrange). |
 | `boundsVersion` | Bumped whenever `localBounds` changes: when `heightRange` does, and when `skirt` is added, removed or given another `baseHeight`. |
 | `localBounds` | Footprint by `heightRange` (and, with a `skirt`, down or up to its `baseHeight`), in body space. |
 | `skirt` | The [side walls and base](#heightfieldskirt) drawn around the field; `nil` (the default) is the sheet alone. Settable at any time. |
@@ -130,7 +132,9 @@ build, a 130 x 120 region takes about 21 microseconds; 200 of them (3.1 million 
 
 ### `heightRange` and `recomputeHeightRange()`
 
-`heightRange` is a **running** range: it grows with every edit and never shrinks on its own. After an
+`heightRange` is over the cells that hold a surface ([empty cells](#empty-cells) are left out; `0...0`
+while the field has never held one). It is a **running** range: it grows with every edit and never
+shrinks on its own. After an
 edit that lowers the surface it can exceed the true extremes, so `localBounds` (the camera fit, the
 clip-plane fit, tile culling, the ray march's early-out) is slightly conservative. It never changes
 the picture or a pick. Tracking exact extremes under region edits would cost a rescan of every
@@ -147,7 +151,8 @@ so they re-measure.
 func sample(x: Int, y: Int) -> (height: Float, attribute: UInt8, id: UInt32?)?
 ```
 
-The cell's current contents from the CPU mirror, or `nil` outside the field.
+The cell's current contents from the CPU mirror, or `nil` outside the field. An
+[empty cell](#empty-cells) is inside the field: its `height` is the non-finite value written.
 
 ### `cell(atLocal:)`
 
@@ -168,7 +173,8 @@ The first hit of a **body-local** ray on the full-resolution surface. It walks t
 projection crosses (Amanatides and Woo), skips a quad whose corner heights the ray passes clear of,
 and tests the two triangles the renderer draws per quad. It is exact at any level of detail, one
 step per quad crossed (about 75 microseconds for a grazing ray across 2,000 cells in a debug build),
-and it matches a brute-force test of every quad. `direction` need not be unit length; the distance
+and it matches a brute-force test of every quad. It passes through the quads an
+[empty cell](#empty-cells) takes away. `direction` need not be unit length; the distance
 is in its units. `SceneRaycast` uses it for a heightfield body, so the dynamic pivot and
 focus-on-point work on one. It is the sheet alone, and unchanged by the skirt. For a field with a
 [skirt](#heightfieldskirt) `SceneRaycast` uses an internal ray test that also hits the walls and the
@@ -187,7 +193,8 @@ use it when the pick landed on a wall or the base, and this method when it lande
 
 `public struct HeightfieldHit: Sendable, Hashable`
 
-The cell a pick landed on and what it held when the pick was decoded: `cell` (`SIMD2<Int>`),
+The cell a pick landed on and what it held when the pick was decoded (never an
+[empty cell](#empty-cells)): `cell` (`SIMD2<Int>`),
 `cellIndex` (`y * width + x`, also `PickResult.triangleIndex`), `height`, `attribute` and `id`
 (`UInt32?`, `nil` unless the field tracks ids), and `part` ([`HeightfieldPart`](#heightfieldpart): the
 sheet, a skirt wall or the skirt's base; `.top` for a field with no skirt). For a wall pick `cell` is
@@ -208,7 +215,8 @@ The side walls and base that make a field read as the top of a **solid block** (
 from each of the field's four edges, from the edge cells' heights down to `baseHeight`, and the base
 closes the underside. It is off by default, set on the field (`Heightfield.skirt`, or the `skirt:`
 parameter of either `init`), and a field without one draws, shadows and picks exactly as it did
-before the skirt existed.
+before the skirt existed. With [empty cells](#empty-cells) a wall also hangs round every edge of the
+drawn surface and the base lies under the drawn surface only.
 
 ```swift
 public var baseHeight: Float          // body-local Z the walls reach down to and the base lies at
@@ -423,7 +431,7 @@ consequences are the point of the design:
   sheet's `(n + 1)^2`, and the base is 6.
 
 The base is one quad over the sheet's footprint (cell centre to cell centre), at `baseHeight`, wound to
-face down.
+face down. A field with [empty cells](#empty-cells) builds its walls and base differently.
 
 **Why separate entry points.** The skirt has its own vertex functions and its own shaded and pick fragment
 functions; the sheet's functions are not branched on a flag. A branch added to the lattice shader moved
@@ -501,6 +509,10 @@ the matrices it plans with:
 | The base is below the lowest height of the sheet by more than a thousandth of the field's longer side (more than that plus what half precision loses, for `.float16`, and for `.float16` heights within &plusmn;65,000). | A base above the sheet is a lid that shows from outside, and one that close can win a depth test against the sheet. The margin is a conservative figure, not derived from the depth buffer's precision; if it is too small the worst case is culling a base that was z-fighting with the sheet. |
 | The draw is the opaque pass over the sheet. | A translucent block (`opacity < 1`, `.xray`) shows its inner faces through the near ones and is drawn far-facing first as before. The overlay layer draws with always-pass depth, so draw order is what shows and the base, drawn after the sheet, would be on top of it. `.wireframe` draws no skirt. |
 
+With `drawsBase: false` the block is open underneath. A field with [empty cells](#empty-cells) and no
+base is therefore never culled. A field with none still is, which loses the inner faces from a camera
+below the block: a defect older than empty cells.
+
 The shadow pass and the pick pass draw every triangle, and so does the selection mask. The shadow pass
 does not cull at all (#209: a sheet casts a shadow whichever way it faces, and a mirroring transform
 reverses the winding), and the argument above would need the light's near plane tested as the camera's
@@ -576,6 +588,100 @@ samples, which repeat exactly.
 - **The shadow pass and the pick pass are unchanged.** The shadow pass already does not cull (#209) and
   its near plane is the light's; the pick pass is where a missed stamp would change a result, not a
   pixel, and neither was measured.
+
+## Empty cells
+
+A field need not fill its rectangle (#298). A cell whose height is **not finite** holds no surface:
+write [`Heightfield.emptyHeight`](#static-values) (`Float.nan`; an infinity means the same) through
+either `init` or [`replace`](#replaceregionheightsattributesids), and write a number there to put the
+surface back.
+
+```swift
+// A disc of stock in a square grid.
+var heights = [Float](repeating: Heightfield.emptyHeight, count: 512 * 512)
+for y in 0..<512 {
+    for x in 0..<512 where simd_length(SIMD2(Float(x), Float(y)) - 255.5) <= 256 {
+        heights[y * 512 + x] = 20
+    }
+}
+let field = try Heightfield(width: 512, height: 512, heights: heights,
+                            skirt: HeightfieldSkirt(baseHeight: 0))
+
+// Later, cut a hole through it.
+let hole = HeightfieldRegion(x: 200, y: 200, width: 40, height: 40)
+field.replace(region: hole,
+              heights: [Float](repeating: Heightfield.emptyHeight, count: hole.cellCount))
+```
+
+**Why a reserved height and not a mask.** Every `replace` already passes heights, so holes open and
+close with the call that exists, one value per cell, with no second channel that could disagree with
+the first (a cell marked present with no height, or the reverse) and no extra memory. A non-finite
+height had no meaning before: it spoiled `heightRange` and drew garbage.
+
+**What is drawn.** The surface passes through cell centres, and a quad of it (between four
+neighbouring centres) is drawn when **all four** cells hold a surface. So an empty cell is treated as a
+cell outside the field is, and a rectangle of present cells draws, picks and ray-casts as a field of
+that size would. It follows that:
+
+- one empty cell opens a hole **two cells across** (the four quads that touch its centre), and a hole of
+  `n` empty cells in a row is `n + 1` cells across;
+- a strip or an island of present cells **one cell wide draws nothing**, since no quad has four present
+  corners. Make a feature that must be seen at least two cells wide.
+
+**Every consumer.**
+
+| Consumer | With empty cells |
+|----------|------------------|
+| Shaded, flat, unlit, x-ray, translucent | The quads with an empty corner are not drawn. A cell beside a hole takes its normal from the sides that hold a surface, as a cell on the field's edge does. |
+| Shadows, SSAO and silhouette depth, selection mask | The same triangles, so light falls through a hole and the outline goes round it. |
+| GPU pick, region picks | Nothing is picked in a hole (whatever is behind it is). A pick never returns an empty cell, also when the cell was emptied after the picked frame was drawn. |
+| `raycast`, `SceneRaycast`, pivot, `refinePick`, tap-to-measure | The ray passes through a hole, and with a skirt hits its walls. |
+| Skirt walls | Round every edge of the drawn surface, holes included. |
+| Skirt base | Under the drawn quads only, so a hole goes through the block. |
+| Min pyramid | An empty cell is stored as `+infinity`, which a minimum passes over. |
+| Levels of detail | See below. |
+| Lattice (`.wireframe`, `.shadedWithEdges`) | On the drawn surface only, at the tile's spacing. The edge of a hole has no line of its own (as a mesh's opening would), so in `.wireframe`, where the lines are coarser than a small hole, the hole shows only as far as lines pass it. One difference from a tile with no hole: with a spacing of 128 cells or more, the half of a line that lies beyond a tile's high border is left out in the tiles drawn as patches, so such a line is half as wide there. |
+| Height range, bounds | Over the present cells. A field with none has no bounds (`ViewportBody.boundingBox` is `nil`). The XY extent of `localBounds` is still the whole grid. |
+
+**Levels of detail.** A coarse level would span a hole with one quad, or drop surface whole. So a draw
+tile (64 x 64 quads) with an empty cell among its vertices is drawn as sixty-four **patches** of 8 x 8
+cells: a patch with an empty cell is **level 0 at every distance**, in every pass, whatever
+`heightfieldMeshCellPixels` says, and a patch without one keeps the tile's level. No level bridges a
+hole and none loses a narrow one: where a hole is, the surface round it is the full-resolution one at
+any zoom. A patch is one quad at level 3, so tiles with holes, and their eight neighbours, go no coarser
+than 3 (where the field would otherwise reach 6 far away). Tiles further off are unaffected. The price
+is in [Cost of empty cells](#cost-of-empty-cells).
+
+Patches meet each other and whole tiles as tiles meet: the finer side's edge vertices are moved onto the
+coarser side's edge. That is a T-junction, and the rasteriser can leave a single pixel open on one. A
+field without holes has the same at its tile seams; with holes there is more seam. On rough terrain seen
+from below with a hole in every other patch, a 768 x 768 frame showed up to a dozen such pixels. A seam
+whose two sides did not match would show tens of thousands, which is what
+`HeightfieldEmptyCellRenderingTests` would see.
+
+**How it is drawn.** A patch with no empty cell is instanced by level with the whole tiles' level index
+buffers (a patch at level L has the quads of a tile at level L + 3) and the sheet's own vertex
+functions. A patch with one has a `uint16` triangle list of its drawn quads over its 9 x 9 vertices,
+drawn with the same vertex functions, one draw each, and a list of one-cell wall edges, drawn by entry
+points of their own (`heightfield_hole_skirt_*`). Whole patches and tiles on the field's edge hang the
+ordinary wall strips. The base under a holed patch is its own triangle list with the front face flipped;
+under the whole tiles and patches of such a field it is a fan with a vertex at every border cell, so it
+meets the base beside it without a crack. A patch's buffers are rebuilt on the CPU when a cell of it
+gains or loses its surface; an edit that only moves heights rebuilds nothing. The shaded pass takes
+`heightfield_hole_fragment`, which reads the same four heights as the sheet's and looks further only
+where one of them is empty.
+
+**A field with no empty cell** builds none of this and takes the path it took before: the frames and
+pick maps of the scenes of `HeightfieldHoleFreeHashTests` and `HeightfieldSkirtDefaultOffHashTests`
+hash identically on the commit before empty cells and on the one that added them.
+
+**Alternatives rejected.** Discarding fragments over empty cells aliases at the edge and puts a test in
+every fragment. Culling empty vertices with a non-finite position relies on the rasteriser. Coarse
+levels that skip the quads touching a hole grow the hole with distance and lose narrow surfaces (with
+scattered empty cells the surface would dissolve), and walls between two levels round a hole need their
+own seam rules. Drawing the whole 64 x 64 tile at level 0 was built first and was too slow (27 ms of
+GPU for a disc footprint on a 2000 x 2000 grid, against 2.8 ms for the rectangle); patches of 16 cells
+took 16 ms and patches of 8 take 7.
 
 ## The wireframe lattice
 
@@ -717,6 +823,8 @@ and the sheet would not meet: the failure the design avoids.
   `Heightfield`, error level) and does not draw that field. It does not retry every frame, and it
   never half-draws.
 - `.float16` falls back to `.float32` where the platform has no half floats.
+- A field with [empty cells](#empty-cells) adds GPU buffers for each patch with one: under 5 KB a patch,
+  and no more than the edges of its holes need. See [Cost of empty cells](#cost-of-empty-cells).
 
 ## What is supported
 
@@ -727,6 +835,7 @@ and the sheet would not meet: the failure the design avoids.
 | `.wireframe` | A **lattice** on the displaced surface, see-through, in the body's colour with the edge configuration's width and dash; the surface itself is not drawn. The lines are picked (the cell under the pixel), the gaps are not, unless `PickingConfiguration.followsDisplayMode` is off, which picks the whole surface. See [the wireframe lattice](#the-wireframe-lattice). |
 | Translucency (`opacity < 1`, `.xray`) | Drawn in the sorted transparent pass with no depth writes, depth-sorted with translucent meshes by world-bounds centre. A single sheet needs no cull order; a field with a [skirt](#the-skirt) is drawn far-facing parts first, as a translucent mesh is. |
 | Skirt | Optional side walls and base, drawn, shadowed, clipped, outlined, translucent and picked wherever the sheet is, and not in `.wireframe`. See [The skirt](#the-skirt). |
+| Empty cells | Holes and footprints that are not rectangles, in every mode and pass above. See [Empty cells](#empty-cells). |
 | Shadows | Casts shadows. The shadow plan is separate from the camera's: it keeps tiles outside the view whose shadow can fall into it, and culls the rest. |
 | SSAO, silhouettes | The field writes the depth prepass (not when translucent, as for meshes). |
 | Section planes | Clipped per fragment, and tiles wholly behind a plane are culled. |
@@ -757,6 +866,36 @@ the Rendering page).
 CPU encode of a whole frame, plan included, is about 0.13 ms; `replace` x 200 is 2.6 to 4.2 ms on the
 caller's thread. The benchmark is `HeightfieldPerformanceTests`, off by default:
 `VIEWPORT_HEIGHTFIELD_PERF=1 swift test -c release -Xswiftc -enable-testing --filter HeightfieldPerformanceTests`.
+
+### Cost of empty cells
+
+The setup of the table above, without shadows: a whole 2000 x 2000 field and the same field with cells
+emptied, rendered alternately, frame by frame (`HeightfieldPerformanceTests/emptyCellsCost`). CPU is the
+time to encode a frame, its plan included.
+
+| Footprint | Patches with an empty cell | GPU ms, MSAA 4: whole, with holes | GPU ms, MSAA 1: whole, with holes | CPU ms, MSAA 4: whole, with holes |
+|-----------|---------------------------:|----------------------------------:|----------------------------------:|----------------------------------:|
+| One 50 x 50 hole | 28 | 2.6, 3.0 | 1.3, 1.4 | 0.2, 0.2 |
+| Disc of radius 1,000 cells | 906 | 2.6, 6.9 | 1.3, 1.4 | 0.2, 1.2 |
+| One empty cell in every 64 x 64 tile (961 holes) | 3,844 | 2.7, 30 | 1.3, 3.3 | 0.3, 2.3 |
+
+- **The GPU cost is multisampling over sub-pixel triangles.** At this view a cell is about 0.6 pixels,
+  so the level-0 patches round a hole are triangles smaller than a pixel. At one sample most cover no
+  sample point and cost next to nothing; at four samples they are shaded. It is proportional to the
+  **length of the holes' edges** in cells, and it falls as the view comes closer, where level 0 is what
+  the field would be drawn at anyway. A skirt adds walls along the same edges and under 1 ms of GPU
+  time, and takes the CPU to 2.0 ms for the disc and 6.6 ms in the worst row.
+- **The CPU cost is one to three draws per patch with an empty cell**, plus the plan of the patches.
+- **Memory:** 0.3 MB of patch buffers for the disc, 2.8 MB in the worst row.
+- **An edit** costs what it did: opening a 130 x 120 block took 0.4 to 1.3 ms of CPU in the next frame
+  across the three rows, filling it 0.1 to 0.4 ms.
+- **What to do if it is too much:** make the holes' edges shorter (one large hole costs less than many
+  small ones), or use one sample (`ViewportConfiguration.msaaSampleCount`). Letting holes coarsen with
+  distance would remove the cost and was not built, because a hole would then change size with the
+  zoom.
+
+These are M4 figures taken with other GPU work on the machine; they are **not measured on an iPad or an
+iPhone**.
 
 ### Cost of the skirt
 

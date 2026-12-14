@@ -200,17 +200,27 @@ struct HeightfieldPipelines {
                     colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
                     stencilPixelFormat: depthFormat, sampleCount: sampleCount, blending: blending)
             else { return nil }
-            return HeightfieldPipeline(
-                sheet: sheet,
-                skirt: LazyPipeline {
+            // The skirt and the pipelines of a field with empty cells, built on first use.
+            func onDemand(_ name: String, vertex: String, fragment: String) -> LazyPipeline {
+                LazyPipeline {
                     RendererSharedSetup.makePipelineState(
-                        device: device, label: "heightfield_skirt_\(suffix)", library: library,
-                        vertexFunction: "heightfield_skirt_vertex",
-                        fragmentFunction: "heightfield_skirt_fragment",
+                        device: device, label: "heightfield_\(name)_\(suffix)", library: library,
+                        vertexFunction: vertex, fragmentFunction: fragment,
                         colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
                         stencilPixelFormat: depthFormat, sampleCount: sampleCount,
                         blending: blending)
-                })
+                }
+            }
+            return HeightfieldPipeline(
+                sheet: sheet,
+                skirt: onDemand(
+                    "skirt", vertex: "heightfield_skirt_vertex",
+                    fragment: "heightfield_skirt_fragment"),
+                holeSkirt: onDemand(
+                    "hole_skirt", vertex: "heightfield_hole_skirt_vertex",
+                    fragment: "heightfield_skirt_fragment"),
+                holeSheet: onDemand(
+                    "hole", vertex: "heightfield_vertex", fragment: "heightfield_hole_fragment"))
         }
         guard let shaded = surface(.disabled, suffix: "shaded"),
             let translucent = surface(.sourceOver, suffix: "translucent")
@@ -282,6 +292,8 @@ struct HeightfieldDrawPlan {
     var levelHistogram: [Int]
     /// The skirt's walls and base for this frame; `nil` for a field with no skirt.
     var skirt: HeightfieldSkirtPlan?
+    /// The tiles with empty cells; `nil` for a field with none.
+    var holes: HeightfieldHolePlan?
     /// Holds `instanceBuffer` out of its pool while this plan may still be drawn from.
     var lease: FrameBufferLease?
     var tileCount: Int { levelHistogram.reduce(0, +) }
@@ -307,6 +319,11 @@ struct HeightfieldTileLevels {
     let worldCell: Float
     /// The skirt the tiles were planned with (`HeightfieldView.skirt`).
     var skirt: HeightfieldSkirt?
+    /// The tiles with empty cells, which are planned at level 0; `nil` for a field with none.
+    var holes: HeightfieldHoles?
+
+    /// Whether tile `index` has an empty cell.
+    func isHoley(_ index: Int) -> Bool { holes?.isHoleyTile[index] ?? false }
 }
 
 /// Everything the encoders need to draw one planned heightfield, as plain values.
@@ -341,7 +358,10 @@ struct HeightfieldDrawSet {
         uniforms: inout Uniforms, bodyUniforms: inout BodyUniforms,
         leavesSkirtFarFacesUndrawn: Bool = false
     ) {
-        encoder.setRenderPipelineState(pipeline.sheet)
+        // With empty cells the normal at a cell beside one must not read it, which is a fragment
+        // function of its own.
+        encoder.setRenderPipelineState(
+            (plan.holes == nil ? nil : pipeline.holeSheet?.value) ?? pipeline.sheet)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
         encoder.setFragmentBytes(&bodyUniforms, length: MemoryLayout<BodyUniforms>.size, index: 2)
@@ -351,7 +371,7 @@ struct HeightfieldDrawSet {
         encoder.setFragmentBuffer(ramp, offset: 0, index: 4)
         encodeDraws(encoder: encoder, setFragmentParams: true)
         encodeSkirtShaded(
-            encoder: encoder, pipeline: pipeline.skirt, bodyUniforms: bodyUniforms,
+            encoder: encoder, pipeline: pipeline, bodyUniforms: bodyUniforms,
             leavesFarFacesUndrawn: leavesSkirtFarFacesUndrawn)
     }
 
@@ -369,7 +389,8 @@ struct HeightfieldDrawSet {
         encoder.setVertexTexture(heights, index: 0)
         encodeDraws(encoder: encoder, setFragmentParams: true)
         encodeSkirt(
-            encoder: encoder, pipeline: skirtShared.pickPipeline, setFragmentParams: true)
+            encoder: encoder, pipeline: skirtShared.pickPipeline,
+            holePipeline: skirtShared.holePickPipeline, setFragmentParams: true)
     }
 
     /// Draws every planned tile into the shadow map with the shadow pipeline.
@@ -384,7 +405,9 @@ struct HeightfieldDrawSet {
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<ShadowUniformsSwift>.size, index: 1)
         encoder.setVertexTexture(heights, index: 0)
         encodeDraws(encoder: encoder, setFragmentParams: false)
-        encodeSkirt(encoder: encoder, pipeline: pipeline.skirt, setFragmentParams: false)
+        encodeSkirt(
+            encoder: encoder, pipeline: pipeline.skirt, holePipeline: pipeline.holeSkirt,
+            setFragmentParams: false)
     }
 
     /// Draws every planned tile into the SSAO and silhouette depth target.
@@ -401,8 +424,8 @@ struct HeightfieldDrawSet {
         encoder.setVertexTexture(heights, index: 0)
         encodeDraws(encoder: encoder, setFragmentParams: false)
         encodeSkirt(
-            encoder: encoder, pipeline: pipeline.skirt, setFragmentParams: false,
-            leavesFarFacesUndrawn: leavesSkirtFarFacesUndrawn)
+            encoder: encoder, pipeline: pipeline.skirt, holePipeline: pipeline.holeSkirt,
+            setFragmentParams: false, leavesFarFacesUndrawn: leavesSkirtFarFacesUndrawn)
     }
 
     /// Issues one instanced indexed draw per level of detail present, with the vertex stage's
@@ -427,6 +450,7 @@ struct HeightfieldDrawSet {
                 indexBuffer: indexBuffers[level], indexBufferOffset: 0,
                 instanceCount: plan.ranges[level].count)
         }
+        encodeHoleDraws(encoder: encoder, setFragmentParams: setFragmentParams)
     }
 }
 
@@ -513,8 +537,9 @@ final class HeightfieldRenderCache {
         if let shadowPipeline { return shadowPipeline }
         shadowPipeline = makePipeline(
             label: "heightfield_shadow", vertex: "heightfield_shadow_vertex",
-            skirtVertex: "heightfield_skirt_shadow_vertex", fragment: "shadow_clip_fragment",
-            depthPixelFormat: .depth32Float)
+            skirtVertex: "heightfield_skirt_shadow_vertex",
+            holeSkirtVertex: "heightfield_hole_skirt_shadow_vertex",
+            fragment: "shadow_clip_fragment", depthPixelFormat: .depth32Float)
         return shadowPipeline
     }
 
@@ -523,8 +548,9 @@ final class HeightfieldRenderCache {
         if let depthPipeline { return depthPipeline }
         depthPipeline = makePipeline(
             label: "heightfield_depth", vertex: "heightfield_depth_vertex",
-            skirtVertex: "heightfield_skirt_depth_vertex", fragment: "depth_only_clip_fragment",
-            depthPixelFormat: .depth32Float)
+            skirtVertex: "heightfield_skirt_depth_vertex",
+            holeSkirtVertex: "heightfield_hole_skirt_depth_vertex",
+            fragment: "depth_only_clip_fragment", depthPixelFormat: .depth32Float)
         return depthPipeline
     }
 
@@ -534,7 +560,9 @@ final class HeightfieldRenderCache {
         if let selectionMaskPipeline { return selectionMaskPipeline }
         selectionMaskPipeline = makePipeline(
             label: "heightfield_selection_mask", vertex: "heightfield_depth_vertex",
-            skirtVertex: "heightfield_skirt_depth_vertex", fragment: "selection_mask_fragment",
+            skirtVertex: "heightfield_skirt_depth_vertex",
+            holeSkirtVertex: "heightfield_hole_skirt_depth_vertex",
+            fragment: "selection_mask_fragment",
             colorPixelFormat: RendererSharedSetup.selectionMaskPixelFormat,
             depthPixelFormat: .invalid)
         return selectionMaskPipeline
@@ -561,16 +589,19 @@ final class HeightfieldRenderCache {
         }
         guard let sheet = make(vertex: "heightfield_depth_vertex") else { return nil }
         let pipeline = HeightfieldPipeline(
-            sheet: sheet, skirt: LazyPipeline { make(vertex: "heightfield_skirt_depth_vertex") })
+            sheet: sheet, skirt: LazyPipeline { make(vertex: "heightfield_skirt_depth_vertex") },
+            holeSkirt: LazyPipeline { make(vertex: "heightfield_hole_skirt_depth_vertex") })
         stencilPipelinesBySamples[sampleCount] = pipeline
         return pipeline
     }
 
     /// A pass's pipeline for the sheet (`vertex`) and, built on first use, for the skirt
-    /// (`skirtVertex`), which differ only in the vertex function.
+    /// (`skirtVertex`) and the skirt of a field with empty cells (`holeSkirtVertex`), which differ
+    /// only in the vertex function.
     private func makePipeline(
-        label: String, vertex: String, skirtVertex: String, fragment: String,
-        colorPixelFormat: MTLPixelFormat = .invalid, depthPixelFormat: MTLPixelFormat
+        label: String, vertex: String, skirtVertex: String, holeSkirtVertex: String,
+        fragment: String, colorPixelFormat: MTLPixelFormat = .invalid,
+        depthPixelFormat: MTLPixelFormat
     ) -> HeightfieldPipeline? {
         let device = device
         let library = library
@@ -580,14 +611,17 @@ final class HeightfieldRenderCache {
                 fragmentFunction: fragment, colorPixelFormat: colorPixelFormat,
                 depthPixelFormat: depthPixelFormat)
         else { return nil }
-        return HeightfieldPipeline(
-            sheet: sheet,
-            skirt: LazyPipeline {
+        func makeSkirt(suffix: String, vertex: String) -> LazyPipeline {
+            LazyPipeline {
                 RendererSharedSetup.makePipelineState(
-                    device: device, label: label + "_skirt", library: library,
-                    vertexFunction: skirtVertex, fragmentFunction: fragment,
+                    device: device, label: label + suffix, library: library,
+                    vertexFunction: vertex, fragmentFunction: fragment,
                     colorPixelFormat: colorPixelFormat, depthPixelFormat: depthPixelFormat)
-            })
+            }
+        }
+        return HeightfieldPipeline(
+            sheet: sheet, skirt: makeSkirt(suffix: "_skirt", vertex: skirtVertex),
+            holeSkirt: makeSkirt(suffix: "_hole_skirt", vertex: holeSkirtVertex))
     }
 
     /// Creates or refreshes the GPU state of every visible heightfield body, drops the state of
@@ -709,6 +743,8 @@ final class HeightfieldGPU {
     private var seenVersion: UInt64 = 0
     private var seenRampVersion: UInt64 = 0
     private var rampSpace: AuthoredColorSpace = .sRGB
+    /// The tiles with empty cells as of `seenVersion`; `nil` while the field has none.
+    private(set) var holes: HeightfieldHoles?
 
     /// Bytes copied into staging buffers, tiles uploaded, and full uploads, since creation.
     private(set) var uploadedBytes = 0
@@ -819,20 +855,41 @@ final class HeightfieldGPU {
         defer {
             lastUpdateSeconds = Double(DispatchTime.now().uptimeNanoseconds - started) * 1e-9
         }
-        let (version, changes, rampVersion) = field.changes(since: seenVersion)
-        if rampVersion != seenRampVersion {
+        var dirty: [SIMD2<Int>] = []
+        var staged: Staged?
+        // One lock for the edit list, the copy into the staging buffer and the holed tiles, so all
+        // three see the same data.
+        let pending = field.withChanges(since: seenVersion) { pending, heights, attributes in
+            dirty = dirtyTiles(pending.changes)
+            guard !dirty.isEmpty else { return pending }
+            staged = stage(
+                tiles: dirty, heights: heights, attributes: attributes,
+                hasEmptyCells: pending.emptyCount > 0)
+            updateHoles(pending, heights: heights)
+            return pending
+        }
+        if pending.rampVersion != seenRampVersion {
             updateRamp(commandBuffer: commandBuffer)
         }
+        seenVersion = pending.version
+        if case .full = pending.changes { fullUploads += 1 }
+        guard !dirty.isEmpty else { return }
+        if let staged {
+            blit(staged, commandBuffer: commandBuffer)
+            uploadedTiles += dirty.count
+        }
+        buildPyramid(tiles: dirty, commandBuffer: commandBuffer)
+    }
 
+    /// The 64 x 64-cell tiles `changes` touches.
+    private func dirtyTiles(_ changes: Heightfield.Changes) -> [SIMD2<Int>] {
         var dirty: [SIMD2<Int>] = []
         let cols = HeightfieldLayout.tileCount(cells: field.width)
         let rows = HeightfieldLayout.tileCount(cells: field.height)
         switch changes {
         case .none:
-            seenVersion = version
-            return
+            break
         case .full:
-            fullUploads += 1
             dirty.reserveCapacity(cols * rows)
             for ty in 0..<rows { for tx in 0..<cols { dirty.append(SIMD2(tx, ty)) } }
         case .regions(let regions):
@@ -852,10 +909,31 @@ final class HeightfieldGPU {
                 }
             }
         }
-        seenVersion = version
-        guard !dirty.isEmpty else { return }
-        upload(tiles: dirty, commandBuffer: commandBuffer)
-        buildPyramid(tiles: dirty, commandBuffer: commandBuffer)
+        return dirty
+    }
+
+    /// Brings the holed tiles up to date with `pending`.
+    private func updateHoles(
+        _ pending: Heightfield.PendingChanges, heights: UnsafeBufferPointer<Float>
+    ) {
+        guard pending.emptyCount > 0 else {
+            holes = nil
+            return
+        }
+        let regions: [HeightfieldRegion]?
+        if case .full = pending.changes {
+            regions = nil
+        } else {
+            guard !pending.presenceRegions.isEmpty else { return }
+            regions = pending.presenceRegions
+        }
+        // Tiles not re-read were whole when the field had no empty cell, which is what a new
+        // value assumes.
+        var updated = holes ?? HeightfieldHoles(width: field.width, height: field.height)
+        updated.update(
+            regions: regions, width: field.width, height: field.height, heights: heights,
+            device: device)
+        holes = updated
     }
 
     private func updateRamp(commandBuffer: MTLCommandBuffer) {
@@ -874,16 +952,31 @@ final class HeightfieldGPU {
         rampBuffer = fresh
     }
 
-    private func upload(tiles: [SIMD2<Int>], commandBuffer: MTLCommandBuffer) {
+    /// One run of consecutive dirty tiles in the staging buffer.
+    private struct Block {
+        var heightOffset: Int
+        var attributeOffset: Int
+        var width: Int
+        var height: Int
+        var origin: MTLOrigin
+    }
+
+    private struct Staged {
+        var buffer: MTLBuffer
+        var blocks: [Block]
+        var byteCount: Int
+    }
+
+    /// Copies the heights and attributes of `tiles` from the mirrors into a staging buffer.
+    ///
+    /// A field with empty cells stores `+infinity` for each, whatever non-finite value it holds: the
+    /// min pyramid then passes over it, and the shaders know it by that value.
+    private func stage(
+        tiles: [SIMD2<Int>], heights heightsMirror: UnsafeBufferPointer<Float>,
+        attributes attributesMirror: UnsafeBufferPointer<UInt8>, hasEmptyCells: Bool
+    ) -> Staged? {
         let t = HeightfieldLayout.tileCells
         let es = bytesPerHeight
-        struct Block {
-            var heightOffset: Int
-            var attributeOffset: Int
-            var width: Int
-            var height: Int
-            var origin: MTLOrigin
-        }
         var blocks: [Block] = []
         blocks.reserveCapacity(tiles.count)
         var total = 0
@@ -913,54 +1006,63 @@ final class HeightfieldGPU {
             start = end
         }
         blitCommands += blocks.count * 2
-        guard let buffer = staging.acquire(byteCount: total) else { return }
+        guard let buffer = staging.acquire(byteCount: total) else { return nil }
         let base = buffer.contents()
         let fieldWidth = field.width
         let half = pixelFormat == .r16Float
-        field.withMirrors { heightsMirror, attributesMirror in
-            for block in blocks {
-                for row in 0..<block.height {
-                    let srcIndex = (Int(block.origin.y) + row) * fieldWidth + Int(block.origin.x)
-                    let dstHeights = base + block.heightOffset + row * block.width * es
-                    let dstAttributes = base + block.attributeOffset + row * block.width
-                    if half {
-                        #if arch(arm64)
-                            let out = dstHeights.bindMemory(to: Float16.self, capacity: block.width)
-                            for i in 0..<block.width {
-                                out[i] = Float16(heightsMirror[srcIndex + i])
-                            }
-                        #endif
-                    } else {
-                        dstHeights.copyMemory(
-                            from: heightsMirror.baseAddress! + srcIndex,
-                            byteCount: block.width * es)
+        for block in blocks {
+            for row in 0..<block.height {
+                let srcIndex = (Int(block.origin.y) + row) * fieldWidth + Int(block.origin.x)
+                let dstHeights = base + block.heightOffset + row * block.width * es
+                let dstAttributes = base + block.attributeOffset + row * block.width
+                if half {
+                    #if arch(arm64)
+                        let out = dstHeights.bindMemory(to: Float16.self, capacity: block.width)
+                        for i in 0..<block.width {
+                            let v = heightsMirror[srcIndex + i]
+                            out[i] = v.isFinite ? Float16(v) : .infinity
+                        }
+                    #endif
+                } else if hasEmptyCells {
+                    let out = dstHeights.bindMemory(to: Float.self, capacity: block.width)
+                    for i in 0..<block.width {
+                        let v = heightsMirror[srcIndex + i]
+                        out[i] = v.isFinite ? v : .infinity
                     }
-                    dstAttributes.copyMemory(
-                        from: attributesMirror.baseAddress! + srcIndex, byteCount: block.width)
+                } else {
+                    dstHeights.copyMemory(
+                        from: heightsMirror.baseAddress! + srcIndex,
+                        byteCount: block.width * es)
                 }
+                dstAttributes.copyMemory(
+                    from: attributesMirror.baseAddress! + srcIndex, byteCount: block.width)
             }
         }
+        return Staged(buffer: buffer, blocks: blocks, byteCount: total)
+    }
+
+    private func blit(_ staged: Staged, commandBuffer: MTLCommandBuffer) {
+        let es = bytesPerHeight
         if let blit = commandBuffer.makeBlitCommandEncoder() {
             blit.label = "heightfield_upload"
-            for block in blocks {
+            for block in staged.blocks {
                 let size = MTLSize(width: block.width, height: block.height, depth: 1)
                 blit.copy(
-                    from: buffer, sourceOffset: block.heightOffset,
+                    from: staged.buffer, sourceOffset: block.heightOffset,
                     sourceBytesPerRow: block.width * es,
                     sourceBytesPerImage: block.width * block.height * es, sourceSize: size,
                     to: heights, destinationSlice: 0, destinationLevel: 0,
                     destinationOrigin: block.origin)
                 blit.copy(
-                    from: buffer, sourceOffset: block.attributeOffset,
+                    from: staged.buffer, sourceOffset: block.attributeOffset,
                     sourceBytesPerRow: block.width, sourceBytesPerImage: block.width * block.height,
                     sourceSize: size, to: attributes, destinationSlice: 0, destinationLevel: 0,
                     destinationOrigin: block.origin)
             }
             blit.endEncoding()
         }
-        staging.release(buffer, after: commandBuffer)
-        uploadedBytes += total
-        uploadedTiles += tiles.count
+        staging.release(staged.buffer, after: commandBuffer)
+        uploadedBytes += staged.byteCount
     }
 
     private func buildPyramid(tiles: [SIMD2<Int>], commandBuffer: MTLCommandBuffer) {
@@ -1067,11 +1169,12 @@ final class HeightfieldGPU {
                 }
             }
         }
+        holes?.limit(&levels)
         let visible = zip(inFrustum, unclipped).map { $0 && $1 }
         return HeightfieldTileLevels(
             cols: cols, rows: rows, levels: levels, lattice: lattice, cameraVisible: visible,
             inFrustum: inFrustum, unclipped: unclipped, worldBoxes: worldBoxes,
-            worldCell: worldCell, skirt: skirt)
+            worldCell: worldCell, skirt: skirt, holes: holes)
     }
 
     /// Whether `box` lies wholly on the clipped side of one of `planes`.
@@ -1132,6 +1235,8 @@ final class HeightfieldGPU {
                 shadowLevels.levels[index] = max(levels.levels[index], lightLevel)
             }
         }
+        // Raised levels are held again to what a patch can meet.
+        levels.holes?.limit(&shadowLevels.levels)
         return pack(levels: shadowLevels, mask: mask, pool: pool, commandBuffer: commandBuffer)
     }
 
@@ -1159,6 +1264,9 @@ final class HeightfieldGPU {
             repeating: [[HeightfieldTileInstance]](
                 repeating: [], count: HeightfieldLayout.levelCount),
             count: tileLevels.skirt == nil ? 0 : 4)
+        // A tile with an empty cell is drawn as patches.
+        var parts = HeightfieldPatchInstances(
+            holes: tileLevels.holes, levels: levels, skirted: tileLevels.skirt != nil)
         for ty in 0..<rows {
             for tx in 0..<cols where mask[ty * cols + tx] {
                 let own = Int(levels[ty * cols + tx])
@@ -1182,6 +1290,10 @@ final class HeightfieldGPU {
                 let instance = HeightfieldTileInstance(
                     origin: SIMD2(UInt32(tx * t), UInt32(ty * t)), levels: packed,
                     lattice: UInt32(tileLevels.lattice[ty * cols + tx]))
+                if tileLevels.isHoley(ty * cols + tx) {
+                    parts.append(tx: tx, ty: ty, lattice: instance.lattice, borders: packed >> 24)
+                    continue
+                }
                 perLevel[own].append(instance)
                 if !perWall.isEmpty {
                     if tx == 0 { perWall[0][own].append(instance) }
@@ -1207,7 +1319,23 @@ final class HeightfieldGPU {
                     return (first, group.count)
                 })
         }
-        let total = first
+        // The patches' instances follow the walls': whole patches by level, their walls, then the
+        // holed ones.
+        var patchRanges: [(first: Int, count: Int)] = []
+        for group in parts.whole {
+            patchRanges.append((first, group.count))
+            first += group.count
+        }
+        var patchWallRanges: [[(first: Int, count: Int)]] = []
+        for edge in parts.walls {
+            patchWallRanges.append(
+                edge.map { group in
+                    defer { first += group.count }
+                    return (first, group.count)
+                })
+        }
+        let holedFirst = first
+        let total = first + parts.holed.count
         var buffer: MTLBuffer?
         // Leased, not released with the frame: the frame's pick pass reads it later (#304).
         let lease = FrameBufferLease(pool: pool)
@@ -1217,7 +1345,10 @@ final class HeightfieldGPU {
             buffer = lease.acquire(byteCount: total * stride)
             if let buffer {
                 var offset = 0
-                for group in perLevel + perWall.flatMap({ $0 }) where !group.isEmpty {
+                let groups =
+                    perLevel + perWall.flatMap { $0 } + parts.whole + parts.walls.flatMap { $0 }
+                    + [parts.holed.map(\.instance)]
+                for group in groups where !group.isEmpty {
                     group.withUnsafeBytes {
                         (buffer.contents() + offset).copyMemory(
                             from: $0.baseAddress!, byteCount: $0.count)
@@ -1228,12 +1359,23 @@ final class HeightfieldGPU {
         }
         var skirtPlan: HeightfieldSkirtPlan?
         if let skirt = tileLevels.skirt {
+            let surface = sheetTotal + patchRanges.reduce(0) { $0 + $1.count } + parts.holed.count
             skirtPlan = HeightfieldSkirtPlan(
-                skirt: skirt, wallRanges: wallRanges, drawsBase: skirt.drawsBase && sheetTotal > 0)
+                skirt: skirt, wallRanges: wallRanges, drawsBase: skirt.drawsBase && surface > 0)
+        }
+        // A tile drawn as patches counts once, at its own level.
+        var histogram = perLevel.map(\.count)
+        for (level, count) in parts.tileCounts.enumerated() { histogram[level] += count }
+        let holePlan = tileLevels.holes.map { _ in
+            HeightfieldHolePlan(
+                wholeCount: sheetTotal, patchRanges: patchRanges, patchWallRanges: patchWallRanges,
+                patches: parts.holed.enumerated().map {
+                    (holedFirst + $0.offset, $0.element.patch)
+                })
         }
         return HeightfieldDrawPlan(
-            instanceBuffer: buffer, ranges: ranges, levelHistogram: perLevel.map(\.count),
-            skirt: skirtPlan, lease: lease)
+            instanceBuffer: buffer, ranges: ranges, levelHistogram: histogram,
+            skirt: skirtPlan, holes: holePlan, lease: lease)
     }
 
     /// The camera's plan: the tiles it sees, each at its level of detail.

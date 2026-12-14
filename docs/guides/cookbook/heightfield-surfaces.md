@@ -251,6 +251,34 @@ Measured with and without the skirt frame by frame; nothing is measured on an iP
 
 ---
 
+## Holes and footprints that are not rectangles
+
+A cell whose height is `Heightfield.emptyHeight` (`Float.nan`; any non-finite value) holds no surface.
+Use it for a disc of stock in a square grid, a pocket cut right through, or terrain with no data:
+
+```swift
+// Cut through: the same call that lowers a surface.
+let hole = HeightfieldRegion(x: 600, y: 480, width: 130, height: 120)
+field.replace(region: hole,
+              heights: [Float](repeating: Heightfield.emptyHeight, count: hole.cellCount))
+
+// And put it back.
+field.replace(region: hole, heights: [Float](repeating: 20, count: hole.cellCount))
+```
+
+A hole is a hole everywhere: nothing is drawn, shadowed or picked there, `raycast` passes through, and
+with a skirt the walls go round it and the base has the same opening. Two rules to design around:
+
+- The surface is drawn between cell centres, **four** at a time, and all four must be present. One
+  empty cell opens a hole two cells across, and a strip of present cells one cell wide draws nothing.
+- Patches of 8 x 8 cells with a hole in them are drawn at **full detail** at every distance, so a hole
+  never closes up or disappears as you zoom out. That costs GPU time (mostly under multisampling) and
+  draw calls in proportion to the length of the holes' edges: see
+  [Cost of empty cells](../../reference/Heightfield.md#cost-of-empty-cells) before putting holes all over
+  a large field.
+
+---
+
 ## Wireframe: a lattice on the surface
 
 `.wireframe` draws a heightfield as a **lattice** of lines on its displaced surface, in the body's colour

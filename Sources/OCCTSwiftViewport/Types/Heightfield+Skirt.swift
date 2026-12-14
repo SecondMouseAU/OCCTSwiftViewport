@@ -27,6 +27,11 @@ extension Heightfield {
             ($0.distance, $0.cell, .top)
         }
         guard includesSkirt, let skirt else { return best }
+        if hasEmptyCells {
+            raycastSkirtAroundEmptyCells(
+                skirt, origin: o, direction: d, maxDistance: maxDistance, nearest: &best)
+            return best
+        }
         let cs = cellSize
         let quads = SIMD2(width - 1, height - 1)
         let lo = SIMD2(origin.x + 0.5 * cs.x, origin.y + 0.5 * cs.y)
