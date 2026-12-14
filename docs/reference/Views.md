@@ -889,7 +889,7 @@ NDC coordinates (−1…+1) of the most recent pick tap or click, for sub-body o
 public private(set) var lastPickModifiers: ViewportModifierKeys
 ```
 
-The modifier keys held when the button went down for the click that was last published (macOS); empty on iOS / visionOS and after `handlePick(result:ndc:)`. It is set before the pick is published, so `onPick` and `onWidgetPick` can read it. It is not `@Published`: read it where the pick arrives.
+The modifier keys held when the button went down for the click that was last published (macOS); empty on iOS / visionOS and after a pick you route yourself through `handlePick` or `handleMeasurementPick`. It is set before the pick is published, so `onPick` and `onWidgetPick` can read it. It is not `@Published`: read it where the pick arrives.
 
 ```swift
 controller.onPick = { [weak controller] result in
