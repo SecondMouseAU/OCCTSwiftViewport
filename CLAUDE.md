@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-OCCTSwiftViewport is a reusable Metal-based 3D viewport library for CAD applications, designed as a companion to [OCCTSwift](https://github.com/gsdali/OCCTSwift). The two libraries are fully independent — OCCTSwiftViewport has no knowledge of OCCT or B-Rep topology; OCCTSwift has no knowledge of rendering. The consuming app bridges them.
+OCCTSwiftViewport is a reusable Metal-based 3D viewport library for CAD applications, designed as a companion to [OCCTSwift](https://github.com/gsdali/OCCTSwift). The two libraries are fully independent: OCCTSwiftViewport has no knowledge of OCCT or B-Rep topology; OCCTSwift has no knowledge of rendering. The consuming app bridges them.
 
 **Requirements:** iOS 18+ / macOS 15+, Swift 6.0+, Xcode 16+
 
@@ -30,13 +30,13 @@ MTL_DEBUG_LAYER=1 swift test
 # Clean build (use if stale PCH errors after renames)
 swift package clean && swift build
 
-# Run the demo app via SPM (separate package — run from its directory)
+# Run the demo app via SPM (separate package: run from its directory)
 cd Examples/MetalDemo && swift run OCCTSwiftMetalDemo
 ```
 
 The Xcode project (`ViewportKit.xcodeproj`) is generated from `project.yml` via [XcodeGen](https://github.com/yonaskolb/XcodeGen). It has two schemes: `OCCTSwiftMetalDemo_iOS` and `OCCTSwiftMetalDemo_macOS`. Regenerate after structural changes with `xcodegen`.
 
-**Note:** OCCTSwift is a local path dependency (`../OCCTSwift` in `Package.swift`). The OCCTSwift source lives at `/Users/elb/Projects/OCCTSwift` — always search there for API signatures, not the SPM `.build/checkouts/` cache.
+**Note:** OCCTSwift is a local path dependency (`../OCCTSwift` in `Package.swift`). The OCCTSwift source lives at `/Users/elb/Projects/OCCTSwift`; always search there for API signatures, not the SPM `.build/checkouts/` cache.
 
 ## Architecture
 
@@ -53,17 +53,17 @@ No dependency between them.
 ### Core Rendering Pipeline
 
 ```
-ViewportController (@MainActor, ObservableObject — central hub)
-  ├─ CameraController (@MainActor — orbit/pan/zoom with inertia + animation)
-  │   └─ CameraState (immutable value type — rotation, distance, pivot, projection)
-  ├─ PivotStrategy (@MainActor — dynamic orbit center based on zoom level)
-  └─ ViewportRenderer (@MainActor, MTKViewDelegate — Metal render loop)
+ViewportController (@MainActor, ObservableObject: central hub)
+  ├─ CameraController (@MainActor: orbit/pan/zoom with inertia + animation)
+  │   └─ CameraState (immutable value type: rotation, distance, pivot, projection)
+  ├─ PivotStrategy (@MainActor: dynamic orbit center based on zoom level)
+  └─ ViewportRenderer (@MainActor, MTKViewDelegate: Metal render loop)
       ├─ Shaded pipeline (3-light Cook-Torrance GGX + hemisphere ambient + Fresnel rim)
       ├─ Wireframe pipeline (contrast-adaptive edges, depth-biased)
       ├─ Grid (XY plane, Z-up; `.plane` lines + fill via the axis pipeline, `.dots` instanced)
       ├─ Axes pipeline (RGB unit cylinders scaled per draw + 1 px centre lines; GridAxisGeometry.swift)
-      ├─ Shadow map pipeline (ShadowMapManager — directional light depth pass)
-      ├─ Environment map (EnvironmentMapManager — image-based lighting)
+      ├─ Shadow map pipeline (ShadowMapManager: directional light depth pass)
+      ├─ Environment map (EnvironmentMapManager: image-based lighting)
       └─ Pick ID texture (RG32Uint, own 1x pick pass; R = 32-bit object index, G = 30-bit primitive index + 2 kind bits)
 ```
 
@@ -102,7 +102,7 @@ Three rotation styles: **arcball** (Ken Shoemake virtual sphere), **turntable** 
 - All value types and configs are `Sendable`: `CameraState`, `ViewportBody`, `BoundingBox`, `Ray`, `ViewportConfiguration`, `GestureConfiguration`, `LightingConfiguration`
 - MetalKit imported with `@preconcurrency` for MTL type conformance
 - `ViewportBody` uses `nonisolated(unsafe)` only for its static generation counter
-- `@Published` properties fire on main thread — no `.receive(on:)` needed in Combine subscriptions
+- `@Published` properties fire on main thread: no `.receive(on:)` needed in Combine subscriptions
 
 ## Key Conventions
 
@@ -120,7 +120,7 @@ Three rotation styles: **arcball** (Ken Shoemake virtual sphere), **turntable** 
 
 ## Demo App
 
-`Examples/MetalDemo/Sources/OCCTSwiftMetalDemo/` is a gallery-based demo app exercising OCCTSwift features. It is a **standalone SPM package** (`Examples/MetalDemo/Package.swift`, taking Viewport via `path: "../.."`) — kept out of the root manifest to avoid a Viewport → Tools → Viewport cycle. Entry point is `MetalSpikeApp.swift` → `SpikeView.swift`. Each OCCTSwift capability gets its own gallery file (e.g., `Curve2DGallery.swift`, `SurfaceGallery.swift`, `OCCT8Gallery.swift`, `NamingGallery.swift`, `AnnotationGallery.swift`). The `SelectionManager` handles body/face selection with highlighting. `CADFileLoader` handles STEP/STL/OBJ/BREP file import. New demos for each OCCTSwift release are added as gallery functions — see existing galleries for the pattern.
+`Examples/MetalDemo/Sources/OCCTSwiftMetalDemo/` is a gallery-based demo app exercising OCCTSwift features. It is a **standalone SPM package** (`Examples/MetalDemo/Package.swift`, taking Viewport via `path: "../.."`), kept out of the root manifest to avoid a Viewport → Tools → Viewport cycle. Entry point is `MetalSpikeApp.swift` → `SpikeView.swift`. Each OCCTSwift capability gets its own gallery file (e.g., `Curve2DGallery.swift`, `SurfaceGallery.swift`, `OCCT8Gallery.swift`, `NamingGallery.swift`, `AnnotationGallery.swift`). The `SelectionManager` handles body/face selection with highlighting. `CADFileLoader` handles STEP/STL/OBJ/BREP file import. New demos for each OCCTSwift release are added as gallery functions; see existing galleries for the pattern.
 
 ## Script Harness
 
@@ -135,11 +135,11 @@ OCCTSwiftScripts/Sources/Script/main.swift  (full OCCTSwift API access)
     │  swift run Script (~1-2s incremental)
     ▼
 ~/.occtswift-scripts/output/
-    ├─ body-0.brep          (wire sketch — wireframe)
+    ├─ body-0.brep          (wire sketch: wireframe)
     ├─ body-1.brep          (filleted solid)
     ├─ body-2.brep          (bolt assembly)
-    ├─ output.step           (combined — for external tools)
-    └─ manifest.json         (written LAST — triggers watcher)
+    ├─ output.step           (combined: for external tools)
+    └─ manifest.json         (written LAST: triggers watcher)
     │  kqueue file watcher (200ms debounce)
     ▼
 Demo app (ScriptWatcher auto-reloads geometry into viewport)
@@ -175,7 +175,7 @@ try ctx.add(edge, id: "axis", color: C.red)
 // Compounds (assemblies)
 try ctx.addCompound([part1, part2], id: "asm", color: C.gray)
 
-// Emit — writes output.step + manifest.json (call LAST)
+// Emit: writes output.step + manifest.json (call LAST)
 try ctx.emit(description: "My parametric design")
 ```
 

@@ -1440,7 +1440,7 @@ public final class OffscreenRenderer: Sendable {
         var transparentBodies: [(body: ViewportBody, buffers: BodyBuffersOffscreen)] = []
         for body in bodies where body.isVisible && body.renderLayer == .geometry {
             guard let buffers = bodyBufferCache[body.id] else { continue }
-            // Point-cloud bodies are drawn in the dedicated pass below — skip
+            // Point-cloud bodies are drawn in the dedicated pass below: skip
             // the mesh + wireframe paths entirely.
             if body.primitiveKind == .point { continue }
 
@@ -2753,7 +2753,7 @@ private struct BodyBuffersOffscreen {
 
     /// Per-point colour buffer (stride 16).
     ///
-    /// Nil when `body.vertexColors` is empty or its length doesn't match `body.vertices` — the pass
+    /// Nil when `body.vertexColors` is empty or its length doesn't match `body.vertices`; the pass
     /// falls back to `body.color` in that case.
     let pointColorBuffer: MTLBuffer?
 
