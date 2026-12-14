@@ -69,6 +69,8 @@ ViewportController (@MainActor, ObservableObject — central hub)
 
 `MetalViewportView` is the SwiftUI entry point. It wraps `MTKView` via platform-specific representables and attaches gesture handlers (iOS: drag/pinch/rotation/tap; macOS: mouse with modifier keys + scroll wheel).
 
+**Blend only what is translucent (#297):** every lit surface pipeline (interleaved, direct-mesh, tessellated, mesh-shader, heightfield sheet and skirt) exists with and without blending, and a draw chooses by its alpha (`RendererSharedSetup.surfaceBlending(alpha:)`). A blended draw's screen-space derivatives differ from run to run, so an opaque surface must not be blended. `FrameRepeatTests` guards it; see `docs/reference/Rendering.md#frames-that-repeat`.
+
 ### Geometry Input
 
 `ViewportBody` is the geometry-source-agnostic container. Vertex data is interleaved `[px, py, pz, nx, ny, nz, ...]` with stride 6 floats (24 bytes). Edge polylines are `[[SIMD3<Float>]]` for wireframe rendering. A generation counter (`nonisolated(unsafe)` static) enables buffer cache invalidation without diffing. Optional `faceIndices: [Int32]` maps triangles to face IDs for sub-body selection. **Invariant:** any change that affects a body's bounds must change `generation`, or the body must expose a different `boundsKey` (`ViewportBody.boundsKey`, internal). Every cache of bounds (`PivotStrategy`, `ViewportController`'s overlay bounds, the renderers' local-bounds lookup) keys on `boundsKey`, never on `generation` directly; only GPU-buffer caches built from the value-type arrays may key on `generation` alone. A body drawing shared in-place content (`inPlaceContent`, today a heightfield) extends that one definition.

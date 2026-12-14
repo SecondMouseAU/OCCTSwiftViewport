@@ -9,7 +9,7 @@ These types form the rendering layer of OCCTSwiftViewport. `ViewportRenderer` is
 
 ## Topics
 
-- [DisplayMode](#displaymode) · [OrthoBounds](#orthobounds) · [OffscreenRenderOptions](#offscreenrenderoptions) · [OffscreenRenderError](#offscreenrendererror) · [OffscreenRenderer](#offscreenrenderer) · [GPU picking](#gpu-picking) · [OffscreenPickMap](#offscreenpickmap) · [ViewportRenderer](#viewportrenderer)
+- [DisplayMode](#displaymode) · [OrthoBounds](#orthobounds) · [OffscreenRenderOptions](#offscreenrenderoptions) · [OffscreenRenderError](#offscreenrendererror) · [OffscreenRenderer](#offscreenrenderer) · [GPU picking](#gpu-picking) · [OffscreenPickMap](#offscreenpickmap) · [ViewportRenderer](#viewportrenderer) · [Frames that repeat](#frames-that-repeat)
 
 ---
 
@@ -642,3 +642,17 @@ Notes:
 - **Picking works headlessly.** The first `performPick(at:)` / `performRegionPick(rect:)` after the call draws the frame's pick pass, as on screen.
 
 `Tests/OCCTSwiftViewportTests/ViewportRendererHeadlessTests.swift` is the permanent harness built on this: a fixed battery of deterministic scenes, hashed per scene, with a `VIEWPORT_HEADLESS_DUMP_DIR` environment variable that dumps hashes plus raw BGRA buffers so two branches can be compared pixel-for-pixel.
+
+---
+
+## Frames that repeat
+
+Rendering the same opaque scene again gives the same bytes, on the live renderer and offscreen (issue #297). `FrameRepeatTests` renders each of its scenes 20 times and compares the frames.
+
+**Only a translucent surface is blended.** Every lit pipeline (interleaved, direct-mesh, tessellated, mesh-shader, heightfield sheet and skirt) is built without blending and again with source-over blending, and `RendererSharedSetup.surfaceBlending(alpha:)` chooses between them by the alpha the surface is drawn with. A new lit pipeline or draw has to do the same.
+
+With blending on, the screen-space derivatives in the lit fragment function (the curvature shading, and the face normals of `.flat`) varied from one render to the next where one surface covered part of another's 2 x 2 pixel quads: a few pixels moved by about 1 of 255, most visibly in an orthographic view, where the curvature term is strongest. Drawing opaque surfaces without blending also moves some pixels relative to 1.3.8, because the GPU then computes a derivative differently at triangle edges: by at most 3 of 255 in the mesh scenes compared, and by up to 22 at scattered pixels of a heightfield, whose normal steps from cell to cell.
+
+**What can still vary.** A translucent surface (opacity below 1, `.xray`, a translucent overlay body) has to be blended, so where it lies over edges or other translucent surfaces a few pixels can still differ between renders, by 1 or 2 of 255. Compare those frames with a tolerance.
+
+These were measured on an Apple M4 running macOS. No iOS or visionOS device was measured.

@@ -211,16 +211,26 @@ enum RendererSharedSetup {
 
     // MARK: - Shared Pipelines
 
+    /// The blending of the pipeline a surface of this alpha is drawn with.
+    ///
+    /// Only a translucent surface is blended. A blended lit surface's screen-space derivatives
+    /// (curvature, `.flat` normals) can differ from run to run, so an opaque one is drawn without
+    /// blending; see `docs/reference/Rendering.md#frames-that-repeat`.
+    static func surfaceBlending(alpha: Float) -> ColorBlending {
+        alpha < 1 ? .sourceOver : .disabled
+    }
+
     /// Shaded-surface pipeline; pass `directMeshVertexDescriptor()` for the direct-mesh sibling.
     ///
-    /// Per-body surface transparency (issue #53) honours `bodyUniforms.color.a`; opaque bodies
-    /// (alpha = 1) are unchanged by the source-alpha blending.
+    /// Per-body surface transparency (issue #53) honours `bodyUniforms.color.a` with
+    /// `blending: .sourceOver`.
     static func makeShadedPipelineState(
         device: MTLDevice,
         library: MTLLibrary,
         sampleCount: Int,
         depthFormat: MTLPixelFormat,
         vertexDescriptor: MTLVertexDescriptor,
+        blending: ColorBlending = .disabled,
         label: String? = nil
     ) -> MTLRenderPipelineState? {
         makePipelineState(
@@ -233,7 +243,7 @@ enum RendererSharedSetup {
             depthPixelFormat: depthFormat,
             stencilPixelFormat: depthFormat,
             sampleCount: sampleCount,
-            blending: .sourceOver,
+            blending: blending,
             vertexDescriptor: vertexDescriptor
         )
     }

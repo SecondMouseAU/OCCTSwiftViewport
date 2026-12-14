@@ -364,6 +364,10 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// and normal from buffer 2 (de-interleaved), so bodies built via
     /// `ViewportBody.directMesh(...)` render without a CPU interleave.
     private let directMeshPipeline: MTLRenderPipelineState
+    /// `shadedPipeline` and `directMeshPipeline` with source-over blending, for translucent
+    /// surfaces.
+    private let translucentShadedPipeline: MTLRenderPipelineState
+    private let translucentDirectMeshPipeline: MTLRenderPipelineState
     private let wireframePipeline: MTLRenderPipelineState
     /// Quad-expanded wireframe pipeline (variable width + dash patterns).
     private let quadEdgePipeline: MTLRenderPipelineState?
@@ -445,6 +449,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     // Hardware tessellation (PN triangles)
     private let tessellationManager: TessellationManager?
     private let tessellatedShadedPipeline: MTLRenderPipelineState?
+    private let tessellatedTranslucentPipeline: MTLRenderPipelineState?
     private let tessellatedShadowPipeline: MTLRenderPipelineState?
     private let tessellatedDepthOnlyPipeline: MTLRenderPipelineState?
     // Internal (not private) so headless tests can tell whether the tessellated pick path ran.
@@ -474,6 +479,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
     // Mesh shaders (Apple9+ / M3+ / A17+)
     private let meshShaderShadedPipeline: MTLRenderPipelineState?
+    private let meshShaderTranslucentPipeline: MTLRenderPipelineState?
     private let meshShaderShadowPipeline: MTLRenderPipelineState?
     private let meshShaderDepthOnlyPipeline: MTLRenderPipelineState?
     // Internal (not private) so headless tests can tell whether the mesh-shader pick path ran.
@@ -694,6 +700,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         self.directMeshPipeline = directMeshPipeline
 
         guard
+            let translucentShadedPipeline = RendererSharedSetup.makeShadedPipelineState(
+                device: device, library: library, sampleCount: sampleCount,
+                depthFormat: depthFormat, vertexDescriptor: vertexDesc, blending: .sourceOver),
+            let translucentDirectMeshPipeline = RendererSharedSetup.makeShadedPipelineState(
+                device: device, library: library, sampleCount: sampleCount,
+                depthFormat: depthFormat, vertexDescriptor: directVertexDesc,
+                blending: .sourceOver)
+        else {
+            return nil
+        }
+        self.translucentShadedPipeline = translucentShadedPipeline
+        self.translucentDirectMeshPipeline = translucentDirectMeshPipeline
+
+        guard
             let wireframePipeline = RendererSharedSetup.makeWireframePipelineState(
                 device: device, library: library, sampleCount: sampleCount,
                 depthFormat: depthFormat, vertexDescriptor: vertexDesc)
@@ -859,13 +879,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             self.pipelineMaxTessFactor = maxTessFactor
 
             var diagErrors: [String] = []
+            // Both or neither, so opaque and translucent bodies are drawn by the same path.
             do {
-                self.tessellatedShadedPipeline =
-                    try RendererSharedSetup.makeTessellatedShadedPipelineState(
-                        device: device, library: library, sampleCount: sampleCount,
-                        depthFormat: depthFormat, maxFactor: maxTessFactor)
+                let opaque = try RendererSharedSetup.makeTessellatedShadedPipelineState(
+                    device: device, library: library, sampleCount: sampleCount,
+                    depthFormat: depthFormat, maxFactor: maxTessFactor)
+                let translucent = try RendererSharedSetup.makeTessellatedShadedPipelineState(
+                    device: device, library: library, sampleCount: sampleCount,
+                    depthFormat: depthFormat, maxFactor: maxTessFactor, blending: .sourceOver,
+                    label: "tessellated_translucent")
+                self.tessellatedShadedPipeline = opaque
+                self.tessellatedTranslucentPipeline = translucent
             } catch {
                 self.tessellatedShadedPipeline = nil
+                self.tessellatedTranslucentPipeline = nil
                 diagErrors.append("shaded: \(error.localizedDescription)")
             }
             do {
@@ -942,6 +969,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         } else {
             self.tessellationManager = nil
             self.tessellatedShadedPipeline = nil
+            self.tessellatedTranslucentPipeline = nil
             self.tessellatedShadowPipeline = nil
             self.tessellatedDepthOnlyPipeline = nil
             self.tessellatedPickPipeline = nil
@@ -969,11 +997,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             }
         }
         if RendererSharedSetup.wantsMeshShaders(quality, device: device) {
-            self.meshShaderShadedPipeline = meshPipeline {
+            // Both or neither, as for the tessellated pair.
+            let opaqueMesh = meshPipeline {
                 try RendererSharedSetup.makeMeshShaderShadedPipelineState(
                     device: device, library: library, sampleCount: sampleCount,
                     depthFormat: depthFormat)
             }
+            let translucentMesh = meshPipeline {
+                try RendererSharedSetup.makeMeshShaderShadedPipelineState(
+                    device: device, library: library, sampleCount: sampleCount,
+                    depthFormat: depthFormat, blending: .sourceOver, label: "mesh_translucent")
+            }
+            let hasMeshPair = opaqueMesh != nil && translucentMesh != nil
+            self.meshShaderShadedPipeline = hasMeshPair ? opaqueMesh : nil
+            self.meshShaderTranslucentPipeline = hasMeshPair ? translucentMesh : nil
             // Both the shadow map (#162) and the SSAO/silhouette prepass honour section planes.
             self.meshShaderShadowPipeline = meshPipeline {
                 try RendererSharedSetup.makeMeshShaderShadowPipelineState(
@@ -1011,6 +1048,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             #endif
         } else {
             self.meshShaderShadedPipeline = nil
+            self.meshShaderTranslucentPipeline = nil
             self.meshShaderShadowPipeline = nil
             self.meshShaderDepthOnlyPipeline = nil
             self.meshShaderPickPipeline = nil
@@ -2034,7 +2072,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 encodeShadedSurface(
                     mainEncoder, buffers: buffers, vertexColorMode: body.vertexColorMode,
                     vertexColorSpace: body.vertexColorSpace, uniforms: &uniforms,
-                    useMeshShaders: useMeshShaders, useTessellation: useTessellation)
+                    alpha: bodyUniforms.color.w, useMeshShaders: useMeshShaders,
+                    useTessellation: useTessellation)
 
                 // Per-triangle highlights (issue #25) straight over the surface they style, so
                 // they composite before the translucent pass rather than over it (#171).
@@ -2239,7 +2278,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     {
                         mainEncoder.setCullMode(culled)
                         entry.draw.encodeShaded(
-                            encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
+                            encoder: mainEncoder, pipeline: heightfieldPipelines.translucent,
                             uniforms: &uniforms, bodyUniforms: &bodyUniforms)
                     }
                     continue
@@ -2272,7 +2311,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     encodeShadedSurface(
                         mainEncoder, buffers: d.buffers, vertexColorMode: d.body.vertexColorMode,
                         vertexColorSpace: d.body.vertexColorSpace, uniforms: &uniforms,
-                        useMeshShaders: useMeshShaders, useTessellation: useTessellation)
+                        alpha: bodyUniforms.color.w, useMeshShaders: useMeshShaders,
+                        useTessellation: useTessellation)
                     if d.buffers.triangleStyleBuffer != nil {
                         mainEncoder.setDepthStencilState(highlightDepthState)
                         encodeTriangleHighlight(
@@ -2557,21 +2597,26 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 var bodyUniforms = BodyUniforms(
                     body: body, objectIndex: bodyObjectIndex, isSelected: 0)
 
-                // Direct-mesh overlay bodies draw via directMeshPipeline (handled below), so
-                // they are NOT excluded here.
+                // Direct-mesh overlay bodies draw through the direct-mesh pipeline (handled
+                // below), so they are NOT excluded here.
                 let hasMesh =
                     buffers.vertexBuffer != nil && buffers.indexBuffer != nil
                     && buffers.indexCount > 0
                 let hasEdges = buffers.edgeVertexBuffer != nil && buffers.edgeVertexCount > 0
 
                 if hasMesh, let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer {
+                    let blended =
+                        RendererSharedSetup.surfaceBlending(alpha: bodyUniforms.color.w)
+                        == .sourceOver
                     if let nb = buffers.normalBuffer {
                         // Direct-mesh body (Option A): position@0 + normal@2, shared shaded shaders.
-                        mainEncoder.setRenderPipelineState(directMeshPipeline)
+                        mainEncoder.setRenderPipelineState(
+                            blended ? translucentDirectMeshPipeline : directMeshPipeline)
                         mainEncoder.setVertexBuffer(vb, offset: 0, index: 0)
                         mainEncoder.setVertexBuffer(nb, offset: 0, index: 2)
                     } else {
-                        mainEncoder.setRenderPipelineState(shadedPipeline)
+                        mainEncoder.setRenderPipelineState(
+                            blended ? translucentShadedPipeline : shadedPipeline)
                         mainEncoder.setVertexBuffer(vb, offset: 0, index: 0)
                     }
                     // Per-vertex colours (#142): overlay widgets honour them like geometry.
@@ -2705,8 +2750,12 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 uniforms.shadowParams.z = 0
                 var bodyUniforms = BodyUniforms(
                     body: entry.body, objectIndex: entry.objectIndex, isSelected: 0)
+                let blended =
+                    RendererSharedSetup.surfaceBlending(alpha: bodyUniforms.color.w) == .sourceOver
                 entry.draw.encodeShaded(
-                    encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
+                    encoder: mainEncoder,
+                    pipeline: blended
+                        ? heightfieldPipelines.translucent : heightfieldPipelines.shaded,
                     uniforms: &uniforms, bodyUniforms: &bodyUniforms)
             }
         }
@@ -3224,11 +3273,13 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         vertexColorMode: VertexColorMode,
         vertexColorSpace: AuthoredColorSpace,
         uniforms: inout Uniforms,
+        alpha: Float,
         useMeshShaders: Bool,
         useTessellation: Bool
     ) {
         guard let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer, buffers.indexCount > 0
         else { return }
+        let translucent = RendererSharedSetup.surfaceBlending(alpha: alpha) == .sourceOver
         // The body's per-vertex colours (#142), bound on every shaded draw.
         let vertexColors = RendererSharedSetup.VertexColorBinding(
             mode: vertexColorMode, space: vertexColorSpace, colorBuffer: buffers.vertexColorBuffer,
@@ -3236,7 +3287,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
         if let nb = buffers.normalBuffer {
             // Direct-mesh path (Option A): de-interleaved position@0 + normal@2, no interleave.
-            encoder.setRenderPipelineState(directMeshPipeline)
+            encoder.setRenderPipelineState(
+                translucent ? translucentDirectMeshPipeline : directMeshPipeline)
             encoder.setVertexBuffer(vb, offset: 0, index: 0)
             encoder.setVertexBuffer(nb, offset: 0, index: 2)
             RendererSharedSetup.encodeVertexColors(encoder: encoder, binding: vertexColors)
@@ -3249,19 +3301,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 indexBufferOffset: 0
             )
         } else if useMeshShaders, let ml = buffers.meshlets,
-            let msPipeline = meshShaderShadedPipeline
+            let msPipeline = translucent ? meshShaderTranslucentPipeline : meshShaderShadedPipeline
         {
             RendererSharedSetup.encodeMeshletDraw(
                 encoder: encoder, pipeline: msPipeline, meshlets: ml, uniforms: &uniforms,
                 vertexColors: vertexColors)
         } else if useTessellation, let tess = buffers.tessellation,
-            let tessPipeline = tessellatedShadedPipeline
+            let tessPipeline = translucent
+                ? tessellatedTranslucentPipeline : tessellatedShadedPipeline
         {
             RendererSharedSetup.encodeTessellatedDraw(
                 encoder: encoder, pipeline: tessPipeline, tessellation: tess, uniforms: &uniforms,
                 vertexColors: vertexColors)
         } else {
-            encoder.setRenderPipelineState(shadedPipeline)
+            encoder.setRenderPipelineState(translucent ? translucentShadedPipeline : shadedPipeline)
             encoder.setVertexBuffer(vb, offset: 0, index: 0)
             RendererSharedSetup.encodeVertexColors(encoder: encoder, binding: vertexColors)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
