@@ -931,8 +931,8 @@ final class HeightfieldGPU {
             regions = nil
         } else {
             // No edit since the last update changed which cells hold a surface, so `holes` still
-            // stands. It cannot be `nil` here: the first empty cell since then would be one such
-            // edit.
+            // stands. It is not `nil`: had the field had no empty cell then, the edit that emptied
+            // the first one would be in `presenceRegions`.
             guard !pending.presenceRegions.isEmpty else { return }
             regions = pending.presenceRegions
         }
