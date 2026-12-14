@@ -308,7 +308,12 @@ enum DemoTestRunner {
         print("════════════════════════════════════════════════════════════════")
         print("  RESULTS: \(passed) passed, \(failed) failed")
         if options.render { print("  Render failures: \(renderFailures)") }
-        if !baseline.isEmpty { print("  Timing regressions: \(regressions)") }
+        if !baseline.isEmpty {
+            print("  Timing regressions: \(regressions)")
+            // A baseline of other ids checks nothing, so say how much of the run it covers.
+            let missing = demos.filter { baseline[$0.id] == nil }.count
+            if missing > 0 { print("  Demos not in the baseline: \(missing)") }
+        }
         if options.iterations > 1 {
             print("  RSS: \(formatRSS(initialRSS)) at start, \(formatRSS(processRSS())) at end")
         }

@@ -112,3 +112,5 @@ library's advice has moved to another one.
 6. Run `--test-all-demos --render --snapshots out` and look at every picture.
 7. Build the iOS scheme, and update the area table above and the UI smoke test's list in
    `UITests/OCCTSwiftMetalDemoUITests/DemoSmokeTests.swift`.
+8. Rewrite the timing baseline that `scripts/overnight-stress.sh` checks against, on an idle
+   Mac: `--test-all-demos --iterations 3 --render --write-baseline Tests/baselines/demo-timings.json`.
