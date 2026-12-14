@@ -48,6 +48,8 @@ enum DemoCatalog {
         SelectionDateDemos.all,
         GeometrySolverDemos.all,
         MeasurementDemos.all,
+        ShapeQueryDemos.all,
+        ShapeRebuildDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
