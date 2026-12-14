@@ -33,6 +33,7 @@ enum DemoCatalog {
         DocumentPersistenceDemos.all,
         DocumentNoteDemos.all,
         DocumentAttributeDemos.all,
+        DocumentTransformDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
