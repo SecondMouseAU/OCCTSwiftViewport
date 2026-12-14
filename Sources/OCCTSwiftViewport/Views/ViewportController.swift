@@ -154,6 +154,12 @@ public final class ViewportController: ObservableObject {
     /// NDC coordinates of the last pick tap (for sub-body selection).
     @Published public private(set) var lastPickNDC: SIMD2<Float> = .zero
 
+    /// The modifier keys held when the last tap or click was pressed (macOS); empty elsewhere.
+    ///
+    /// Set together with `lastPickNDC`, before the pick is published, so it can be read from
+    /// `onPick`. A click is published on release, when the keys may already be up.
+    public private(set) var lastPickModifiers: ViewportModifierKeys = []
+
     /// Edge/wireframe intensity (0 = invisible, 1 = default and fully opaque; values above 1 act as 1).
     @Published public var edgeIntensity: Float = ViewportController.defaultEdgeIntensity
 
@@ -903,6 +909,8 @@ public final class ViewportController: ObservableObject {
     // MARK: - Picking
 
     /// Optional callback invoked when a user-geometry pick occurs.
+    ///
+    /// From `MetalViewportView` on macOS that is on the release of a click; a drag picks nothing.
     public var onPick: ((PickResult?) -> Void)?
 
     /// Optional callback invoked when a widget-layer pick occurs.
@@ -982,6 +990,15 @@ public final class ViewportController: ObservableObject {
 
     /// Called by the view layer after a GPU pick readback completes, with NDC coordinates.
     public func handlePick(result: PickResult?, ndc: SIMD2<Float>) {
+        publishPick(result: result, ndc: ndc, modifiers: [])
+    }
+
+    /// `handlePick(result:ndc:)` with the modifier keys of the press, both recorded before the
+    /// result is published.
+    private func publishPick(
+        result: PickResult?, ndc: SIMD2<Float>, modifiers: ViewportModifierKeys
+    ) {
+        lastPickModifiers = modifiers
         lastPickNDC = ndc
         handlePick(result: result)
     }
@@ -999,7 +1016,7 @@ public final class ViewportController: ObservableObject {
     /// sheet, the walls and the base, and keeps the part it hit; a pick that landed on the sheet is
     /// refined on the sheet alone, as the skirt is picked only in the display modes that draw it.
     ///
-    /// `MetalViewportView` applies this to every tap before ``handlePick(result:ndc:)``. Call it
+    /// `MetalViewportView` applies this to every tap or click before publishing it. Call it
     /// yourself on a pick from ``ViewportRenderer/performPick(at:completion:)`` that you route
     /// elsewhere. A region pick has no single ray and stays at the drawn surface's cell.
     ///
@@ -1029,16 +1046,49 @@ public final class ViewportController: ObservableObject {
     /// Routes the GPU pick of a tap: to the measurement accumulator while a measurement tool is
     /// active, else, refined (see ``refinePick(_:ndc:bodies:)``), to ``handlePick(result:ndc:)``.
     ///
-    /// `MetalViewportView` calls this when a pick readback completes.
+    /// `MetalViewportView` calls this when a pick readback completes (iOS / visionOS).
     func handleTapPick(
         result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody], aspectRatio: Float
     ) {
+        tapPickPublication(
+            result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio, modifiers: [])()
+    }
+
+    /// Routes the GPU pick of a macOS press (#313): a widget hit at once, anything else when
+    /// `press` is released without a drag, and never if it drags.
+    ///
+    /// `MetalViewportView` calls this when a pick readback completes; `ndc`, `bodies` and
+    /// `modifiers` are as they were at the press.
+    func handlePressPick(
+        result: PickResult?, press: PointerPress, ndc: SIMD2<Float>, bodies: [ViewportBody],
+        aspectRatio: Float, modifiers: ViewportModifierKeys
+    ) {
+        // While measuring, every hit is a measurement point, a widget's too.
+        let isWidget = measurementMode == .none && result?.pickLayer == .widget
+        press.pickRead(
+            publishesAtPress: isWidget,
+            publish: tapPickPublication(
+                result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio,
+                modifiers: modifiers))
+    }
+
+    /// Works out the pick of a tap or click now, against the camera as it is, and returns what
+    /// publishes it: a click is published later than it is read back.
+    private func tapPickPublication(
+        result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody], aspectRatio: Float,
+        modifiers: ViewportModifierKeys
+    ) -> () -> Void {
         if measurementMode != .none {
-            handleMeasurementPick(
+            let point = measurementPoint(
                 result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio)
-        } else {
-            handlePick(result: refinePick(result, ndc: ndc, bodies: bodies), ndc: ndc)
+            return {
+                self.lastPickModifiers = modifiers
+                self.lastPickNDC = ndc
+                if let point { self.addMeasurementPoint(point) }
+            }
         }
+        let refined = refinePick(result, ndc: ndc, bodies: bodies)
+        return { self.publishPick(result: refined, ndc: ndc, modifiers: modifiers) }
     }
 
     // MARK: - Region Picking
@@ -1223,11 +1273,11 @@ public final class ViewportController: ObservableObject {
     /// Routes a GPU pick to the active measurement instead of the selection
     /// stream, reconstructing the world-space surface point under the tap.
     ///
-    /// Called by the view layer (in place of `handlePick`) while
-    /// `measurementMode != .none`. Only `.face` picks yield a point; edge/vertex
-    /// picks and misses are ignored. The point is the ray/triangle intersection
-    /// in world space (respecting the body's transform), then fed to
-    /// `addMeasurementPoint(_:)`. On a heightfield body it is where the ray meets the
+    /// The view layer does the same (in place of `handlePick`) while
+    /// `measurementMode != .none`; call this for a pick you route yourself. Only `.face`
+    /// picks yield a point; edge/vertex picks and misses are ignored. The point is the
+    /// ray/triangle intersection in world space (respecting the body's transform), then fed
+    /// to `addMeasurementPoint(_:)`. On a heightfield body it is where the ray meets the
     /// field's full-resolution surface instead, and a ray that passes beside the field
     /// adds no point.
     public func handleMeasurementPick(
@@ -1236,9 +1286,21 @@ public final class ViewportController: ObservableObject {
         bodies: [ViewportBody],
         aspectRatio: Float
     ) {
+        lastPickModifiers = []
         lastPickNDC = ndc
-        guard measurementMode != .none, let result, result.kind == .face else { return }
-        guard let body = Self.body(for: result, in: bodies) else { return }
+        guard
+            let point = measurementPoint(
+                result: result, ndc: ndc, bodies: bodies, aspectRatio: aspectRatio)
+        else { return }
+        addMeasurementPoint(point)
+    }
+
+    /// The world point a measurement takes from a pick, or `nil` when it takes none.
+    private func measurementPoint(
+        result: PickResult?, ndc: SIMD2<Float>, bodies: [ViewportBody], aspectRatio: Float
+    ) -> SIMD3<Float>? {
+        guard measurementMode != .none, let result, result.kind == .face else { return nil }
+        guard let body = Self.body(for: result, in: bodies) else { return nil }
 
         // In orthographic the ray starts in front of the picked body (issue #211).
         let ray = Ray.fromCamera(
@@ -1247,12 +1309,9 @@ public final class ViewportController: ObservableObject {
         // A heightfield has no triangles: its point is where the ray meets the field itself.
         // On a skirt only where the pick landed on it, as `refinePick` does.
         let onSkirt = result.heightfield.map { $0.part != .top } ?? false
-        let point =
-            body.heightfield != nil
+        return body.heightfield != nil
             ? body.heightfieldHit(ray: ray, includesSkirt: onSkirt)?.point
             : body.worldHitPoint(ray: ray, triangleIndex: result.triangleIndex)
-        guard let point else { return }
-        addMeasurementPoint(point)
     }
 
     /// The world-space bounds of `body`, which an orthographic pick ray starts in front of.

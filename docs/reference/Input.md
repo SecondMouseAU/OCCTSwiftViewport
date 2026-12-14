@@ -33,6 +33,8 @@ case dragChanged(delta: SIMD2<Float>, modifiers: ViewportModifierKeys)
 
 Primary pointer drag changed. On macOS this is a mouse drag; on iOS a single-finger drag. `modifiers` reflects the keyboard state at the time of the event and is empty on iOS. `ViewportController.dispatch(_:)` resolves the applicable `GestureAction` via `GestureConfiguration.dragAction(for:)`.
 
+A drag never picks, on either platform. On macOS `MetalViewportView` calls it a drag once the pointer has moved 1 pt from where the button went down, with any modifiers; see [Picking: When a tap or click picks](Picking.md#when-a-tap-or-click-picks).
+
 ```swift
 controller.dispatch(.dragChanged(delta: SIMD2(4, -2), modifiers: [.shift]))
 ```
@@ -171,6 +173,8 @@ A tap or click at `ndc` (normalized-device coordinates). By default a double-tap
 2. Otherwise, for an unmodified double-tap, it runs `GestureConfiguration.doubleTap` (`doubleClick` on macOS). `.focusOnPoint` raycasts the scene under `ndc` and animates the orbit pivot onto the nearest surface hit, skipping geometry removed by `clipPlanes`; a miss does nothing. `.resetView` resets, as a shorthand for the matching trigger. Anything else, including the default `.none`, ignores the double-tap.
 
 `MetalViewportView` dispatches the real tap location for double-taps on iOS / visionOS. On macOS it forwards the click count and the modifier keys held, so a double-click arrives as `count: 2`. A `.tap` event you dispatch yourself carries no modifiers, so it only matches `.doubleClick(modifiers: [])`. Single taps are delivered to any `onInputEvent` observer but do not trigger a built-in camera action (object picking runs through a separate renderer-bound path).
+
+On macOS `.tap` is dispatched as the button goes down, before a click can be told from a drag, so a press that goes on to drag sends it too. The pick of that press is published later, on the release of a click, and not at all for a drag (#313; see [Picking](Picking.md#when-a-tap-or-click-picks)). An app that wants to act only on a click uses `onPick`.
 
 ---
 

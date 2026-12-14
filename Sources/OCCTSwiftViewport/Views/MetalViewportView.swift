@@ -211,9 +211,12 @@ public struct MetalViewportView: View {
     /// `count` is the tap count: 1 for a single tap, 2 for the second click of a macOS
     /// double-click. `modifiers` are the keys held (macOS). The router interprets doubles via
     /// `GestureConfiguration.resetViewTriggers` and `doubleClick`.
+    ///
+    /// A macOS caller passes the `press` it is calling for, as the button goes down: the pick is
+    /// read now and published when the press turns out to be a click (#313).
     private func handlePickAt(
         _ location: CGPoint, viewSize: CGSize, count: Int = 1,
-        modifiers: ViewportModifierKeys = []
+        modifiers: ViewportModifierKeys = [], press: PointerPress? = nil
     ) {
         guard viewSize.width > 0, viewSize.height > 0 else { return }
 
@@ -245,8 +248,14 @@ public struct MetalViewportView: View {
             Task { @MainActor in
                 // Measurement taps feed the accumulator; others reach the selection stream,
                 // a heightfield pick made exact with the tap's own ray.
-                ctrl.handleTapPick(
-                    result: result, ndc: ndc, bodies: snapshot, aspectRatio: aspect)
+                if let press {
+                    ctrl.handlePressPick(
+                        result: result, press: press, ndc: ndc, bodies: snapshot,
+                        aspectRatio: aspect, modifiers: modifiers)
+                } else {
+                    ctrl.handleTapPick(
+                        result: result, ndc: ndc, bodies: snapshot, aspectRatio: aspect)
+                }
             }
         }
     }
@@ -290,14 +299,18 @@ public struct MetalViewportView: View {
                     ))
                 controller.scheduleDynamicPivotUpdate { bodies }
             }
-            let onMouseDown: (CGPoint, CGSize, Int, ViewportModifierKeys) -> Void = {
+            let onMouseDown: (CGPoint, CGSize, Int, ViewportModifierKeys) -> PointerPress = {
                 location, viewSize, clickCount, modifiers in
                 // AppKit view coordinates are y-up; the drag origin is y-down from the centre.
                 controller.setDragOrigin(
                     offsetFromCenter: SIMD2(
                         Float(location.x - viewSize.width / 2),
                         Float(viewSize.height / 2 - location.y)))
-                handlePickAt(location, viewSize: viewSize, count: clickCount, modifiers: modifiers)
+                let press = PointerPress()
+                handlePickAt(
+                    location, viewSize: viewSize, count: clickCount, modifiers: modifiers,
+                    press: press)
+                return press
             }
             // Only claim keys when a key-combination trigger is configured, so by default every
             // key still goes to the responder chain untouched.
