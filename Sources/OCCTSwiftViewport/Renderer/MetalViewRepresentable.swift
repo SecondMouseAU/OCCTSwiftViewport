@@ -57,7 +57,10 @@ import SwiftUI
         var onScrollWheel: ((CGFloat, CGPoint, CGSize) -> Void)?
         /// Mouse down: location in view coords, view size, `NSEvent.clickCount` (2 for the second
         /// click of a double-click) and the modifier keys held.
-        var onMouseDown: ((CGPoint, CGSize, Int, ViewportModifierKeys) -> Void)?
+        ///
+        /// Returns the press, which the view then tells when a drag begins and when the button
+        /// comes up, or `nil` for one that nothing waits on.
+        var onMouseDown: ((CGPoint, CGSize, Int, ViewportModifierKeys) -> PointerPress?)?
         /// A key typed with the view focused, or a key equivalent sent through the window.
         ///
         /// Returns `true` if handled. `nil` (the default) leaves every key to the responder chain.
@@ -77,12 +80,16 @@ import SwiftUI
         var onRotate: ((Float) -> Void)?
         var onRotateEnd: (() -> Void)?
 
-        /// Matches SwiftUI `DragGesture(minimumDistance: 1)`: a click is not a drag.
-        private static let dragThreshold: CGFloat = 1
+        /// How far the pointer moves before a press is a drag, and so picks nothing (#313).
+        ///
+        /// Short of it a click may jitter; past it the first delta carries the whole travel.
+        private static let dragThreshold: CGFloat = 3
         private var dragOrigin: CGPoint?
         private var dragLast: CGPoint = .zero
         private var dragActive = false
         private var dragSamples: [(time: TimeInterval, location: CGPoint)] = []
+        /// The press in progress; `nil` between presses.
+        private var press: PointerPress?
 
         override var acceptsFirstResponder: Bool { true }
 
@@ -126,7 +133,7 @@ import SwiftUI
             if takesKeyFocusOnClick, window?.firstResponder !== self {
                 window?.makeFirstResponder(self)
             }
-            onMouseDown?(
+            press = onMouseDown?(
                 locationInView, viewSize, event.clickCount,
                 ViewportModifierKeys(event.modifierFlags))
             // Do NOT call super: it starts an NSView mouse-tracking loop.
@@ -145,6 +152,7 @@ import SwiftUI
                 guard hypot(location.x - origin.x, location.y - origin.y) >= Self.dragThreshold
                 else { return }
                 dragActive = true
+                press?.dragBegan()
             }
             // Window coords are y-up; viewport input is y-down like SwiftUI's DragGesture.
             let delta = SIMD2<Float>(
@@ -156,12 +164,19 @@ import SwiftUI
         }
 
         override func mouseUp(with event: NSEvent) {
-            defer {
-                dragOrigin = nil
-                dragActive = false
-                dragSamples = []
-            }
-            guard dragActive else { return }
+            if dragActive { endDrag(modifiers: ViewportModifierKeys(event.modifierFlags)) }
+            let released = press
+            press = nil
+            dragOrigin = nil
+            dragActive = false
+            dragSamples = []
+            // Last, with the press over: a click's pick is published from here (#313), and a
+            // host's handler may run an event loop of its own.
+            released?.released()
+        }
+
+        /// Reports the release velocity of the drag in progress.
+        private func endDrag(modifiers: ViewportModifierKeys) {
             // Velocity over the last ~100 ms of movement.
             var velocity = SIMD2<Float>.zero
             // Fall back to the previous sample when a quick flick leaves only one in the window.
@@ -176,7 +191,7 @@ import SwiftUI
                     Float(last.location.x - first.location.x) / dt,
                     Float(first.location.y - last.location.y) / dt)
             }
-            onDragEnd?(velocity, ViewportModifierKeys(event.modifierFlags))
+            onDragEnd?(velocity, modifiers)
         }
 
         override func magnify(with event: NSEvent) {
@@ -222,7 +237,7 @@ import SwiftUI
         var sampleCount: Int = 4
         var preferredFramesPerSecond: Int = 120
         var onScrollWheel: ((CGFloat, CGPoint, CGSize) -> Void)?
-        var onMouseDown: ((CGPoint, CGSize, Int, ViewportModifierKeys) -> Void)?
+        var onMouseDown: ((CGPoint, CGSize, Int, ViewportModifierKeys) -> PointerPress?)?
         var onKeyCombination: ((Character, ViewportModifierKeys) -> Bool)?
         var takesKeyFocusOnClick = false
         var onDrag: ((SIMD2<Float>, ViewportModifierKeys) -> Void)?

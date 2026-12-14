@@ -6,7 +6,7 @@ nav_order: 8
 
 # Measurements
 
-OCCTSwiftViewport includes a tap-to-measure system (added in v1.1.20, issue #68) that lets users tap geometry to accumulate world-space surface points and commit annotated measurements. Committed measurements are drawn by the built-in `MeasurementOverlay` — no extra rendering setup required.
+OCCTSwiftViewport includes a tap-to-measure system (added in v1.1.20, issue #68) that lets users tap geometry to accumulate world-space surface points and commit annotated measurements. Committed measurements are drawn by the built-in `MeasurementOverlay`, with no extra rendering setup.
 
 ---
 
@@ -16,7 +16,7 @@ OCCTSwiftViewport includes a tap-to-measure system (added in v1.1.20, issue #68)
 
 | Case | Points required | Committed as |
 |------|----------------|--------------|
-| `.none` | — | (tool inactive) |
+| `.none` | none | (tool inactive) |
 | `.distance` | 2 (start, end) | `ViewportMeasurement.distance` |
 | `.angle` | 3 (armA, vertex, armB) | `ViewportMeasurement.angle` |
 | `.radius` | 2 (center, edge point) | `ViewportMeasurement.radius` |
@@ -42,7 +42,7 @@ controller.measurementMode = .distance
 // Switch to angle measurement (clears any in-progress points automatically)
 controller.measurementMode = .angle
 
-// Deactivate — normal tap-to-select resumes
+// Deactivate: normal tap-to-select resumes
 controller.measurementMode = .none
 ```
 
@@ -52,7 +52,7 @@ Changing the mode while a measurement is in progress clears `pendingMeasurementP
 
 ## How taps accumulate into measurements
 
-While `measurementMode != .none`, each tap on a **face** (`.face` pick) is converted to a world-space surface point via Möller–Trumbore intersection and fed into `addMeasurementPoint(_:)`. `MetalViewportView` handles this routing automatically — taps call `handleMeasurementPick(result:ndc:bodies:aspectRatio:)` instead of the normal selection path so the selection stream is not disturbed.
+While `measurementMode != .none`, each tap on a **face** (`.face` pick) is converted to a world-space surface point via Möller–Trumbore intersection and fed into `addMeasurementPoint(_:)`. `MetalViewportView` handles this routing automatically: taps are treated as `handleMeasurementPick(result:ndc:bodies:aspectRatio:)` treats them, instead of the normal selection path, so the selection stream is not disturbed. On macOS a point is added on the release of a click, so orbiting between two points adds none.
 
 The internal flow per tap:
 
@@ -67,7 +67,7 @@ Edge and vertex picks, and taps that miss geometry, are silently ignored.
 
 ## Wiring the overlay
 
-`MetalViewportView` renders the `MeasurementOverlay` automatically — you do not need to add it yourself. Just place `MetalViewportView` and set the mode:
+`MetalViewportView` renders the `MeasurementOverlay` automatically; you do not need to add it yourself. Just place `MetalViewportView` and set the mode:
 
 ```swift
 import SwiftUI
@@ -141,7 +141,7 @@ A measurement with one end behind the camera (or, in orthographic, nearer than t
 
 ## Driving a distance measurement programmatically
 
-You can feed points directly without waiting for taps — useful for tests or automation:
+You can feed points directly without waiting for taps, which is useful for tests or automation:
 
 ```swift
 @MainActor
@@ -153,7 +153,7 @@ func addDistanceMeasurement(
     controller.measurementMode = .distance
     controller.addMeasurementPoint(start)
     controller.addMeasurementPoint(end)
-    // Two points satisfy .distance — measurement is committed and
+    // Two points satisfy .distance: the measurement is committed and
     // pendingMeasurementPoints is cleared automatically.
 }
 ```

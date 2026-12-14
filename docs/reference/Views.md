@@ -23,7 +23,7 @@ Two types form the public entry point to the viewport: `MetalViewportView` is th
 
 ## MetalViewportView
 
-A Metal-backed 3D viewport `View`. Wraps `MTKView` through platform-specific representables and wires up the full gesture stack: on iOS / visionOS: single-finger orbit (`DragGesture`), two-finger pan, pinch-to-zoom and roll (`UIPanGestureRecognizer`, `UIPinchGestureRecognizer` and `UIRotationGestureRecognizer` on one transparent overlay, all simultaneous), single tap (pick), double-tap; on macOS: mouse drag, scroll-wheel zoom, trackpad magnify/rotate, double-click and configured reset key combinations, all handled natively by the `MTKView` subclass. Double-taps, double-clicks and keys do nothing unless `GestureConfiguration.resetViewTriggers`, `doubleTap` or `doubleClick` opt in. On iOS / visionOS the double-tap recognizer is attached only when something uses it, so single-tap picks are not held back waiting for a possible second tap. Modifier-key interpretation for macOS (orbit / pan / zoom) lives in `ViewportController.dispatch(_:)` via `GestureConfiguration`.
+A Metal-backed 3D viewport `View`. Wraps `MTKView` through platform-specific representables and wires up the full gesture stack: on iOS / visionOS: single-finger orbit (`DragGesture`), two-finger pan, pinch-to-zoom and roll (`UIPanGestureRecognizer`, `UIPinchGestureRecognizer` and `UIRotationGestureRecognizer` on one transparent overlay, all simultaneous), single tap (pick), double-tap; on macOS: mouse drag, scroll-wheel zoom, trackpad magnify/rotate, double-click and configured reset key combinations, all handled natively by the `MTKView` subclass. A click picks on release and a drag picks nothing ([when a tap or click picks](Picking.md#when-a-tap-or-click-picks)). Double-taps, double-clicks and keys do nothing unless `GestureConfiguration.resetViewTriggers`, `doubleTap` or `doubleClick` opt in. On iOS / visionOS the double-tap recognizer is attached only when something uses it, so single-tap picks are not held back waiting for a possible second tap. Modifier-key interpretation for macOS (orbit / pan / zoom) lives in `ViewportController.dispatch(_:)` via `GestureConfiguration`.
 
 The view passes its size to `ViewportController.updateViewportSize(_:)` whenever it changes, which keeps pan 1:1 with the pointer. On iOS / visionOS it tells the controller where each drag starts: the one-finger drag's start (`setDragOrigin(offsetFromCenter:)`) and the two-finger pan's centroid where the fingers went down (`setTwoFingerDragOrigin(offsetFromCenter:)`), so an arcball drag of either kind can roll.
 
@@ -849,7 +849,7 @@ public var effectivePreferredFramesPerSecond: Int { get }
 @Published public private(set) var pickResult: PickResult?
 ```
 
-The most recent pick result for the user-geometry layer, or `nil` if nothing is selected. Updated by `handlePick(result:ndc:)`. Widget-layer picks are routed to `widgetPickResult` instead. The primitive index in it is always exact, on bodies of any size; see [Picking limits](Picking.md#limits).
+The most recent pick result for the user-geometry layer, or `nil` if nothing is selected. Updated by `handlePick(result:ndc:)`; from `MetalViewportView` on a tap, or on macOS on the release of a click. Widget-layer picks are routed to `widgetPickResult` instead. The primitive index in it is always exact, on bodies of any size; see [Picking limits](Picking.md#limits).
 
 #### `widgetPickResult`
 
@@ -881,7 +881,22 @@ The ID of the hovered body (macOS mouse hover), or `nil`.
 @Published public private(set) var lastPickNDC: SIMD2<Float>
 ```
 
-NDC coordinates (−1…+1) of the most recent pick tap, for sub-body operations.
+NDC coordinates (−1…+1) of the most recent pick tap or click, for sub-body operations. On macOS they are where the button went down, set on release.
+
+#### `lastPickModifiers`
+
+```swift
+public private(set) var lastPickModifiers: ViewportModifierKeys
+```
+
+The modifier keys held when the button went down for the click that was last published (macOS); empty on iOS / visionOS and after a pick you route yourself through `handlePick` or `handleMeasurementPick`. It is set before the pick is published, so `onPick` and `onWidgetPick` can read it. It is not `@Published`: read it where the pick arrives.
+
+```swift
+controller.onPick = { [weak controller] result in
+    guard let controller, let result else { return }
+    controller.selectBody(result.bodyID, toggle: controller.lastPickModifiers.contains(.shift))
+}
+```
 
 #### `selectionFilter`
 
@@ -931,7 +946,7 @@ controller.pickableKinds = [.face]
 public var onPick: ((PickResult?) -> Void)?
 ```
 
-Callback invoked whenever a user-geometry pick resolves (including misses, where the argument is `nil`).
+Callback invoked whenever a user-geometry pick resolves (including misses, where the argument is `nil`). From `MetalViewportView` on macOS that is on the release of a click, and never for a drag ([when a tap or click picks](Picking.md#when-a-tap-or-click-picks)).
 
 #### `onWidgetPick`
 
@@ -939,7 +954,7 @@ Callback invoked whenever a user-geometry pick resolves (including misses, where
 public var onWidgetPick: ((PickResult?) -> Void)?
 ```
 
-Callback invoked whenever a widget-layer pick resolves.
+Callback invoked whenever a widget-layer pick resolves. On macOS that is as the button goes down, without waiting for the release, so a gizmo drag can start from it.
 
 #### `handlePick(result:)`
 

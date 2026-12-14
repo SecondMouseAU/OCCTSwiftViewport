@@ -11,7 +11,7 @@ OCCTSwiftViewport provides two complementary picking paths. The **GPU pick path*
 
 ## Topics
 
-- [PrimitiveKind](#primitivekind) · [PickLayer](#picklayer) · [PickResult](#pickresult) · [Display mode and pick content](#display-mode-and-pick-content) · [Picking a region](#picking-a-region) · [RegionPickHit](#regionpickhit) · [Picking without a view](#picking-without-a-view) · [PickResultFilter](#pickresultfilter) · [RaycastHit](#raycasthit) · [SceneRaycast](#sceneraycast) · [Ray](#ray) · [ProjectionUtility](#projectionutility)
+- [PrimitiveKind](#primitivekind) · [PickLayer](#picklayer) · [When a tap or click picks](#when-a-tap-or-click-picks) · [PickResult](#pickresult) · [Display mode and pick content](#display-mode-and-pick-content) · [Picking a region](#picking-a-region) · [RegionPickHit](#regionpickhit) · [Picking without a view](#picking-without-a-view) · [PickResultFilter](#pickresultfilter) · [RaycastHit](#raycasthit) · [SceneRaycast](#sceneraycast) · [Ray](#ray) · [ProjectionUtility](#projectionutility)
 
 ---
 
@@ -59,6 +59,32 @@ Defined in `Types/ViewportBody.swift`. Determines which published pick stream a 
 | `.widget` | `ViewportController.widgetPickResult` |
 
 Set per body via `ViewportBody.pickLayer`. The widget layer is intended for manipulator widgets (e.g. OCCTSwiftAIS gizmos) whose picks should not enter the user selection stream. A `PickResultFilter` assigned to `ViewportController.selectionFilter` only gates the `.userGeometry` stream; widget-layer picks bypass it entirely.
+
+---
+
+## When a tap or click picks
+
+`MetalViewportView` picks for a tap (iOS, visionOS) or a left click (macOS). A drag picks nothing.
+
+| Platform | Pick read | `pickResult` / `onPick` published | `widgetPickResult` / `onWidgetPick` published |
+|---|---|---|---|
+| iOS, visionOS | on a single tap | when the readback completes | when the readback completes |
+| macOS | as the button goes down | on release, if no drag became active | at once, without waiting for release |
+
+On macOS (#313):
+
+- **Click or drag.** A drag is a movement of 3 pt or more from where the button went down (through v1.3.8 it was 1 pt, which is too little now that a drag picks nothing: a click that jittered by a point would be lost), whatever it is mapped to: orbit, pan, zoom, or `.select`, which leaves the drag to the app. A press that has become a drag picks nothing, even if the pointer comes back. So an orbit keeps the selection, whether it starts on a face or on empty space.
+- **What the result names.** It is what was under the pointer when the button went down, through the camera of that moment, even if the scene or the camera changed while the button was held.
+- **Modifier keys.** `ViewportController.lastPickModifiers` holds the keys held when the button went down. `NSEvent.modifierFlags` read inside `onPick` gives the keys held at release.
+- **Widgets.** A hit on a `PickLayer.widget` body is published as soon as it is read, since a gizmo drag starts from it.
+- **Measuring.** While `measurementMode != .none` every hit is a measurement point, a widget's included, and the point is added by a click, never by a drag.
+- **Release never seen.** A press whose mouse-up never reaches the view (a menu or a modal panel took it) picks nothing.
+- **Other buttons.** The right and middle buttons do not pick.
+- **Double-click.** Each click picks on its own release. The `.tap(ndc:count:)` input event still arrives as the button goes down, so `.tap(count: 2)` comes before the second pick (see [Input](Input.md#tapndccount)).
+
+Through v1.3.8 the pick was published as the button went down, so a drag that moved the camera also picked where it started. An app that worked around that by holding what `onPick` delivered until release no longer needs to. A pick now arrives during the view's `mouseUp`, or just after it for a click shorter than the readback. An `NSEvent` local monitor sees the mouse-up before the view does, so an app that stores every pick and applies it only from such a monitor misses it.
+
+The click-or-drag decision applies to `MetalViewportView`. `ViewportRenderer.performPick(at:completion:)` and `ViewportController.handlePick(result:ndc:)` pick and publish when they are called, so an app with its own view decides for itself.
 
 ---
 
@@ -229,8 +255,8 @@ By default the GPU pick pass writes only what the current `DisplayMode` shows, s
 
 | Mode | Faces | Edges (bodies with a mesh) |
 |---|:---:|:---:|
-| `.wireframe` | — | ✓ |
-| `.shaded`, `.flat`, `.unlit`, `.rendered` | ✓ | — |
+| `.wireframe` | no | ✓ |
+| `.shaded`, `.flat`, `.unlit`, `.rendered` | ✓ | no |
 | `.shadedWithEdges` | ✓ | ✓ |
 | `.xray` | ✓ | ✓ |
 
