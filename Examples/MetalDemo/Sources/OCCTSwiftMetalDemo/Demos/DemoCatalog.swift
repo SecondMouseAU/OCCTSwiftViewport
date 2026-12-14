@@ -21,6 +21,8 @@ enum DemoCatalog {
         Curve2DAnalysisDemos.all,
         Curve2DAnalyticDemos.all,
         Curve2DSolverDemos.all,
+        Curve3DDemos.all,
+        Curve3DAnalysisDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
