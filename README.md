@@ -616,7 +616,7 @@ The library itself (`Package.swift`) has no OCCTSwift dependency. The Xcode demo
 
 `project-verify.yml` generates the OCCT-free `DirectMeshVerify` rig on its own, with no OCCT download at all.
 
-The example packages under `Examples/` take the viewport as `.package(name: "OCCTSwiftViewport", path: "../..")`, so `DocFigures` and `DirectMeshLiveDemo` build from any checkout directory name. `MetalDemo` and `CookbookRender` also pull in OCCTSwiftTools, which depends on the viewport itself (`MetalDemo` takes it as a product of OCCTSwiftInteraction by URL; `CookbookRender` still takes sibling `OCCTSwift` and `OCCTSwiftTools` checkouts); the local copy only replaces Tools' copy when the checkout directory is named `OCCTSwiftViewport`, so build those two from a checkout with that name, not from a worktree or a renamed clone.
+The example packages under `Examples/` take the viewport as `.package(name: "OCCTSwiftViewport", path: "../..")`, so `DocFigures` and `DirectMeshLiveDemo` build from any checkout directory name. `MetalDemo` and `CookbookRender` also pull in OCCTSwiftTools, which depends on the viewport itself (`MetalDemo` takes it as a product of OCCTSwiftInteraction by URL; `CookbookRender` still takes sibling `OCCTSwift` and `OCCTSwiftTools` checkouts); the local copy only replaces Tools' copy when the checkout directory is named `OCCTSwiftViewport`, so build those two from a checkout with that name, not from a worktree or a renamed clone ([Examples/MetalDemo/README.md](Examples/MetalDemo/README.md) shows how to build the demo from one).
 
 ## Changelog
 
