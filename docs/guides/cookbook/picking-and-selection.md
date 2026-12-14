@@ -166,7 +166,7 @@ See [Offscreen Rendering](offscreen-rendering.md#picking-headlessly).
 
 ## Reading a pick result
 
-After a tap, the renderer reads the pick texture and populates `ViewportController.pickResult` (a `@Published` property). Subscribe with Combine or read it directly in SwiftUI:
+After a tap, the renderer reads the pick texture and populates `ViewportController.pickResult` (a `@Published` property). On macOS that happens on the release of a click; a drag that orbits, pans or zooms picks nothing, so the selection stays ([details](../../reference/Picking.md#when-a-tap-or-click-picks)). Subscribe with Combine or read it directly in SwiftUI:
 
 ```swift
 // SwiftUI: react inside .onChange

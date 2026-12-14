@@ -238,7 +238,7 @@ let action = controller.configuration.gestureConfiguration.dragAction(for: modif
 | `.scroll(delta:cursorNDC:aspectRatio:)` | scroll amount + cursor NDC | Scroll wheel |
 | `.tap(ndc:count:)` | NDC position + tap count | Tap / click |
 
-NDC coordinates are in the range −1…+1 on each axis. A double-tap (`count >= 2`) does nothing by default. It resets the view if `resetViewTriggers` lists a matching `.doubleTap` / `.doubleClick(modifiers:)`, and otherwise runs `doubleTap` (`doubleClick` on macOS), for example `.focusOnPoint` to move the pivot onto the surface under the tap. Single taps are observational via `dispatch` (picking runs on a separate renderer path).
+NDC coordinates are in the range −1…+1 on each axis. A double-tap (`count >= 2`) does nothing by default. It resets the view if `resetViewTriggers` lists a matching `.doubleTap` / `.doubleClick(modifiers:)`, and otherwise runs `doubleTap` (`doubleClick` on macOS), for example `.focusOnPoint` to move the pivot onto the surface under the tap. Single taps are observational via `dispatch` (picking runs on a separate renderer path). On macOS `.tap` arrives as the button goes down, even for a press that turns into a drag; `onPick` fires only for a click, on release.
 
 ---
 

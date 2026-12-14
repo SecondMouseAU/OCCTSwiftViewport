@@ -428,7 +428,10 @@ struct GestureSettingsTests {
         func macClickCountForwarded() throws {
             let view = ScrollCaptureMTKView()
             var clicks: [(Int, ViewportModifierKeys)] = []
-            view.onMouseDown = { _, _, count, modifiers in clicks.append((count, modifiers)) }
+            view.onMouseDown = { _, _, count, modifiers in
+                clicks.append((count, modifiers))
+                return nil
+            }
             for (clickCount, flags) in [(1, NSEvent.ModifierFlags()), (2, .option)] {
                 let event = try #require(
                     NSEvent.mouseEvent(

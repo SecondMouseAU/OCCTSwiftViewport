@@ -555,6 +555,10 @@ private struct SampledPipelines {
     /// normal from buffer 2 (de-interleaved), so bodies built via `ViewportBody.directMesh(...)`
     /// render without a CPU interleave.
     let directMeshPipeline: MTLRenderPipelineState
+    /// `shadedPipeline` and `directMeshPipeline` with source-over blending, for translucent
+    /// surfaces.
+    let translucentShadedPipeline: MTLRenderPipelineState
+    let translucentDirectMeshPipeline: MTLRenderPipelineState
     let wireframePipeline: MTLRenderPipelineState
     /// Quad-expanded wireframe pipeline (variable width + dash patterns).
     let quadEdgePipeline: MTLRenderPipelineState?
@@ -596,6 +600,13 @@ private struct SampledPipelines {
             let directMesh = RendererSharedSetup.makeShadedPipelineState(
                 device: device, library: library, sampleCount: sampleCount,
                 depthFormat: depthFormat, vertexDescriptor: directVertexDesc),
+            let translucentShaded = RendererSharedSetup.makeShadedPipelineState(
+                device: device, library: library, sampleCount: sampleCount,
+                depthFormat: depthFormat, vertexDescriptor: vertexDesc, blending: .sourceOver),
+            let translucentDirectMesh = RendererSharedSetup.makeShadedPipelineState(
+                device: device, library: library, sampleCount: sampleCount,
+                depthFormat: depthFormat, vertexDescriptor: directVertexDesc,
+                blending: .sourceOver),
             let wireframe = RendererSharedSetup.makeWireframePipelineState(
                 device: device, library: library, sampleCount: sampleCount,
                 depthFormat: depthFormat, vertexDescriptor: vertexDesc),
@@ -609,6 +620,8 @@ private struct SampledPipelines {
 
         shadedPipeline = shaded
         directMeshPipeline = directMesh
+        translucentShadedPipeline = translucentShaded
+        translucentDirectMeshPipeline = translucentDirectMesh
         wireframePipeline = wireframe
         gridPipeline = grid
         axisPipeline = axis
@@ -1208,6 +1221,9 @@ public final class OffscreenRenderer: Sendable {
             bodyUniforms: inout BodyUniforms,
             refine: Bool = true
         ) {
+            // Set by the caller's alpha: a translucent surface is blended.
+            let translucent =
+                RendererSharedSetup.surfaceBlending(alpha: bodyUniforms.color.w) == .sourceOver
             guard let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer,
                 buffers.indexCount > 0
             else { return }
@@ -1224,19 +1240,24 @@ public final class OffscreenRenderer: Sendable {
                 colorBuffer: buffers.vertexColorBuffer, placeholder: vb, indices: ib)
             if refine,
                 Self.encodeRefinedDraw(
-                    encoder: mainEncoder, buffers: buffers, meshPipeline: refined?.meshShaded,
-                    tessellatedPipeline: refined?.tessellatedShaded, uniforms: &uniforms,
-                    vertexColors: vertexColors)
+                    encoder: mainEncoder, buffers: buffers,
+                    meshPipeline: translucent ? refined?.meshTranslucent : refined?.meshShaded,
+                    tessellatedPipeline: translucent
+                        ? refined?.tessellatedTranslucent : refined?.tessellatedShaded,
+                    uniforms: &uniforms, vertexColors: vertexColors)
             {
                 return
             }
             if let nb = buffers.normalBuffer {
                 // Direct-mesh path (Option A): position@0 + normal@2, no interleave.
-                mainEncoder.setRenderPipelineState(pipelines.directMeshPipeline)
+                mainEncoder.setRenderPipelineState(
+                    translucent
+                        ? pipelines.translucentDirectMeshPipeline : pipelines.directMeshPipeline)
                 mainEncoder.setVertexBuffer(vb, offset: 0, index: 0)
                 mainEncoder.setVertexBuffer(nb, offset: 0, index: 2)
             } else {
-                mainEncoder.setRenderPipelineState(pipelines.shadedPipeline)
+                mainEncoder.setRenderPipelineState(
+                    translucent ? pipelines.translucentShadedPipeline : pipelines.shadedPipeline)
                 mainEncoder.setVertexBuffer(vb, offset: 0, index: 0)
             }
             RendererSharedSetup.encodeVertexColors(encoder: mainEncoder, binding: vertexColors)
@@ -1419,7 +1440,7 @@ public final class OffscreenRenderer: Sendable {
         var transparentBodies: [(body: ViewportBody, buffers: BodyBuffersOffscreen)] = []
         for body in bodies where body.isVisible && body.renderLayer == .geometry {
             guard let buffers = bodyBufferCache[body.id] else { continue }
-            // Point-cloud bodies are drawn in the dedicated pass below — skip
+            // Point-cloud bodies are drawn in the dedicated pass below: skip
             // the mesh + wireframe paths entirely.
             if body.primitiveKind == .point { continue }
 
@@ -1552,7 +1573,7 @@ public final class OffscreenRenderer: Sendable {
                     {
                         mainEncoder.setCullMode(culled)
                         entry.draw.encodeShaded(
-                            encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
+                            encoder: mainEncoder, pipeline: heightfieldPipelines.translucent,
                             uniforms: &uniforms, bodyUniforms: &bodyUniforms)
                     }
                     continue
@@ -1799,8 +1820,12 @@ public final class OffscreenRenderer: Sendable {
                 uniforms.modelMatrix = entry.body.transform
                 uniforms.shadowParams.z = 0
                 var bodyUniforms = BodyUniforms(body: entry.body, objectIndex: 0, isSelected: 0)
+                let blended =
+                    RendererSharedSetup.surfaceBlending(alpha: bodyUniforms.color.w) == .sourceOver
                 entry.draw.encodeShaded(
-                    encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
+                    encoder: mainEncoder,
+                    pipeline: blended
+                        ? heightfieldPipelines.translucent : heightfieldPipelines.shaded,
                     uniforms: &uniforms, bodyUniforms: &bodyUniforms)
             }
         }
@@ -2728,7 +2753,7 @@ private struct BodyBuffersOffscreen {
 
     /// Per-point colour buffer (stride 16).
     ///
-    /// Nil when `body.vertexColors` is empty or its length doesn't match `body.vertices` — the pass
+    /// Nil when `body.vertexColors` is empty or its length doesn't match `body.vertices`; the pass
     /// falls back to `body.color` in that case.
     let pointColorBuffer: MTLBuffer?
 

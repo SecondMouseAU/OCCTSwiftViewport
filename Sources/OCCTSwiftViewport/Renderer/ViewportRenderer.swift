@@ -65,12 +65,12 @@ struct Uniforms {
 
 // Per-body shader uniforms.
 //
-// IMPORTANT — Swift↔Metal sync:
+// IMPORTANT: Swift↔Metal sync:
 // The matching `struct BodyUniforms` lives in Renderer/Shaders.metal.
 // Field order, types, and 16-byte alignment must stay identical.
 // Total stride is 64 bytes (4 × float4-equivalent slots).
 struct BodyUniforms {
-    var color: SIMD4<Float>  // offset  0  (16) — base colour rgb, opacity in a
+    var color: SIMD4<Float>  // offset  0  (16): base colour rgb, opacity in a
     var objectIndex: UInt32 = 0  // offset 16
     var roughness: Float = 0.5  // offset 20
     var metallic: Float = 0.0  // offset 24
@@ -79,7 +79,7 @@ struct BodyUniforms {
     var clearcoatRoughness: Float = 0.03  // offset 36
     var ior: Float = 1.5  // offset 40
     var _pad0: Float = 0  // offset 44
-    // offset 48 — xyz = emissive linear RGB, w = strength
+    // offset 48: xyz = emissive linear RGB, w = strength
     var emissiveAndStrength: SIMD4<Float> = .zero
 }
 
@@ -103,14 +103,14 @@ extension BodyUniforms {
     }
 }
 
-// IMPORTANT — Swift↔Metal sync (see Renderer/Shaders.metal `struct PointParams`).
+// IMPORTANT: Swift↔Metal sync (see Renderer/Shaders.metal `struct PointParams`).
 // Field order, types, and 16-byte alignment must stay identical. Total stride = 32 bytes.
 struct PointParamsSwift {
-    var baseColor: SIMD4<Float>  // offset  0 — fallback colour when vertexColors empty
+    var baseColor: SIMD4<Float>  // offset  0: fallback colour when vertexColors empty
     var worldRadius: Float  // offset 16
-    var pxPerWorldFactor: Float  // offset 20 — viewportHeight * projection[1][1] / 2
+    var pxPerWorldFactor: Float  // offset 20: viewportHeight * projection[1][1] / 2
     var useVertexColors: UInt32  // offset 24
-    var vertexColorSpace: UInt32 = 0  // offset 28 — 0 = sRGB display values, 1 = linear
+    var vertexColorSpace: UInt32 = 0  // offset 28: 0 = sRGB display values, 1 = linear
 }
 
 // Swift↔Metal sync: Renderer/Shaders.metal `struct GridUniforms` (same field order; `rows`
@@ -132,14 +132,14 @@ struct AxisUniforms {
     var viewProjectionMatrix: simd_float4x4
 }
 
-// IMPORTANT — Swift↔Metal sync (see Renderer/Shaders.metal `struct SelectionOutlineParams`).
+// IMPORTANT: Swift↔Metal sync (see Renderer/Shaders.metal `struct SelectionOutlineParams`).
 // Field order, types, and 16-byte alignment must stay identical. Total stride = 32 bytes.
 struct SelectionOutlineParamsSwift {
     var selected: SIMD4<Float>  // offset  0: rgb = selected outline colour, w = width (pixels)
     var hovered: SIMD4<Float>  // offset 16: rgb = hover outline colour, w = width (pixels)
 }
 
-// IMPORTANT — Swift↔Metal sync (see Renderer/Shaders.metal `struct EdgeUniforms`).
+// IMPORTANT: Swift↔Metal sync (see Renderer/Shaders.metal `struct EdgeUniforms`).
 // Field order, types, and 16-byte alignment must stay identical. Total size = stride = 352 bytes:
 // the Metal struct is 16-byte aligned, so its declared size is rounded up to a multiple of 16, but
 // Swift's `MemoryLayout.size` is not (the struct ended at 344 until `_pad2` was added, and the
@@ -220,7 +220,7 @@ struct SSAOParamsSwift {
     var dofEnabled: Float
 }
 
-// IMPORTANT — Swift↔Metal sync (see Renderer/Shaders.metal `struct TAAParams`).
+// IMPORTANT: Swift↔Metal sync (see Renderer/Shaders.metal `struct TAAParams`).
 struct TAAParamsSwift {
     var blendFactor: Float
     var disableClamp: Float = 0  // 1.0 = skip neighborhood AABB clamp (use for static scenes)
@@ -228,7 +228,7 @@ struct TAAParamsSwift {
     var texelSize: SIMD2<Float>
 }
 
-// IMPORTANT — Swift↔Metal sync (see Renderer/Shaders.metal `struct SkyboxUniforms`).
+// IMPORTANT: Swift↔Metal sync (see Renderer/Shaders.metal `struct SkyboxUniforms`).
 struct SkyboxUniformsSwift {
     var inverseViewProjection: simd_float4x4
     // x = rotationY, y = backgroundExposure, z = mipLevel, w = tone-map scale (exposure / whitePoint)
@@ -278,7 +278,7 @@ private struct BodyBuffers {
     let pointPositionBuffer: MTLBuffer?
     /// Per-point colour buffer (stride 16).
     ///
-    /// Nil when the body has no `vertexColors` set — the pass falls back to the body colour.
+    /// Nil when the body has no `vertexColors` set; the pass falls back to the body colour.
     let pointColorBuffer: MTLBuffer?
     let vertexCount: Int
     // Tessellation (nil when tessellation disabled or edge-only body)
@@ -327,7 +327,7 @@ struct FrameRenderTargets {
     /// Main colour pass descriptor, with attachments, load/store actions and clear values set.
     let mainPassDescriptor: MTLRenderPassDescriptor
 
-    /// Texture the frame's final composite lands in — the drawable's texture on the live path.
+    /// Texture the frame's final composite lands in: the drawable's texture on the live path.
     let finalColorTexture: MTLTexture
 
     /// Target size in pixels.
@@ -356,7 +356,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
-    // MSAA pipelines (sampleCount matches view — 4 or 1)
+    // MSAA pipelines (sampleCount matches view: 4 or 1)
     private let shadedPipeline: MTLRenderPipelineState
     /// Direct-mesh shaded pipeline (Option A).
     ///
@@ -364,6 +364,10 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// and normal from buffer 2 (de-interleaved), so bodies built via
     /// `ViewportBody.directMesh(...)` render without a CPU interleave.
     private let directMeshPipeline: MTLRenderPipelineState
+    /// `shadedPipeline` and `directMeshPipeline` with source-over blending, for translucent
+    /// surfaces.
+    private let translucentShadedPipeline: MTLRenderPipelineState
+    private let translucentDirectMeshPipeline: MTLRenderPipelineState
     private let wireframePipeline: MTLRenderPipelineState
     /// Quad-expanded wireframe pipeline (variable width + dash patterns).
     private let quadEdgePipeline: MTLRenderPipelineState?
@@ -414,7 +418,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     private let stencilMaskDirectPipeline: MTLRenderPipelineState
 
     // Per-triangle highlight overlay (issue #25).
-    // Drawn with the same vertex pipeline as shaded — so identical positions —
+    // Drawn with the same vertex pipeline as shaded (so identical positions)
     // but composites per-triangle style color over the existing fragment.
     private let highlightPipeline: MTLRenderPipelineState
     /// Direct-mesh per-triangle highlight pipeline (two-buffer descriptor, position@0 /
@@ -428,7 +432,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// geometry.
     private let overlayDepthState: MTLDepthStencilState
 
-    // .lessEqual + write disabled — for the per-triangle highlight pass.
+    // .lessEqual + write disabled, for the per-triangle highlight pass.
     // Identical-position highlight triangles win ties with the shaded pass
     // without depth-fighting; depth write off so later passes aren't disturbed.
     private let highlightDepthState: MTLDepthStencilState
@@ -438,13 +442,14 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     private let selectionMaskState: MTLDepthStencilState
     private let matcapTexture: MTLTexture
     private let msaaSampleCount: Int
-    // Skybox (HDR background draw — IBL cubemap as fullscreen background)
+    // Skybox (HDR background draw: IBL cubemap as fullscreen background)
     private let skyboxPipeline: MTLRenderPipelineState?
     private let skyboxDepthState: MTLDepthStencilState?
 
     // Hardware tessellation (PN triangles)
     private let tessellationManager: TessellationManager?
     private let tessellatedShadedPipeline: MTLRenderPipelineState?
+    private let tessellatedTranslucentPipeline: MTLRenderPipelineState?
     private let tessellatedShadowPipeline: MTLRenderPipelineState?
     private let tessellatedDepthOnlyPipeline: MTLRenderPipelineState?
     // Internal (not private) so headless tests can tell whether the tessellated pick path ran.
@@ -474,6 +479,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
     // Mesh shaders (Apple9+ / M3+ / A17+)
     private let meshShaderShadedPipeline: MTLRenderPipelineState?
+    private let meshShaderTranslucentPipeline: MTLRenderPipelineState?
     private let meshShaderShadowPipeline: MTLRenderPipelineState?
     private let meshShaderDepthOnlyPipeline: MTLRenderPipelineState?
     // Internal (not private) so headless tests can tell whether the mesh-shader pick path ran.
@@ -694,6 +700,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         self.directMeshPipeline = directMeshPipeline
 
         guard
+            let translucentShadedPipeline = RendererSharedSetup.makeShadedPipelineState(
+                device: device, library: library, sampleCount: sampleCount,
+                depthFormat: depthFormat, vertexDescriptor: vertexDesc, blending: .sourceOver),
+            let translucentDirectMeshPipeline = RendererSharedSetup.makeShadedPipelineState(
+                device: device, library: library, sampleCount: sampleCount,
+                depthFormat: depthFormat, vertexDescriptor: directVertexDesc,
+                blending: .sourceOver)
+        else {
+            return nil
+        }
+        self.translucentShadedPipeline = translucentShadedPipeline
+        self.translucentDirectMeshPipeline = translucentDirectMeshPipeline
+
+        guard
             let wireframePipeline = RendererSharedSetup.makeWireframePipelineState(
                 device: device, library: library, sampleCount: sampleCount,
                 depthFormat: depthFormat, vertexDescriptor: vertexDesc)
@@ -734,7 +754,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }
         self.axisPipeline = axisPipeline
 
-        // Skybox pipeline (MSAA, no vertex buffer — fullscreen triangle from vertex_id)
+        // Skybox pipeline (MSAA, no vertex buffer: fullscreen triangle from vertex_id)
         self.skyboxPipeline = RendererSharedSetup.makeSkyboxPipelineState(
             device: device, library: library, sampleCount: sampleCount,
             depthFormat: depthFormat, label: "skybox")
@@ -755,7 +775,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             device: device, library: library, sampleCount: sampleCount,
             depthFormat: depthFormat, label: "visible_point")
 
-        // Depth-only pipeline (for SSAO depth pass — no color attachments)
+        // Depth-only pipeline (for SSAO depth pass: no color attachments)
         guard
             let depthOnlyPipeline = RendererSharedSetup.makeDepthOnlyPipelineState(
                 device: device, library: library, vertexDescriptor: vertexDesc,
@@ -859,13 +879,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             self.pipelineMaxTessFactor = maxTessFactor
 
             var diagErrors: [String] = []
+            // Both or neither, so opaque and translucent bodies are drawn by the same path.
             do {
-                self.tessellatedShadedPipeline =
-                    try RendererSharedSetup.makeTessellatedShadedPipelineState(
-                        device: device, library: library, sampleCount: sampleCount,
-                        depthFormat: depthFormat, maxFactor: maxTessFactor)
+                let opaque = try RendererSharedSetup.makeTessellatedShadedPipelineState(
+                    device: device, library: library, sampleCount: sampleCount,
+                    depthFormat: depthFormat, maxFactor: maxTessFactor)
+                let translucent = try RendererSharedSetup.makeTessellatedShadedPipelineState(
+                    device: device, library: library, sampleCount: sampleCount,
+                    depthFormat: depthFormat, maxFactor: maxTessFactor, blending: .sourceOver,
+                    label: "tessellated_translucent")
+                self.tessellatedShadedPipeline = opaque
+                self.tessellatedTranslucentPipeline = translucent
             } catch {
                 self.tessellatedShadedPipeline = nil
+                self.tessellatedTranslucentPipeline = nil
                 diagErrors.append("shaded: \(error.localizedDescription)")
             }
             do {
@@ -942,6 +969,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         } else {
             self.tessellationManager = nil
             self.tessellatedShadedPipeline = nil
+            self.tessellatedTranslucentPipeline = nil
             self.tessellatedShadowPipeline = nil
             self.tessellatedDepthOnlyPipeline = nil
             self.tessellatedPickPipeline = nil
@@ -969,11 +997,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             }
         }
         if RendererSharedSetup.wantsMeshShaders(quality, device: device) {
-            self.meshShaderShadedPipeline = meshPipeline {
+            // Both or neither, as for the tessellated pair.
+            let opaqueMesh = meshPipeline {
                 try RendererSharedSetup.makeMeshShaderShadedPipelineState(
                     device: device, library: library, sampleCount: sampleCount,
                     depthFormat: depthFormat)
             }
+            let translucentMesh = meshPipeline {
+                try RendererSharedSetup.makeMeshShaderShadedPipelineState(
+                    device: device, library: library, sampleCount: sampleCount,
+                    depthFormat: depthFormat, blending: .sourceOver, label: "mesh_translucent")
+            }
+            let hasMeshPair = opaqueMesh != nil && translucentMesh != nil
+            self.meshShaderShadedPipeline = hasMeshPair ? opaqueMesh : nil
+            self.meshShaderTranslucentPipeline = hasMeshPair ? translucentMesh : nil
             // Both the shadow map (#162) and the SSAO/silhouette prepass honour section planes.
             self.meshShaderShadowPipeline = meshPipeline {
                 try RendererSharedSetup.makeMeshShaderShadowPipelineState(
@@ -1011,6 +1048,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             #endif
         } else {
             self.meshShaderShadedPipeline = nil
+            self.meshShaderTranslucentPipeline = nil
             self.meshShaderShadowPipeline = nil
             self.meshShaderDepthOnlyPipeline = nil
             self.meshShaderPickPipeline = nil
@@ -1076,7 +1114,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }
         self.overlayDepthState = overlayDepthState
 
-        // .lessEqual + write disabled — for the highlight pass. Same geometry as
+        // .lessEqual + write disabled, for the highlight pass. Same geometry as
         // the shaded pass at the same positions; we want them to win the depth
         // tie without writing depth so subsequent passes aren't disturbed.
         guard
@@ -1087,7 +1125,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }
         self.highlightDepthState = highlightDepthState
 
-        // .less + write disabled — for the transparent surface pass (issue #53).
+        // .less + write disabled, for the transparent surface pass (issue #53).
         // Transparent bodies test against the opaque depth buffer (so they hide
         // behind opaque geometry) but don't write depth, so back-to-front sorted
         // translucent surfaces composite without occluding each other in depth.
@@ -1129,7 +1167,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         super.init()
 
         // Lets the controller forward performRegionPick(pixelRect:completion:) (issue #90)
-        // to this renderer without the controller extending its lifetime — see
+        // to this renderer without the controller extending its lifetime; see
         // ViewportController.attachedRenderer.
         controller.attachedRenderer = self
     }
@@ -1369,7 +1407,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             size: size, contentScale: contentScale, clearColor: clearColor)
     }
 
-    /// Encodes one complete frame — every pass `draw(in:)` runs — into `targets`.
+    /// Encodes one complete frame (every pass `draw(in:)` runs) into `targets`.
     ///
     /// The live path and the off-screen path (`renderHeadless(...)`) both go through here, so the
     /// two can never drift apart in the way a parallel headless implementation would.
@@ -1456,7 +1494,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
         // TAA / progressive accumulation: apply Halton(2,3) sub-pixel jitter to the
         // projection matrix so each frame rasterizes at a different sub-pixel offset.
-        // Without this, the existing TAA resolve only softens — it doesn't supersample.
+        // Without this, the existing TAA resolve only softens; it doesn't supersample.
         // We must compute the jitter here (pre-draw) to use the same value in the
         // TAA resolve pass below.
         let taaWillRun =
@@ -1599,7 +1637,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         currentLayerMap = layerMap
 
         // Per-body frustum culling (issue #42): off-screen bodies are skipped
-        // inline in the main pass below, using the cached local AABB — no per-frame
+        // inline in the main pass below, using the cached local AABB, with no per-frame
         // Set / extra String hashing. The shadow pass is intentionally not
         // camera-culled (off-screen casters can shadow visible geometry); bodies
         // with no bounds are never culled.
@@ -1778,7 +1816,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
                     for body in bodies where body.isVisible {
                         guard let buffers = bodyBufferCache[body.id] else { continue }
-                        // Overlay bodies don't cast shadows — they are UI affordances.
+                        // Overlay bodies don't cast shadows: they are UI affordances.
                         if body.renderLayer == .overlay { continue }
                         // Direct-mesh bodies cast shadows via shadowDirectPipeline (handled in the
                         // standard draw branch below), so they are NOT excluded here.
@@ -1975,11 +2013,11 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             // Overlay bodies are drawn after the selection outline, in their own pass.
             if body.renderLayer == .overlay { continue }
             // Point-cloud bodies are drawn in the dedicated visible-point pass
-            // below — skip the mesh + wireframe paths so a `.point` body that
+            // below: skip the mesh + wireframe paths so a `.point` body that
             // happens to also carry stray vertexData/edges doesn't double-draw.
             if body.primitiveKind == .point { continue }
             // Translucent geometry bodies' surfaces are deferred to the sorted transparent
-            // pass below (a body with edges only — no mesh — is unaffected). Their edges still
+            // pass below (a body with edges only, no mesh, is unaffected). Their edges still
             // draw here, so a translucent body keeps its edges, and `.xray` (which makes every
             // surface translucent) has them.
             let defersSurface =
@@ -2000,7 +2038,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             var bodyUniforms = BodyUniforms(
                 body: body, objectIndex: bodyObjectIndex, isSelected: selState)
 
-            // Main opaque pass — direct-mesh bodies ARE rendered here (encodeShadedSurface picks
+            // Main opaque pass: direct-mesh bodies ARE rendered here (encodeShadedSurface picks
             // the directMeshPipeline when normalBuffer is set). The shadow / pick / depth / overlay
             // passes above & below now route direct bodies through their own *Direct pipelines
             // (two-buffer descriptor: position@0 / normal@2) rather than skipping them.
@@ -2034,7 +2072,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 encodeShadedSurface(
                     mainEncoder, buffers: buffers, vertexColorMode: body.vertexColorMode,
                     vertexColorSpace: body.vertexColorSpace, uniforms: &uniforms,
-                    useMeshShaders: useMeshShaders, useTessellation: useTessellation)
+                    alpha: bodyUniforms.color.w, useMeshShaders: useMeshShaders,
+                    useTessellation: useTessellation)
 
                 // Per-triangle highlights (issue #25) straight over the surface they style, so
                 // they composite before the translucent pass rather than over it (#171).
@@ -2239,7 +2278,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     {
                         mainEncoder.setCullMode(culled)
                         entry.draw.encodeShaded(
-                            encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
+                            encoder: mainEncoder, pipeline: heightfieldPipelines.translucent,
                             uniforms: &uniforms, bodyUniforms: &bodyUniforms)
                     }
                     continue
@@ -2272,7 +2311,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     encodeShadedSurface(
                         mainEncoder, buffers: d.buffers, vertexColorMode: d.body.vertexColorMode,
                         vertexColorSpace: d.body.vertexColorSpace, uniforms: &uniforms,
-                        useMeshShaders: useMeshShaders, useTessellation: useTessellation)
+                        alpha: bodyUniforms.color.w, useMeshShaders: useMeshShaders,
+                        useTessellation: useTessellation)
                     if d.buffers.triangleStyleBuffer != nil {
                         mainEncoder.setDepthStencilState(highlightDepthState)
                         encodeTriangleHighlight(
@@ -2397,7 +2437,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }
         if hasPointBodies, let pointPipeline = visiblePointPipeline {
             // pxPerWorldFactor = viewportHeight * projection[1][1] / 2
-            // — see Shaders.metal `visible_point_vertex` for derivation.
+            // (see Shaders.metal `visible_point_vertex` for derivation).
             let pxPerWorldFactor = Float(drawableSize.height) * projMatrix.columns.1.y * 0.5
             mainEncoder.setRenderPipelineState(pointPipeline)
             mainEncoder.setDepthStencilState(depthState)
@@ -2557,21 +2597,26 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 var bodyUniforms = BodyUniforms(
                     body: body, objectIndex: bodyObjectIndex, isSelected: 0)
 
-                // Direct-mesh overlay bodies draw via directMeshPipeline (handled below), so
-                // they are NOT excluded here.
+                // Direct-mesh overlay bodies draw through the direct-mesh pipeline (handled
+                // below), so they are NOT excluded here.
                 let hasMesh =
                     buffers.vertexBuffer != nil && buffers.indexBuffer != nil
                     && buffers.indexCount > 0
                 let hasEdges = buffers.edgeVertexBuffer != nil && buffers.edgeVertexCount > 0
 
                 if hasMesh, let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer {
+                    let blended =
+                        RendererSharedSetup.surfaceBlending(alpha: bodyUniforms.color.w)
+                        == .sourceOver
                     if let nb = buffers.normalBuffer {
                         // Direct-mesh body (Option A): position@0 + normal@2, shared shaded shaders.
-                        mainEncoder.setRenderPipelineState(directMeshPipeline)
+                        mainEncoder.setRenderPipelineState(
+                            blended ? translucentDirectMeshPipeline : directMeshPipeline)
                         mainEncoder.setVertexBuffer(vb, offset: 0, index: 0)
                         mainEncoder.setVertexBuffer(nb, offset: 0, index: 2)
                     } else {
-                        mainEncoder.setRenderPipelineState(shadedPipeline)
+                        mainEncoder.setRenderPipelineState(
+                            blended ? translucentShadedPipeline : shadedPipeline)
                         mainEncoder.setVertexBuffer(vb, offset: 0, index: 0)
                     }
                     // Per-vertex colours (#142): overlay widgets honour them like geometry.
@@ -2705,8 +2750,12 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 uniforms.shadowParams.z = 0
                 var bodyUniforms = BodyUniforms(
                     body: entry.body, objectIndex: entry.objectIndex, isSelected: 0)
+                let blended =
+                    RendererSharedSetup.surfaceBlending(alpha: bodyUniforms.color.w) == .sourceOver
                 entry.draw.encodeShaded(
-                    encoder: mainEncoder, pipeline: heightfieldPipelines.shaded,
+                    encoder: mainEncoder,
+                    pipeline: blended
+                        ? heightfieldPipelines.translucent : heightfieldPipelines.shaded,
                     uniforms: &uniforms, bodyUniforms: &bodyUniforms)
             }
         }
@@ -2776,7 +2825,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             if let taaEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: taaPass) {
                 taaEncoder.setRenderPipelineState(taaPipeline)
 
-                // In progressive mode, sample history at the same UV as current — each frame's
+                // In progressive mode, sample history at the same UV as current: each frame's
                 // sub-pixel-jittered rasterization contributes to averaged supersampling.
                 // In standard TAA, the unjitter step compensates so current and history align.
                 let resolveJitter: SIMD2<Float> = progressive ? .zero : jitterPx
@@ -3224,11 +3273,13 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         vertexColorMode: VertexColorMode,
         vertexColorSpace: AuthoredColorSpace,
         uniforms: inout Uniforms,
+        alpha: Float,
         useMeshShaders: Bool,
         useTessellation: Bool
     ) {
         guard let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer, buffers.indexCount > 0
         else { return }
+        let translucent = RendererSharedSetup.surfaceBlending(alpha: alpha) == .sourceOver
         // The body's per-vertex colours (#142), bound on every shaded draw.
         let vertexColors = RendererSharedSetup.VertexColorBinding(
             mode: vertexColorMode, space: vertexColorSpace, colorBuffer: buffers.vertexColorBuffer,
@@ -3236,7 +3287,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
         if let nb = buffers.normalBuffer {
             // Direct-mesh path (Option A): de-interleaved position@0 + normal@2, no interleave.
-            encoder.setRenderPipelineState(directMeshPipeline)
+            encoder.setRenderPipelineState(
+                translucent ? translucentDirectMeshPipeline : directMeshPipeline)
             encoder.setVertexBuffer(vb, offset: 0, index: 0)
             encoder.setVertexBuffer(nb, offset: 0, index: 2)
             RendererSharedSetup.encodeVertexColors(encoder: encoder, binding: vertexColors)
@@ -3249,19 +3301,20 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 indexBufferOffset: 0
             )
         } else if useMeshShaders, let ml = buffers.meshlets,
-            let msPipeline = meshShaderShadedPipeline
+            let msPipeline = translucent ? meshShaderTranslucentPipeline : meshShaderShadedPipeline
         {
             RendererSharedSetup.encodeMeshletDraw(
                 encoder: encoder, pipeline: msPipeline, meshlets: ml, uniforms: &uniforms,
                 vertexColors: vertexColors)
         } else if useTessellation, let tess = buffers.tessellation,
-            let tessPipeline = tessellatedShadedPipeline
+            let tessPipeline = translucent
+                ? tessellatedTranslucentPipeline : tessellatedShadedPipeline
         {
             RendererSharedSetup.encodeTessellatedDraw(
                 encoder: encoder, pipeline: tessPipeline, tessellation: tess, uniforms: &uniforms,
                 vertexColors: vertexColors)
         } else {
-            encoder.setRenderPipelineState(shadedPipeline)
+            encoder.setRenderPipelineState(translucent ? translucentShadedPipeline : shadedPipeline)
             encoder.setVertexBuffer(vb, offset: 0, index: 0)
             RendererSharedSetup.encodeVertexColors(encoder: encoder, binding: vertexColors)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
@@ -3449,7 +3502,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         let pointVertexCount = pointVB != nil ? body.vertices.count : 0
 
         // Tight position-only buffer for the visible point-cloud pass. Separate from `pointVB`
-        // because the visible pass uses [[vertex_id]] indexing with no vertex descriptor — a
+        // because the visible pass uses [[vertex_id]] indexing with no vertex descriptor: a
         // stride of 12 keeps memory bandwidth proportional to the point count rather than 2× for
         // the unused normal slots. The colour buffer is dropped when its length doesn't match.
         let pointPositionVB = RendererSharedBuffers.makePointPositionBuffer(
@@ -3818,12 +3871,12 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// returns the de-duplicated set of primitives it touches (issue #90).
     ///
     /// Unlike `performPick(at:)`, which blits a single pixel, this blits the whole rectangle in
-    /// one command-buffer submission — one GPU round trip regardless of the rectangle's pixel
+    /// one command-buffer submission: one GPU round trip regardless of the rectangle's pixel
     /// count, instead of one `performPick` call per pixel. Results are occlusion-aware and
     /// pixel-accurate (including face interiors), unlike a CPU vertex-projection approximation.
     ///
     /// - Parameters:
-    ///   - rect: The rectangle to sample, in drawable **pixel** coordinates — the same space as
+    ///   - rect: The rectangle to sample, in drawable **pixel** coordinates, the same space as
     ///     `performPick(at:)`'s `pixel` parameter, not view points (see `MetalViewportView`'s
     ///     point→pixel conversion). Clamped to the pick texture's bounds; a rect that doesn't
     ///     intersect it completes with an empty array.
@@ -3918,7 +3971,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         let (x, y, w, h) = region
 
         // Metal blit copies from a texture into a buffer expect each row on an aligned
-        // stride, not necessarily a tightly-packed `width * bytesPerPixel` — pad every row
+        // stride, not necessarily a tightly-packed `width * bytesPerPixel`, so pad every row
         // rather than risk decoding garbage past row 0 on real hardware.
         let bytesPerRow = Self.alignedBytesPerRow(forWidth: w)
         let byteCount = bytesPerRow * h
@@ -3939,7 +3992,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         }
 
         // Blit the whole rectangle from the private pick texture to the readback buffer in one
-        // copy — the batched alternative to N per-pixel blits.
+        // copy: the batched alternative to N per-pixel blits.
         blitEncoder.copy(
             from: pickTexture,
             sourceSlice: 0,
@@ -3977,7 +4030,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         commandBuffer.commit()
     }
 
-    /// Rounds `width * bytesPerPixel` up to a 256-byte-aligned row stride — the safe
+    /// Rounds `width * bytesPerPixel` up to a 256-byte-aligned row stride, the safe
     /// conservative choice for a texture→buffer blit's `destinationBytesPerRow` (Metal's true
     /// minimum per-format alignment can be smaller, but never larger, for a plain 8-byte
     /// uncompressed format like the RG32Uint pick texture).

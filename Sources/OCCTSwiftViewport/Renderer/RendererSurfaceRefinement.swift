@@ -62,17 +62,17 @@ extension RendererSharedSetup {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    /// The tessellated shaded pipeline: `tessellated_vertex` + `shaded_fragment`, alpha-blended
-    /// for per-body transparency, into a colour + depth/stencil main pass.
+    /// The tessellated shaded pipeline: `tessellated_vertex` + `shaded_fragment` into a colour +
+    /// depth/stencil main pass; `blending: .sourceOver` for per-body transparency.
     static func makeTessellatedShadedPipelineState(
         device: MTLDevice, library: MTLLibrary, sampleCount: Int, depthFormat: MTLPixelFormat,
-        maxFactor: Int, label: String = "tessellated_shaded"
+        maxFactor: Int, blending: ColorBlending = .disabled, label: String = "tessellated_shaded"
     ) throws -> MTLRenderPipelineState {
         try makeTessellatedPipelineState(
             device: device, library: library, label: label,
             vertexFunction: "tessellated_vertex", fragmentFunction: "shaded_fragment",
             colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
-            stencilPixelFormat: depthFormat, sampleCount: sampleCount, blending: .sourceOver,
+            stencilPixelFormat: depthFormat, sampleCount: sampleCount, blending: blending,
             maxFactor: maxFactor)
     }
 
@@ -207,16 +207,19 @@ extension RendererSharedSetup {
         }
     }
 
-    /// The mesh-shader shaded pipeline: `meshlet_mesh` + `shaded_fragment`, alpha-blended.
+    /// The mesh-shader shaded pipeline: `meshlet_mesh` + `shaded_fragment`;
+    /// `blending: .sourceOver` for per-body transparency.
     static func makeMeshShaderShadedPipelineState(
         device: MTLDevice, library: MTLLibrary, sampleCount: Int, depthFormat: MTLPixelFormat,
-        label: String = "mesh_shaded", reflected: ((MTLRenderPipelineReflection) -> Void)? = nil
+        blending: ColorBlending = .disabled, label: String = "mesh_shaded",
+        reflected: ((MTLRenderPipelineReflection) -> Void)? = nil
     ) throws -> MTLRenderPipelineState {
         try makeMeshShaderPipelineState(
             device: device, library: library, meshFunction: "meshlet_mesh",
             fragmentFunction: "shaded_fragment", colorPixelFormat: .bgra8Unorm,
             depthPixelFormat: depthFormat, stencilPixelFormat: depthFormat,
-            sampleCount: sampleCount, blending: true, label: label, reflected: reflected)
+            sampleCount: sampleCount, blending: blending == .sourceOver, label: label,
+            reflected: reflected)
     }
 
     /// The mesh-shader shadow-map pipeline, honouring the section clip planes (#162).
@@ -484,6 +487,8 @@ struct RefinedPipelines {
     }
 
     let tessellatedShaded: MTLRenderPipelineState?
+    /// `tessellatedShaded` with source-over blending, for translucent surfaces.
+    let tessellatedTranslucent: MTLRenderPipelineState?
     let tessellatedShadow: MTLRenderPipelineState?
     let tessellatedDepthOnly: MTLRenderPipelineState?
     /// Highlight, stencil mask and selection mask on the tessellated surface (#202, #209).
@@ -491,6 +496,8 @@ struct RefinedPipelines {
     let tessellatedStencilMask: MTLRenderPipelineState?
     let tessellatedSelectionMask: MTLRenderPipelineState?
     let meshShaded: MTLRenderPipelineState?
+    /// `meshShaded` with source-over blending, for translucent surfaces.
+    let meshTranslucent: MTLRenderPipelineState?
     let meshShadow: MTLRenderPipelineState?
     let meshDepthOnly: MTLRenderPipelineState?
     /// Highlight, stencil mask and selection mask on the mesh-shader surface (#175).
@@ -500,10 +507,21 @@ struct RefinedPipelines {
 
     init(device: MTLDevice, library: MTLLibrary, key: Key) {
         let depthFormat: MTLPixelFormat = .depth32Float_stencil8
-        tessellatedShaded = try? RendererSharedSetup.makeTessellatedShadedPipelineState(
-            device: device, library: library, sampleCount: key.sampleCount,
-            depthFormat: depthFormat, maxFactor: key.maxFactor,
-            label: "offscreen_tessellated_shaded")
+        func tessellated(
+            _ blending: RendererSharedSetup.ColorBlending, label: String
+        ) -> MTLRenderPipelineState? {
+            try? RendererSharedSetup.makeTessellatedShadedPipelineState(
+                device: device, library: library, sampleCount: key.sampleCount,
+                depthFormat: depthFormat, maxFactor: key.maxFactor, blending: blending,
+                label: label)
+        }
+        let opaqueTessellated = tessellated(.disabled, label: "offscreen_tessellated_shaded")
+        let translucentTessellated = tessellated(
+            .sourceOver, label: "offscreen_tessellated_translucent")
+        // Both or neither, so opaque and translucent bodies are drawn by the same path.
+        let tessellates = opaqueTessellated != nil && translucentTessellated != nil
+        tessellatedShaded = tessellates ? opaqueTessellated : nil
+        tessellatedTranslucent = tessellates ? translucentTessellated : nil
         tessellatedShadow = try? RendererSharedSetup.makeTessellatedShadowPipelineState(
             device: device, library: library, maxFactor: key.maxFactor,
             label: "offscreen_tessellated_shadow")
@@ -524,9 +542,18 @@ struct RefinedPipelines {
                 label: "offscreen_selection_mask")?
             .tessellated
         if key.meshShaders {
-            meshShaded = try? RendererSharedSetup.makeMeshShaderShadedPipelineState(
-                device: device, library: library, sampleCount: key.sampleCount,
-                depthFormat: depthFormat, label: "offscreen_mesh_shaded")
+            func meshSurface(
+                _ blending: RendererSharedSetup.ColorBlending, label: String
+            ) -> MTLRenderPipelineState? {
+                try? RendererSharedSetup.makeMeshShaderShadedPipelineState(
+                    device: device, library: library, sampleCount: key.sampleCount,
+                    depthFormat: depthFormat, blending: blending, label: label)
+            }
+            let opaqueMesh = meshSurface(.disabled, label: "offscreen_mesh_shaded")
+            let translucentMesh = meshSurface(.sourceOver, label: "offscreen_mesh_translucent")
+            let meshes = opaqueMesh != nil && translucentMesh != nil
+            meshShaded = meshes ? opaqueMesh : nil
+            meshTranslucent = meshes ? translucentMesh : nil
             meshShadow = try? RendererSharedSetup.makeMeshShaderShadowPipelineState(
                 device: device, library: library, label: "offscreen_mesh_shadow")
             meshDepthOnly = try? RendererSharedSetup.makeMeshShaderDepthOnlyPipelineState(
@@ -541,6 +568,7 @@ struct RefinedPipelines {
                 device: device, library: library, label: "offscreen_mesh_selection_mask")
         } else {
             meshShaded = nil
+            meshTranslucent = nil
             meshShadow = nil
             meshDepthOnly = nil
             meshHighlight = nil
