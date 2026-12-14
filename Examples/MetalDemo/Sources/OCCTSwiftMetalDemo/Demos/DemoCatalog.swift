@@ -10,6 +10,7 @@ enum DemoCatalog {
         ShapeFeatureDemos.all,
         ShapeBuilderDemos.all,
         ShapeAlgorithmDemos.all,
+        ShapeCompletionDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
