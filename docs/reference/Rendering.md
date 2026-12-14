@@ -647,7 +647,7 @@ Notes:
 
 ## Frames that repeat
 
-Rendering the same opaque scene again gives the same bytes, on the live renderer and offscreen (issue #297). `FrameRepeatTests` renders each of its scenes 20 times and compares the frames.
+Rendering the same opaque scene again gives the same bytes, on the live renderer and offscreen (issue #297, first seen as orthographic frames with a `.dots` grid that differed; the grid was not involved). Temporal anti-aliasing, where on, still changes the picture from frame to frame while it converges. `FrameRepeatTests` renders each of its scenes 20 times and compares the frames.
 
 **Only a translucent surface is blended.** Every lit pipeline (interleaved, direct-mesh, tessellated, mesh-shader, heightfield sheet and skirt) is built without blending and again with source-over blending, and `RendererSharedSetup.surfaceBlending(alpha:)` chooses between them by the alpha the surface is drawn with. A new lit pipeline or draw has to do the same.
 

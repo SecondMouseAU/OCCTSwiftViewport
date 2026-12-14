@@ -5,7 +5,8 @@
 // blending on did not: where one surface covered part of another's 2 x 2 pixel quads, the
 // screen-space derivatives behind the curvature term and the `.flat` normals varied from render to
 // render, moving a few pixels by a level or so of 255. A single comparison misses it, so each
-// scene is rendered many times.
+// scene is rendered many times. The issue reported orthographic frames with a `.dots` grid, so the
+// scenes draw one, although the grid was not the cause.
 //
 // The `.flat` normals were also wrong at some pixels in every render, so one test compares a `.flat`
 // frame with the same triangles carrying their face normals as vertex data.
@@ -18,16 +19,18 @@ import simd
 
 @testable import OCCTSwiftViewport
 
-/// The scenes: the mesh and heightfield surfaces, and the two shader paths that vary most.
+/// The scenes: one for each surface path where a small scene caught the fault.
 ///
-/// Each gave several different frames in 20 renders before the fix, on an M4. The overlay layer is
-/// not here: it varied only in a 30-body scene, and too rarely for a test to catch.
+/// The tessellated, skirt and overlay paths have none: with blending restored on one of them, no
+/// small scene tried here varied often enough to fail.
 enum FrameRepeatScene: String, CaseIterable, CustomTestStringConvertible {
-    case shaded, flat, sectioned, directMesh, heightfield
+    case shaded, flat, sectioned, directMesh, heightfield, meshShader
 
     var testDescription: String { rawValue }
 
     var displayMode: DisplayMode { self == .flat ? .flat : .shaded }
+
+    var quality: RenderingQuality { self == .meshShader ? .maximum : .standard }
 
     var clipPlanes: [ClipPlane] {
         self == .sectioned ? [ClipPlane(normal: SIMD3(1, 0, 0), distance: 2)] : []
@@ -142,7 +145,12 @@ struct FrameRepeatTests {
         options.cameraState = FrameRepeatScene.camera
         options.msaaSampleCount = 1
         options.clipPlanes = scene.clipPlanes
+        options.renderingQuality = scene.quality
+        options.showGrid = true
+        options.gridStyle = .dots
+        options.showAxes = true
         let bodies = try scene.bodies()
+        let empty = try ParityRender.render([], options, renderer: renderer).pixels
 
         var frames: Set<[UInt8]> = []
         for _ in 0..<Self.renders {
@@ -150,6 +158,7 @@ struct FrameRepeatTests {
                 try ParityRender.render(bodies, options, renderer: renderer).pixels)
         }
         #expect(frames.count == 1, "\(frames.count) different frames")
+        Self.expectSurfaces(in: frames.first, over: empty)
     }
 
     @Test("A .flat frame matches the same triangles with face normals")
@@ -171,6 +180,8 @@ struct FrameRepeatTests {
 
         let wrong = zip(flat.pixels, reference.pixels).filter { abs(Int($0) - Int($1)) > 1 }.count
         #expect(wrong == 0, "\(wrong) channel values differ from the face-normal frame")
+        let empty = try ParityRender.render([], options, renderer: renderer)
+        Self.expectSurfaces(in: reference.pixels, over: empty.pixels)
     }
 
     @Test("Live", arguments: FrameRepeatScene.allCases)
@@ -179,8 +190,8 @@ struct FrameRepeatTests {
         configuration.initialCameraState = FrameRepeatScene.camera
         configuration.displayMode = scene.displayMode
         configuration.lightingConfiguration = ParityRender.plainLighting
-        configuration.showGrid = false
-        configuration.showAxes = false
+        configuration.gridStyle = .dots
+        configuration.renderingQuality = scene.quality
         configuration.enableSilhouettes = false
         configuration.enableTAA = false
         configuration.msaaSampleCount = 1
@@ -188,11 +199,15 @@ struct FrameRepeatTests {
         controller.clipPlanes = scene.clipPlanes
         let bodies = try scene.bodies()
         guard
-            let renderer = ViewportRenderer(controller: controller, bodies: .constant(bodies))
+            let renderer = ViewportRenderer(controller: controller, bodies: .constant(bodies)),
+            let blank = ViewportRenderer(controller: controller, bodies: .constant([]))
         else {
             Issue.record("Metal device unavailable; skipping")
             return
         }
+        let empty = try #require(
+            blank.renderHeadlessBGRA(
+                width: 160, height: 120, backgroundColor: SIMD4(0, 0, 0, 1)))
 
         var frames: Set<[UInt8]> = []
         for _ in 0..<Self.renders {
@@ -201,5 +216,12 @@ struct FrameRepeatTests {
             frames.insert(try #require(frame))
         }
         #expect(frames.count == 1, "\(frames.count) different frames")
+        Self.expectSurfaces(in: frames.first, over: empty)
+    }
+
+    /// Guards against frames that agree because no surface was drawn.
+    private static func expectSurfaces(in frame: [UInt8]?, over empty: [UInt8]) {
+        let drawn = zip(frame ?? empty, empty).filter { $0 != $1 }.count
+        #expect(drawn > 4000, "only \(drawn) channel values differ from the empty frame")
     }
 }
