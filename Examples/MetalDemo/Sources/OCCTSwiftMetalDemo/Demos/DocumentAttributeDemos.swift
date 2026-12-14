@@ -124,6 +124,7 @@ enum DocumentAttributeDemos {
             "\(delta.name ?? "?") \(delta.attributeDeltaCount) attribute deltas, empty "
             + "\(delta.isEmpty), times \(delta.beginTime) to \(delta.endTime)"
 
+        // Nothing in Swift adds an alert to a report, so this one stays empty.
         let report = try s.require(Report(), "report")
         report.limit = 8
         let text = report.dump() + report.dump(gravity: .info)
@@ -206,8 +207,8 @@ enum DocumentAttributeDemos {
         try s.add(labelTree: main, at: SIMD2(-3, -4), spacing: 0.7)
 
         s.note(
-            "transaction \(number) (\(during) open), \(deltaText); report \(text.count) "
-                + "characters; function status \(status.map { "\($0)" } ?? "?"), driver "
+            "transaction \(number) (\(during) open), \(deltaText); empty report dumps "
+                + "\(text.count) characters; function status \(status.map { "\($0)" } ?? "?"), driver "
                 + "\(hasDriver), scoped \(scoped) of \(scopeCount) (added again \(added)), free id \(free); dimtol "
                 + "\(kind.map(String.init) ?? "?") \(values) \(named); placed \(placed); \(shown); "
                 + "naming empty \(empty) version \(version) original \(original) has \(has) found "
