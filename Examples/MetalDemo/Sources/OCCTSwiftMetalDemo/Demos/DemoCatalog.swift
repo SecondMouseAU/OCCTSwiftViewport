@@ -30,6 +30,7 @@ enum DemoCatalog {
         ExchangeDemos.all,
         VectorExportDemos.all,
         DocumentAssemblyDemos.all,
+        DocumentPersistenceDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
