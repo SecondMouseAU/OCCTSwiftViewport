@@ -690,9 +690,10 @@ hash identically on the commit before empty cells and on the one that added them
 every fragment. Culling empty vertices with a non-finite position relies on the rasteriser. Coarse
 levels that skip the quads touching a hole grow the hole with distance and lose narrow surfaces (with
 scattered empty cells the surface would dissolve), and walls between two levels round a hole need their
-own seam rules. Drawing the whole 64 x 64 tile at level 0 was built first and was too slow (27 ms of
-GPU for a disc footprint on a 2000 x 2000 grid, against 2.8 ms for the rectangle); patches of 16 cells
-took 16 ms and patches of 8 take 7.
+own seam rules. Drawing the whole 64 x 64 tile at level 0 was built first and was too slow.
+While every surface was still drawn with blending (before #297 was fixed), it took 27 ms of GPU for a
+disc footprint on a 2000 x 2000 grid against 2.8 ms for the rectangle, patches of 16 cells took 16 ms
+and patches of 8 took 7.
 
 ## The wireframe lattice
 
@@ -883,42 +884,47 @@ caller's thread. The benchmark is `HeightfieldPerformanceTests`, off by default:
 ### Cost of empty cells
 
 The setup of the table above, without shadows: a whole 2000 x 2000 field and the same field with cells
-emptied, rendered alternately, frame by frame (`HeightfieldPerformanceTests/emptyCellsCost`). CPU is the
-time to encode a frame, its plan included.
+emptied, rendered alternately, frame by frame (`HeightfieldPerformanceTests/emptyCellsCost`), both
+opaque. CPU is the time to encode a frame, its plan included.
 
 | Footprint | Patches with surface and empty cells | GPU ms, MSAA 4: whole, with holes | GPU ms, MSAA 1: whole, with holes | CPU ms, MSAA 4: whole, with holes |
 |-----------|-------------------------------------:|----------------------------------:|----------------------------------:|----------------------------------:|
-| One 50 x 50 hole | 28 | 2.6, 3.1 | 1.3, 1.4 | 0.2, 0.2 |
-| Disc of radius 1,000 cells | 906 | 2.6, 6.7 | 1.3, 1.4 | 0.2, 1.2 |
-| One empty cell in every 64 x 64 tile (961 holes) | 3,844 | 2.6, 28 | 1.3, 3.3 | 0.2, 1.7 |
-| 1 % of cells empty, scattered (past the cap: whole tiles) | about 41,000 | 2.6, 270 | 1.3, 22 | 0.2, 0.5 |
+| One 50 x 50 hole | 28 | 2.3, 2.4 | 1.6, 1.7 | 0.2, 0.2 |
+| Disc of radius 1,000 cells | 906 | 2.3, 2.8 | 1.6, 1.9 | 0.2, 1.2 |
+| One empty cell in every 64 x 64 tile (961 holes) | 3,844 | 2.3, 6.8 | 3.8, 11 | 0.2, 1.5 |
+| 1 % of cells empty, scattered (past the cap: whole tiles) | about 41,000 | 2.3, 41 | 1.6, 23 | 0.2, 0.4 |
 
-- **The GPU cost is multisampling over sub-pixel triangles.** At this view a cell is about 0.6 pixels,
-  so the level-0 patches round a hole are triangles smaller than a pixel. At one sample most cover no
-  sample point and cost next to nothing; at four samples they are shaded. It is proportional to the
-  **length of the holes' edges** in cells, and it falls as the view comes closer, where level 0 is what
-  the field would be drawn at anyway. A skirt adds walls along the same edges and under 2 ms of GPU
-  time (14 ms in the last row), and takes the CPU to 1.5 ms for the disc and 3.2 ms for one empty cell
-  in every tile.
+Each figure is the lowest median of three runs, taken with other work loading the machine. Compare the
+two values of a pair, which were rendered alternately: a run can sit at a lower GPU clock, as the third
+row at one sample did.
+
+- **The GPU cost is the level-0 triangles round the holes.** At this view a cell is about 0.6 pixels,
+  so they are smaller than a pixel. It is proportional to the **length of the holes' edges** in cells,
+  and it falls as the view comes closer, where level 0 is what the field would be drawn at anyway. A
+  skirt adds walls along the same edges and up to 1.4 ms of GPU time (5 ms in the last row), and takes
+  the CPU to 1.4 ms for the disc and 2.9 ms for one empty cell in every tile.
+- **A translucent field costs much more.** It has to be blended (see
+  [Frames that repeat](Rendering.md#frames-that-repeat)), and at MSAA 4 one empty cell in every tile
+  took 31 ms of GPU against 2.7 ms for the whole field at the same opacity, and 1 % of cells empty took
+  260 to 340 ms.
 - **The CPU cost is a draw per patch**, and with a skirt up to five more (a facing of wall each and the
   base), plus the plan of the patches.
-- **Why the cap is where it is.** Patches are faster to draw than whole tiles at every density tried;
-  the cap bounds what they cost the CPU and how many buffers they are. With the cap lifted, dropouts
-  of 0.1 %, 0.3 % and 1 % (4,819, 13,531 and 41,437 patches) took 31, 80 and 213 ms of GPU and 2.1,
-  4.9 and 15 ms of CPU (4.9, 15 and 57 ms with a skirt); as whole tiles each takes about 265 ms of GPU
-  and 0.5 ms of CPU. So crossing the cap with dropouts spread over the whole field costs a step in GPU
-  time, of about 3 times.
+- **Why the cap is where it is.** Each patch costs the CPU a draw and holds buffers of its own, and the
+  cap bounds both. With the cap lifted, dropouts of 0.1 %, 0.3 % and 1 % (4,819, 13,531 and 41,437
+  patches) took 8, 17 and 42 ms of GPU and 1.9, 4.9 and 15 ms of CPU (5, 15 and 56 ms with a skirt);
+  as whole tiles each takes about 41 ms of GPU and 0.4 to 0.6 ms of CPU. So crossing the cap with dropouts
+  spread over the whole field costs a step in GPU time, of about 2 times.
 - **Memory:** 0.3 MB of patch buffers for the disc, 2.8 MB with one empty cell in every tile, 45 MB in
   the last row.
-- **An edit** costs what it did: opening a 130 x 120 block took 0.5 to 1.1 ms of CPU in the next frame
-  across the rows, filling it 0.1 to 1.1 ms.
+- **An edit** costs what it did: opening a 130 x 120 block took 0.5 to 0.6 ms of CPU in the next frame
+  across the rows, filling it 0.1 to 0.7 ms.
 - **What to do if it is too much:** make the holes' edges shorter (one large hole costs less than many
   small ones), fill single-cell dropouts before writing the heights, or use one sample
-  (`ViewportConfiguration.msaaSampleCount`). Letting holes coarsen with distance would remove the cost
-  and was not built, because a hole would then change size with the zoom.
+  (`ViewportConfiguration.msaaSampleCount`), which took the last row from 41 to 23 ms. Letting holes
+  coarsen with distance would remove the cost and was not built, because a hole would then change size
+  with the zoom.
 
-These are M4 figures taken with other GPU work on the machine; they are **not measured on an iPad or an
-iPhone**.
+These are M4 figures; they are **not measured on an iPad or an iPhone**.
 
 ### Cost of the skirt
 
