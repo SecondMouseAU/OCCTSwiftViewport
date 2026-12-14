@@ -144,6 +144,11 @@ enum ColorDisplayDemos {
         drawer.deviationCoefficient = 0.002
         drawer.deflectionType = .relative
         let ndc = cam.project(.zero)
+        let view: Matrix4x4F = cam.viewMatrix
+        let projection = cam.projectionMatrix
+        s.expect(abs(abs(view.determinant) - 1) < 1e-3, "a rigid view matrix")
+        s.note("\(projection.columnMajorElements.count) projection elements, last column "
+            + "\(view.column3)")
         s.note(
             "centre projects to (\(s.num(ndc.x, "x")), \(s.num(ndc.y, "y"))); blocks "
                 + "\(states.joined(separator: " ")) (point at origin \(plane.probe(point: .zero)));"

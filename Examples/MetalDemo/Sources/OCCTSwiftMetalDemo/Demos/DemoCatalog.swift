@@ -51,6 +51,7 @@ enum DemoCatalog {
         ShapeQueryDemos.all,
         ShapeRebuildDemos.all,
         PlatformDemos.all,
+        GPropsDemos.all,
         ViewportDemos.all,
     ].flatMap { $0 }
 
