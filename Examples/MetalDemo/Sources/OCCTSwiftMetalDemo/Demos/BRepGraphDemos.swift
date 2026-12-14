@@ -95,7 +95,10 @@ enum BRepGraphDemos {
                 "\(links) adjacencies, \(boundary) boundary, \(manifold) manifold, \(degenerated) degenerate",
                 "outer wire \(outer), found \(found.kind) \(found.index)", around, parents,
                 "compound counts \(ownership)",
-                "same domain \(graph.sameDomainFaces(of: 0).count), roots \(graph.rootNodes.count)",
+                "same domain \(graph.sameDomainFaces(of: 0).count), roots "
+                    + graph.rootNodes.map { "\($0.kind) \($0.index)" }.joined(separator: ", "),
+                "\(stats.vertices) vertices and \(stats.wires) wires on \(stats.surfaces) surfaces, "
+                    + "\(stats.curves3D) 3D and \(stats.curves2D) 2D curves",
                 "coedge 0: edge \(graph.coedgeEdge(0)), face \(graph.coedgeFace(0)), seam "
                     + "\(String(describing: graph.coedgeSeamPair(0)))",
             ]).joined(separator: "; "))
@@ -294,7 +297,8 @@ enum BRepGraphDemos {
         let refUID = try s.require(graph.uid(ofRefKind: 1, index: 0), "ref UID")
         let itemUID = try s.require(graph.itemUID(ofNodeKind: 2, index: 1), "item UID")
         let identities =
-            "uid \(uid.isValid) -> \(back.kind) \(back.index), contains \(graph.contains(uid: uid)) "
+            "uid \(uid.isValid) (kind \(uid.kind), count \(uid.counter)) -> \(back.kind) "
+            + "\(back.index), contains \(graph.contains(uid: uid)) "
             + "\(graph.contains(uid: refUID)) \(graph.contains(uid: itemUID)), ref "
             + "\(String(describing: graph.ref(forUID: refUID))), item "
             + "\(String(describing: graph.item(forUID: itemUID))), instance \(graph.instanceID != 0)"

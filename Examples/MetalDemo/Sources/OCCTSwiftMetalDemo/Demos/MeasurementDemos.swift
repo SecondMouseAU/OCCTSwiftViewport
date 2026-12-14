@@ -82,6 +82,7 @@ enum MeasurementDemos {
         ]
         var kinds: [String] = []
         var radii: [Double] = []
+        var rims: [Double] = []
         var circles = 0
         for (i, entry) in solids.enumerated() {
             let shape = try s.require(entry.0, entry.1)
@@ -107,6 +108,7 @@ enum MeasurementDemos {
             for edge in shape.edges() {
                 guard let circle = edge.circleProperties else { continue }
                 circles += 1
+                rims.append(circle.radius)
                 s.marker(offset + circle.center, Paint.yellow, radius: 0.15)
                 if circle.isFullCircle {
                     let end = offset + circle.center + circle.axis * 0.8
@@ -115,8 +117,22 @@ enum MeasurementDemos {
             }
         }
         s.expect(circles > 0 && !radii.isEmpty, "circles and surfaces of revolution")
+        // One reading of each kind of axis.
+        let all = solids.compactMap(\.0).flatMap { $0.revolutionAxes() + $0.symmetryAxes() }
+        let surfaces = all.map { axis in
+            switch axis.kind {
+            case .cylinder: return "round"
+            case .cone: return "tapered"
+            case .sphere: return "central"
+            case .torus: return "ring"
+            case .revolution: return "turned"
+            case .symmetry: return "inertial"
+            case .extrusion: return "swept"
+            }
+        }
         s.note(
-            "kinds \(Set(kinds).sorted()); \(circles) circular edges, largest surface radius "
+            "kinds \(Set(kinds).sorted()) read as \(Set(surfaces).sorted()); \(circles) circular "
+                + "edges of radius up to \(s.num(rims.max(), "rim")), largest surface radius "
                 + "\(s.num(radii.max(), "radius"))")
     }
 }
