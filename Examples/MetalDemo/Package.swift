@@ -35,7 +35,7 @@ let package = Package(
         .package(url: "https://github.com/SecondMouseAU/OCCTSwift.git", from: "4.0.1"),
         // OCCTSwiftTools is a product of OCCTSwiftInteraction (the standalone OCCTSwiftTools
         // package stopped at 1.6.4, on OCCTSwift < 4.0.0). Interaction 3.x needs OCCTSwift 4.0.0+.
-        .package(url: "https://github.com/SecondMouseAU/OCCTSwiftInteraction.git", from: "3.2.0"),
+        .package(url: "https://github.com/SecondMouseAU/OCCTSwiftInteraction.git", from: "3.2.1"),
     ],
     targets: [
         .executableTarget(

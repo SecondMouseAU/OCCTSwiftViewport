@@ -5,7 +5,7 @@ materials, CAD file loading, script watcher, input inspector) and a headless run
 
 It is a **separate package** from the root library because it depends on the kernel (`OCCTSwift`,
 `from: 4.0.1`) and the bridge (`OCCTSwiftTools`, a product of `OCCTSwiftInteraction`,
-`from: 3.2.0`), and `OCCTSwiftTools` depends back on `OCCTSwiftViewport`. Keeping the demo here
+`from: 3.2.1`), and `OCCTSwiftTools` depends back on `OCCTSwiftViewport`. Keeping the demo here
 stops that cycle reaching the published manifest, which has no dependencies. See the comment in
 `Package.swift`. `project.yml` at the repository root carries the same two floors.
 
