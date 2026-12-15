@@ -763,6 +763,11 @@ public final class OffscreenRenderer: Sendable {
         get { heightfieldCache.forcedLevel }
         set { heightfieldCache.forcedLevel = newValue }
     }
+    /// Draws holed tiles whole past this many patches (tests); set before the first render.
+    var heightfieldMaxHolePatches: Int {
+        get { heightfieldCache.maxHolePatches }
+        set { heightfieldCache.maxHolePatches = newValue }
+    }
     /// Whether a skirt's far-facing triangles are left undrawn where nothing shows through them
     /// (#284). `.automatic` unless a test or a benchmark says otherwise.
     var heightfieldSkirtCulling: SkirtCullingPolicy {

@@ -208,7 +208,10 @@ public struct PickResult: Sendable, Equatable {
         var primitiveIndex = decoded.primitiveIndex
         if decoded.kind == .face, let field = heightfields[bodyID] {
             let split = PickEncoding.splitHeightfieldPrimitive(primitiveIndex)
-            self.heightfield = field.hit(cellIndex: split.cellIndex, part: split.part)
+            let hit = field.hit(cellIndex: split.cellIndex, part: split.part)
+            // A cell emptied since the picked frame was drawn holds nothing to pick.
+            if let hit, !hit.height.isFinite { return nil }
+            self.heightfield = hit
             primitiveIndex = split.cellIndex
         } else {
             self.heightfield = nil

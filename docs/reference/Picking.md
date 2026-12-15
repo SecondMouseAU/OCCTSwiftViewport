@@ -168,7 +168,7 @@ Zero-based index of the body in draw order. Corresponds to `objectIndex` (the R 
 
 #### `let heightfield: HeightfieldHit?`
 
-For a pick of a [`ViewportBody.heightfield`](Heightfield.md) body: the cell hit and its height, attribute and id, read when the pick was decoded; `nil` for every other pick. `triangleIndex` of such a result is the cell index (`y * width + x`) and `kind` is `.face`; with a [skirt](Heightfield.md#heightfieldskirt) `HeightfieldHit.part` says whether the pick landed on the top, a wall or the base. The GPU pick hits the heightfield as drawn, which at a coarse level of detail can be cells from the true one; `ViewportController.refinePick(_:ndc:bodies:)` makes it exact, and `MetalViewportView` applies it to every tap. See [Heightfield](Heightfield.md#pickresultheightfield).
+For a pick of a [`ViewportBody.heightfield`](Heightfield.md) body: the cell hit and its height, attribute and id, read when the pick was decoded; `nil` for every other pick. `triangleIndex` of such a result is the cell index (`y * width + x`) and `kind` is `.face`; with a [skirt](Heightfield.md#heightfieldskirt) `HeightfieldHit.part` says whether the pick landed on the top, a wall or the base. The GPU pick hits the heightfield as drawn, which at a coarse level of detail can be cells from the true one; `ViewportController.refinePick(_:ndc:bodies:)` makes it exact, and `MetalViewportView` applies it to every tap. Nothing is picked where a field's cells are [empty](Heightfield.md#empty-cells). See [Heightfield](Heightfield.md#pickresultheightfield).
 
 #### `let triangleIndex: Int`
 

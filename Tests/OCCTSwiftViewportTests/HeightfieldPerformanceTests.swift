@@ -392,6 +392,108 @@ struct HeightfieldPerformanceTests {
         field.skirt = nil
     }
 
+    @Test("Footprints with empty cells (#298) against the whole field, frame by frame")
+    func emptyCellsCost() throws {
+        let side = 2000
+        let footprints: [(String, (Int, Int) -> Bool)] = [
+            ("one 50 x 50 hole", { x, y in !((975..<1025).contains(x) && (975..<1025).contains(y)) }),
+            ("disc", { x, y in (x - 1000) * (x - 1000) + (y - 1000) * (y - 1000) <= 1000 * 1000 }),
+            ("one empty cell in every tile", { x, y in x % 64 != 32 || y % 64 != 32 }),
+            // Past `maxHolePatches`, so the holed tiles are drawn whole.
+            ("1 % of cells at random", { x, y in (x &* 7_919 &+ y &* 104_729) % 101 != 0 }),
+        ]
+        func median(_ values: [Double]) -> Double { Self.median(values) }
+        for (name, present) in footprints {
+            for skirted in [false, true] {
+                let whole = try HeightfieldScene.terrainField(width: side, height: side)
+                let holed = try HeightfieldScene.terrainField(width: side, height: side)
+                var heights = [Float](repeating: 0, count: side * side)
+                for y in 0..<side {
+                    for x in 0..<side {
+                        heights[y * side + x] =
+                            present(x, y)
+                            ? HeightfieldScene.terrain(x, y) : Heightfield.emptyHeight
+                    }
+                }
+                holed.replace(
+                    region: HeightfieldRegion(x: 0, y: 0, width: side, height: side),
+                    heights: heights)
+                if skirted {
+                    whole.skirt = HeightfieldSkirt(baseHeight: -100)
+                    holed.skirt = HeightfieldSkirt(baseHeight: -100)
+                }
+                // A renderer each, so neither evicts the other's uploaded field.
+                let renderers = [try #require(OffscreenRenderer()), try #require(OffscreenRenderer())]
+                let bodies = [whole, holed].map { HeightfieldScene.body($0) }
+                var gpu = [[Double](), [Double]()]
+                var encode = [[Double](), [Double]()]
+                var plan = [[Double](), [Double]()]
+                var histogram: [Int] = []
+                for frame in 0..<48 {
+                    let camera = CameraState(
+                        rotation: simd_quatf(angle: Float(frame) * 0.03, axis: SIMD3(0, 0, 1))
+                            * simd_quatf(angle: 0.9, axis: SIMD3(1, 0, 0)),
+                        distance: 2600, pivot: SIMD3(1000, 1000, 0))
+                    var options = HeightfieldScene.options(width: 1668, height: 1194, camera: camera)
+                    options.msaaSampleCount = 4
+                    for v in 0..<2 {
+                        _ = renderers[v].render(bodies: [bodies[v]], options: options)
+                        guard frame >= 8,
+                            let state = renderers[v].heightfieldState(forBodyID: "field")
+                        else { continue }
+                        gpu[v].append(renderers[v].lastGPUSeconds * 1e3)
+                        encode[v].append(renderers[v].lastEncodeSeconds * 1e3)
+                        plan[v].append(state.lastPlanSeconds * 1e3)
+                        if v == 1 { histogram = state.lastPlan?.levelHistogram ?? [] }
+                    }
+                }
+                let holes = try #require(
+                    renderers[1].heightfieldState(forBodyID: "field")?.holes)
+                let indexBytes = holes.pieces.values.reduce(0) {
+                    $0 + $1.sheetIndexCount * 2 + $1.geometry.walls.reduce(0) { $0 + $1.count } * 4
+                }
+                print(
+                    String(
+                        format:
+                            "EMPTY %@%@: gpu whole %.2f ms, holed %.2f ms; encode %.2f / %.2f ms; "
+                            + "plan %.2f / %.2f ms; %d pieces (%@), %.1f MB of their buffers; "
+                            + "levels %@",
+                        name, skirted ? " + skirt" : "", median(gpu[0]), median(gpu[1]),
+                        median(encode[0]), median(encode[1]), median(plan[0]), median(plan[1]),
+                        holes.pieces.count, holes.drawsTiles ? "tiles" : "patches",
+                        Double(indexBytes) / 1_048_576, "\(histogram)"))
+
+                // What an edit costs the next frame: a 130 x 120 block opened, then filled.
+                var opened: [Double] = []
+                var filled: [Double] = []
+                let region = HeightfieldRegion(x: 700, y: 700, width: 130, height: 120)
+                var block: [Float] = []
+                for y in region.y..<region.maxY {
+                    for x in region.x..<region.maxX { block.append(HeightfieldScene.terrain(x, y)) }
+                }
+                let empty = [Float](repeating: Heightfield.emptyHeight, count: region.cellCount)
+                let camera = CameraState(distance: 2600, pivot: SIMD3(1000, 1000, 0))
+                let options = HeightfieldScene.options(width: 1024, height: 768, camera: camera)
+                for _ in 0..<12 {
+                    holed.replace(region: region, heights: empty)
+                    _ = renderers[1].render(bodies: [bodies[1]], options: options)
+                    opened.append(
+                        (renderers[1].heightfieldState(forBodyID: "field")?.lastUpdateSeconds ?? 0)
+                            * 1e3)
+                    holed.replace(region: region, heights: block)
+                    _ = renderers[1].render(bodies: [bodies[1]], options: options)
+                    filled.append(
+                        (renderers[1].heightfieldState(forBodyID: "field")?.lastUpdateSeconds ?? 0)
+                            * 1e3)
+                }
+                print(
+                    String(
+                        format: "EMPTY %@ update: open 130 x 120 %.2f ms CPU, fill %.2f ms CPU",
+                        name, median(opened), median(filled)))
+            }
+        }
+    }
+
     @Test("The same surface as an ordinary mesh body, for comparison")
     func meshBaseline() throws {
         guard let renderer = OffscreenRenderer() else { return }

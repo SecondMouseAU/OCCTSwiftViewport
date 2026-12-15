@@ -9,8 +9,9 @@ import simd
 
 /// The side walls and base that make a ``Heightfield`` read as the top of a solid block.
 ///
-/// A wall hangs from each of the field's four edges, from the edge cells' heights down to
-/// ``baseHeight``, and the base closes the underside at that height. The walls read the same height
+/// A wall hangs from each edge of the drawn surface, the field's four edges and those of any
+/// ``Heightfield/emptyHeight`` cells, from the edge cells' heights down to ``baseHeight``, and the
+/// base closes the underside of the drawn surface at that height. The walls read the same height
 /// texture as the sheet, so editing the edge cells with
 /// ``Heightfield/replace(region:heights:attributes:ids:)`` moves them with no rebuild, and at a
 /// coarser level of detail a wall's top is the sheet's own edge, so there is no gap.

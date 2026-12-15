@@ -4012,3 +4012,222 @@ vertex PickVertexOut heightfield_skirt_depth_vertex(
     out.worldPosition = worldPos.xyz;
     return out;
 }
+
+// MARK: Heightfield empty cells (#298)
+
+// A cell with no surface is stored as +infinity in the height texture, which the min pyramid passes
+// over. A quad with one at a corner is never drawn: a draw tile with an empty cell is drawn as 8 x
+// 8-cell patches, those with an empty cell among their vertices at level 0 from a triangle list of
+// their own (`HeightfieldHolePiece`; past `maxHolePatches`, the whole tile is one), through the
+// sheet's vertex functions unchanged. What needs more is here: the normal beside an empty cell, the
+// walls round the drawn surface and the base under it. They are entry points of their own, so a field
+// with no empty cell compiles and draws as before. See docs/reference/Heightfield.md#empty-cells.
+
+// Read from a texture, so compared as bits: fast math may assume a float is never infinite. An empty
+// cell has only this pattern there: `HeightfieldGPU.stage` stores any non-finite height (NaN and
+// -infinity too) as +infinity.
+inline bool hfIsEmptyHeight(float h) { return as_type<uint>(h) == 0x7f800000u; }
+
+// `hfCellNormal`, with an empty neighbour treated as the field's edge: the difference on that side is
+// taken from the cell itself.
+inline float3 hfCellNormalSkippingEmpty(
+    texture2d<float> heights, constant HeightfieldParams &p, int2 c
+) {
+    int2 hiMax = int2(p.size) - 1;
+    int2 c0 = max(c - 1, int2(0));
+    int2 c1 = min(c + 1, hiMax);
+    float centre = heights.read(uint2(c)).r;
+    if (hfIsEmptyHeight(centre)) return float3(0.0, 0.0, 1.0);
+    float left = heights.read(uint2(c0.x, c.y)).r;
+    float right = heights.read(uint2(c1.x, c.y)).r;
+    float below = heights.read(uint2(c.x, c0.y)).r;
+    float above = heights.read(uint2(c.x, c1.y)).r;
+    if (hfIsEmptyHeight(left)) { left = centre; c0.x = c.x; }
+    if (hfIsEmptyHeight(right)) { right = centre; c1.x = c.x; }
+    if (hfIsEmptyHeight(below)) { below = centre; c0.y = c.y; }
+    if (hfIsEmptyHeight(above)) { above = centre; c1.y = c.y; }
+    float sx = max(float(c1.x - c0.x), 1.0) * p.cellSize.x;
+    float sy = max(float(c1.y - c0.y), 1.0) * p.cellSize.y;
+    return normalize(float3(-(right - left) / sx, -(above - below) / sy, 1.0));
+}
+
+// The cell a fragment at `gridPos` shades from. A multisampled pixel on the edge of the drawn
+// surface has its centre outside the triangle, so it can round onto an empty cell: it takes the
+// nearest of that cell's neighbours that holds a surface.
+inline int2 hfPresentCell(texture2d<float> heights, constant HeightfieldParams &p, float2 gridPos) {
+    int2 hiMax = int2(p.size) - 1;
+    int2 cell = clamp(int2(floor(gridPos + 0.5)), int2(0), hiMax);
+    if (!hfIsEmptyHeight(heights.read(uint2(cell)).r)) return cell;
+    int2 best = cell;
+    float bestDistance = 1.0e30;
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            int2 c = clamp(cell + int2(dx, dy), int2(0), hiMax);
+            float distance = length_squared(float2(c) - gridPos);
+            if (distance < bestDistance && !hfIsEmptyHeight(heights.read(uint2(c)).r)) {
+                best = c;
+                bestDistance = distance;
+            }
+        }
+    }
+    return best;
+}
+
+// `heightfield_fragment` for a field with empty cells. It takes the same four height reads as that
+// one, and only where one of them, or the cell of a ramp colour, is empty does it look further.
+fragment ShadedFragmentOut heightfield_hole_fragment(
+    HeightfieldShadedOut in [[stage_in]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    constant BodyUniforms &bodyUniforms [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    constant float4 *ramp [[buffer(4)]],
+    texture2d<float> matcapTexture [[texture(0)]],
+    depth2d<float> shadowMap [[texture(1)]],
+    texturecube<float> iblSpecular [[texture(2)]],
+    texturecube<float> iblDiffuse [[texture(3)]],
+    texture2d<float> brdfLUT [[texture(4)]],
+    texture2d<float> heights [[texture(5)]],
+    texture2d<uint> attributes [[texture(6)]]
+) {
+    int2 hiMax = int2(params.size) - 1;
+    int2 cell = clamp(int2(floor(in.gridPos + 0.5)), int2(0), hiMax);
+    int2 c0 = max(cell - 1, int2(0));
+    int2 c1 = min(cell + 1, hiMax);
+    float left = heights.read(uint2(c0.x, cell.y)).r;
+    float right = heights.read(uint2(c1.x, cell.y)).r;
+    float below = heights.read(uint2(cell.x, c0.y)).r;
+    float above = heights.read(uint2(cell.x, c1.y)).r;
+    uint attribute = attributes.read(uint2(cell)).r;
+
+    float3 localNormal;
+    if (hfIsEmptyHeight(left) || hfIsEmptyHeight(right) || hfIsEmptyHeight(below)
+        || hfIsEmptyHeight(above)
+        || (attribute != 0u && hfIsEmptyHeight(heights.read(uint2(cell)).r))) {
+        cell = hfPresentCell(heights, params, in.gridPos);
+        localNormal = hfCellNormalSkippingEmpty(heights, params, cell);
+        attribute = attributes.read(uint2(cell)).r;
+    } else {
+        float sx = max(float(c1.x - c0.x), 1.0) * params.cellSize.x;
+        float sy = max(float(c1.y - c0.y), 1.0) * params.cellSize.y;
+        localNormal = normalize(float3(-(right - left) / sx, -(above - below) / sy, 1.0));
+    }
+
+    ShadedVertexOut sv;
+    sv.clipPosition = in.clipPosition;
+    sv.worldNormal = normalize(uniforms.normalMatrix * localNormal);
+    sv.worldPosition = in.worldPosition;
+    sv.viewNormal = normalize((uniforms.viewMatrix * float4(sv.worldNormal, 0.0)).xyz);
+    sv.clipPositionCopy = in.clipPositionCopy;
+    sv.vertexColor = attribute == 0u ? float3(1.0) : ramp[attribute].rgb;
+    sv.vertexColorMode = attribute == 0u ? 0u : params.rampMode;
+    return shadedFragmentBody(
+        sv, uniforms, bodyUniforms, matcapTexture, shadowMap, iblSpecular, iblDiffuse, brdfLUT);
+}
+
+// Vertex `vid` of a holed field's walls or base. `HeightfieldParams.part` is as for the skirt.
+//
+// A wall draw is one instance per one-cell edge, four vertices each, indexed as a one-quad wall of
+// the skirt: `segments[iid]` is the edge's first vertex in its tile, `i | j << 8`, and the edge runs
+// from it towards +X or +Y. The ends are taken in the order that makes the wall counter-clockwise
+// seen from outside, as `hfSkirtDisplace` runs its edges. Its top vertices are the sheet's own, so
+// the wall follows the heights and meets the sheet. `tiles` is bound at the one tile of the draw.
+//
+// A base draw is the level-0 vertex grid of a tile or patch (`p.quads` cells a side) at the base
+// height, indexed by a holed patch's quads or by a fan, one instance per tile or patch.
+inline HeightfieldVertex hfHoleSkirtVertex(
+    uint vid, uint iid, const device HeightfieldTile *tiles, const device uint *segments,
+    constant HeightfieldParams &p, texture2d<float> heights
+) {
+    HeightfieldVertex v;
+    if (p.part == HF_PART_BASE) {
+        uint2 ij = uint2(vid % (p.quads + 1u), vid / (p.quads + 1u));
+        uint2 xy = min(tiles[iid].origin + ij, p.size - 1u);
+        v.gridPos = float2(xy);
+        v.position = float3(p.origin + (v.gridPos + 0.5) * p.cellSize, p.baseHeight);
+        return v;
+    }
+    uint segment = segments[iid];
+    uint2 ij = uint2(segment & 0xFFu, (segment >> 8u) & 0xFFu);
+    uint end = vid >> 1u;
+    switch (p.part) {
+        case 1u: ij.y += 1u - end; break;  // faces -X
+        case 2u: ij.y += end; break;       // faces +X
+        case 3u: ij.x += end; break;       // faces -Y
+        default: ij.x += 1u - end; break;  // faces +Y
+    }
+    v = hfDisplace(ij.y * (p.quads + 1u) + ij.x, 0u, tiles, p, heights);
+    // A cell at or below the base has no wall, as along the field's edge.
+    if ((vid & 1u) != 0u) v.position.z = min(p.baseHeight, v.position.z);
+    return v;
+}
+
+vertex HeightfieldShadedOut heightfield_hole_skirt_vertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    const device HeightfieldTile *tiles [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    const device uint *segments [[buffer(4)]],
+    texture2d<float> heights [[texture(0)]]
+) {
+    HeightfieldVertex v = hfHoleSkirtVertex(vid, iid, tiles, segments, params, heights);
+    HeightfieldShadedOut out;
+    float4 worldPos = uniforms.modelMatrix * float4(v.position, 1.0);
+    out.clipPosition = uniforms.viewProjectionMatrix * worldPos;
+    out.clipPositionCopy = out.clipPosition;
+    out.worldPosition = worldPos.xyz;
+    out.gridPos = v.gridPos;
+    return out;
+}
+
+vertex HeightfieldPickOut heightfield_hole_skirt_pick_vertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    const device HeightfieldTile *tiles [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    const device uint *segments [[buffer(4)]],
+    texture2d<float> heights [[texture(0)]]
+) {
+    HeightfieldVertex v = hfHoleSkirtVertex(vid, iid, tiles, segments, params, heights);
+    HeightfieldPickOut out;
+    float4 worldPos = uniforms.modelMatrix * float4(v.position, 1.0);
+    out.clipPosition = uniforms.viewProjectionMatrix * worldPos;
+    out.worldPosition = worldPos.xyz;
+    out.gridPos = v.gridPos;
+    return out;
+}
+
+vertex ShadowVertexOut heightfield_hole_skirt_shadow_vertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant ShadowUniforms &uniforms [[buffer(1)]],
+    const device HeightfieldTile *tiles [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    const device uint *segments [[buffer(4)]],
+    texture2d<float> heights [[texture(0)]]
+) {
+    HeightfieldVertex v = hfHoleSkirtVertex(vid, iid, tiles, segments, params, heights);
+    ShadowVertexOut out;
+    float4 worldPos = uniforms.modelMatrix * float4(v.position, 1.0);
+    out.clipPosition = uniforms.lightViewProjectionMatrix * worldPos;
+    out.worldPosition = worldPos.xyz;
+    return out;
+}
+
+vertex PickVertexOut heightfield_hole_skirt_depth_vertex(
+    uint vid [[vertex_id]],
+    uint iid [[instance_id]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    const device HeightfieldTile *tiles [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    const device uint *segments [[buffer(4)]],
+    texture2d<float> heights [[texture(0)]]
+) {
+    HeightfieldVertex v = hfHoleSkirtVertex(vid, iid, tiles, segments, params, heights);
+    PickVertexOut out;
+    float4 worldPos = uniforms.modelMatrix * float4(v.position, 1.0);
+    out.clipPosition = uniforms.viewProjectionMatrix * worldPos;
+    out.worldPosition = worldPos.xyz;
+    return out;
+}
