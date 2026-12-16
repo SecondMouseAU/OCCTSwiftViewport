@@ -47,7 +47,7 @@ controller.displayMode = .shadedWithEdges
 
 #### `flat`
 
-Faceted shading. Lit exactly like `.shaded` (same lights, materials, shadows and IBL), but each triangle is lit with its own face normal instead of the interpolated vertex normals, so the tessellation's facets show. The face normal is rebuilt in the fragment shader from the screen-space derivatives of the world position and oriented to the vertex normals' side, so it needs no extra vertex data and works for interleaved, direct-mesh, tessellated and mesh-shader bodies alike. The screen-space curvature shading term is skipped in this mode.
+Faceted shading. Lit exactly like `.shaded` (same lights, materials, shadows and IBL), but each triangle is lit with its own face normal instead of the interpolated vertex normals, so the tessellation's facets show. The face normal is rebuilt in the fragment shader from the screen-space derivatives of the world position and oriented to the vertex normals' side, so it needs no extra vertex data and works for interleaved, direct-mesh, tessellated and mesh-shader bodies alike. The screen-space curvature shading term is skipped in this mode. Some pixels at the edges between triangles can get the wrong face normal, at two or four samples per pixel and on a translucent surface at one sample; see [Frames that repeat](Rendering.md#frames-that-repeat).
 
 ```swift
 controller.displayMode = .flat
