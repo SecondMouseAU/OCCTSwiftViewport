@@ -6,7 +6,8 @@
 # `xcrun devicectl list devices` names the devices. Unlock the device first and leave the app in
 # front; it keeps the screen awake itself. The full plan takes about 30 minutes, idle about 5.
 # The baseline plan (frame cost, per-pass GPU time, load times, memory; docs/reference/Power.md)
-# takes about 5 minutes, in short bursts with rests between them. Start it with the device cool
+# is meant to take 5 to 7 minutes (not yet timed on a device), in short bursts with rests between
+# them. Start it with the device cool
 # and on its charger or off it as you mean to compare, and compare only runs taken the same way.
 # For a Low Power Mode pass switch it on in Control Centre, then run again; every result line
 # records whether it was on, and the thermal state.
