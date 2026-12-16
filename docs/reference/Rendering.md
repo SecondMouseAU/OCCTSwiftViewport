@@ -660,7 +660,7 @@ A `.flat` surface drawn with one sample per pixel, opaque or translucent, matche
 
 So some pixels differ from 1.3.8. For opaque surfaces the difference in `.flat` was up to 24 of 255 in the mesh scenes compared and 85 on a heightfield with cells about a pixel wide, and in the smooth-shaded modes, where only the curvature term moves, at most 5 on meshes and 24 on heightfields. For translucent surfaces drawn with one sample per pixel it was up to 23 in `.flat` and 14 in the smooth-shaded modes.
 
-**What it costs.** With one sample per pixel, translucent surfaces take more GPU time than they did: 3 to 22 % more per frame in scenes made mostly of them, and 39 % more on a heightfield with empty cells (lower quartile of GPU time, the middle of five interleaved runs at 2560 x 1600 on a busy machine). Opaque surfaces and multisampled frames take the same functions as before.
+**What it costs.** With one sample per pixel, translucent surfaces made of small triangles take more GPU time than they did. In frames of nothing but translucent surfaces at 2560 x 1600, GPU time per frame did not change with large triangles, and rose by about 10 % on 12 spheres, 12 % on a 513 x 513 heightfield, 23 % on a sphere of 690,000 triangles, and 14 to 38 % (a noisy figure) on a heightfield with empty cells. Each is the median ratio of 40 alternated pairs, repeated once. Opaque surfaces and multisampled frames take the same functions as before.
 
 **What can still be wrong.** Sizes are out of 255.
 
