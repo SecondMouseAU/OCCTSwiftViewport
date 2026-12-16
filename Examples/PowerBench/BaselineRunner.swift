@@ -428,11 +428,12 @@ extension BenchRunner {
             rig.rest()
             if orbiting { completed = warmUp(rig, orbit: true, seconds: burstSeconds / 2) }
             guard completed else { break }
-            let speed = speedCheck?.measure()
+            let speedBefore = speedCheck?.measure()
             let before = SystemSnapshot.take()
             let burst = runBurst(
                 rig, orbit: orbiting, seconds: burstSeconds, minFrames: 24, record: true)
             let after = SystemSnapshot.take()
+            let speedAfter = speedCheck?.measure()
             guard !burst.failed else {
                 completed = false
                 break
@@ -440,7 +441,13 @@ extension BenchRunner {
             var record = framesRecord(
                 burst, rig: rig, lever: lever, round: round, motion: motion, before: before,
                 after: after)
-            if let speed { record.metrics["speedMs"] = speed }
+            // The GPU's speed through the burst: the mean of a check just before and just after.
+            let speeds = [speedBefore, speedAfter].compactMap { $0 }
+            if !speeds.isEmpty {
+                record.metrics["speedMs"] = speeds.reduce(0, +) / Double(speeds.count)
+                record.metrics["speedBeforeMs"] = speedBefore
+                record.metrics["speedAfterMs"] = speedAfter
+            }
             if motion == "still" {
                 record.metrics["metalMB"] = megabytes
                 record.metrics["sceneMB"] = max(0, megabytes - blankMegabytes)

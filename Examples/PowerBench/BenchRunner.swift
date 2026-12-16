@@ -40,12 +40,15 @@ struct BenchOptions {
 
     init(arguments: [String] = CommandLine.arguments) {
         var scenesGiven = false
+        var secondsGiven = false
         var iterator = arguments.dropFirst().makeIterator()
         while let argument = iterator.next() {
             switch argument {
             case "--plan": plan = iterator.next() ?? plan
             case "--rounds": rounds = iterator.next().flatMap(Int.init) ?? rounds
-            case "--seconds": seconds = iterator.next().flatMap(Double.init) ?? seconds
+            case "--seconds":
+                secondsGiven = true
+                seconds = iterator.next().flatMap(Double.init) ?? seconds
             case "--scenes":
                 scenesGiven = true
                 scenes = (iterator.next() ?? "").split(separator: ",").compactMap {
@@ -68,8 +71,10 @@ struct BenchOptions {
             default: break
             }
         }
-        if !scenesGiven, plan == "baseline" {
-            scenes = BenchScene.baseline + (meshPath == nil ? [] : [.mesh])
+        if plan == "baseline" {
+            if !scenesGiven { scenes = BenchScene.baseline + (meshPath == nil ? [] : [.mesh]) }
+            // A baseline burst is a fifth of this, so the plan fits in a couple of minutes.
+            if !secondsGiven { seconds = 2.0 }
         }
     }
 

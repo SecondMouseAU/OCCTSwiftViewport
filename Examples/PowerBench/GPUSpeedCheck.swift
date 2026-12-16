@@ -14,7 +14,7 @@ import Foundation
 
 final class GPUSpeedCheck {
     /// What the check is, written to the log; change it with any change to the kernel or its size.
-    static let name = "fma-chain-v1-1M-threads-2048-rounds"
+    static let name = "fma-chain-v1-1M-threads-2048-rounds-before-and-after"
 
     private static let source = """
         #include <metal_stdlib>
