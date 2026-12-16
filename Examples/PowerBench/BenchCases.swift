@@ -200,4 +200,7 @@ struct BenchEnvironment: Codable {
     var passTiming: String?
     /// Whether the system gives this process's retired instruction count.
     var instructionCounters: Bool?
+    /// The speed check the baseline ran beside each burst; results are scaled only between logs
+    /// that name the same one.
+    var speedCheck: String?
 }

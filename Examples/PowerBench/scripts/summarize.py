@@ -163,6 +163,17 @@ def number(value, digits=2):
     return "-" if value is None else f"{value:.{digits}f}"
 
 
+def metric(record, key, reference):
+    """A record's metric. `gpuScaledMs` is its GPU time scaled to the speed check's best time."""
+    if key == "gpuScaledMs":
+        speed = record["metrics"].get("speedMs")
+        gpu = record["metrics"].get(GPU_KEY)
+        if not speed or gpu is None or not reference:
+            return None
+        return gpu * reference / speed
+    return record["metrics"].get(key)
+
+
 class Run:
     """The records of one baseline log."""
 
@@ -170,6 +181,12 @@ class Run:
         self.path = path
         self.environment = environment
         self.records = records
+        # The fastest the speed check ran in this log, which scaled GPU times are scaled to.
+        self.reference = self.fastest_speed()
+
+    def fastest_speed(self):
+        speeds = [r["metrics"]["speedMs"] for r in self.records if "speedMs" in r["metrics"]]
+        return min(speeds) if speeds else None
 
     def of(self, kind, scene=None, motion=None, variants=None):
         found = []
@@ -191,13 +208,15 @@ class Run:
 
     def value(self, kind, scene, key, motion=None, variants=SAME_AS_BASE):
         """The median over rounds of a metric, taking both identical rigs together."""
-        return med([r["metrics"].get(key) for r in self.of(kind, scene, motion, variants)])
+        return med([metric(r, key, self.reference) for r in self.of(kind, scene, motion, variants)])
 
     def noise(self, scene, motion, key, kind="frames"):
         """(median, largest) of |base-again / base - 1| in percent, round by round."""
         by_round = {}
         for record in self.of(kind, scene, motion, SAME_AS_BASE):
-            by_round.setdefault(record["round"], {})[record["variant"]] = record["metrics"].get(key)
+            by_round.setdefault(record["round"], {})[record["variant"]] = metric(
+                record, key, self.reference
+            )
         gaps = []
         for pair in by_round.values():
             gap = ratio_percent(pair.get("base-again"), pair.get("base"))
@@ -271,7 +290,7 @@ def frame_rows(run, motion):
                 "scene": scene,
                 "size": f"{frames[0]['width']} x {frames[0]['height']}",
                 "gpu": run.value("frames", scene, GPU_KEY, motion),
-                "gpuChunk": run.value("frames", scene, "gpuChunkMs", motion),
+                "gpuScaled": run.value("frames", scene, "gpuScaledMs", motion),
                 "interval": run.value("frames", scene, "gpuIntervalMs", motion),
                 "cpu": run.value("frames", scene, "cpuEncodeMs", motion),
                 "instructions": run.value("frames", scene, "instructionsM", motion),
@@ -298,16 +317,19 @@ def print_single(run):
         print(f"### Camera {motion}")
         print()
         table(
-            ["scene", "drawable", "GPU ms per frame", "GPU, 12-frame runs", "frame interval ms",
+            ["scene", "drawable", "GPU ms per frame", "GPU ms at best speed", "frame interval ms",
              "CPU encode ms", "instructions M", "passes", "draws", "Metal MB"],
-            [[r["scene"], r["size"], number(r["gpu"]), number(r["gpuChunk"]),
+            [[r["scene"], r["size"], number(r["gpu"]), number(r["gpuScaled"]),
               number(r["interval"]), number(r["cpu"]), number(r["instructions"], 1),
               number(r["passes"], 0), number(r["draws"], 0), number(r["sceneMB"], 1)]
              for r in rows],
         )
     print(
         "GPU ms per frame is the time at least one command buffer ran, divided by frames, so it "
-        "does not include time waiting for the CPU. When the frame interval is larger, the CPU "
+        "does not include time waiting for the CPU. GPU ms at best speed scales each result by "
+        "the speed check taken beside it (a fixed workload, in GPUSpeedCheck.swift) to the "
+        "fastest the check ran in this log, which takes out the GPU's clock falling as the machine "
+        "heats; it is an estimate. When the frame interval is larger, the CPU "
         "or the pacing set the frame time, not the GPU. CPU encode ms is the main thread's CPU "
         "time in `encodeFrame` and moves with clock speed; instructions M is retired "
         "instructions in the same window, which does not. Each cell is the median over rounds of "
@@ -370,17 +392,24 @@ def print_rounds(run):
     for scene in run.scenes():
         for motion in ("still", "orbit"):
             cells = []
-            for key, digits in ((GPU_KEY, 2), ("cpuEncodeMs", 2), ("instructionsM", 1)):
+            for key, digits in (
+                (GPU_KEY, 2),
+                ("gpuScaledMs", 2),
+                ("speedMs", 1),
+                ("cpuEncodeMs", 2),
+                ("instructionsM", 1),
+            ):
                 for number_of_round in rounds:
                     found = [
-                        r["metrics"].get(key)
+                        metric(r, key, run.reference)
                         for r in run.of("frames", scene, motion, SAME_AS_BASE)
                         if r["round"] == number_of_round
                     ]
                     cells.append(number(med(found), digits))
             rows.append([scene, motion] + cells)
     header = ["scene", "camera"]
-    for title in ("GPU ms", "CPU encode ms", "instructions M"):
+    for title in ("GPU ms", "GPU ms at best speed", "speed check ms", "CPU encode ms",
+                  "instructions M"):
         header += [f"{title}, round {n}" for n in rounds]
     print("### Round by round")
     print()
@@ -398,7 +427,7 @@ def print_noise(run):
     for scene in run.scenes():
         for motion in ("still", "orbit"):
             cells = []
-            for key in (GPU_KEY, "cpuEncodeMs", "instructionsM"):
+            for key in (GPU_KEY, "gpuScaledMs", "cpuEncodeMs", "instructionsM"):
                 middle, largest = run.noise(scene, motion, key)
                 cells.append("-" if middle is None else f"{middle:.1f}% ({largest:.1f}%)")
             rows.append([scene, motion] + cells)
@@ -406,7 +435,8 @@ def print_noise(run):
         return
     print("### Noise of this run: the identical pair, base-again against base")
     print()
-    table(["scene", "camera", "GPU ms", "CPU encode ms", "instructions"], rows)
+    table(["scene", "camera", "GPU ms", "GPU ms at best speed", "CPU encode ms",
+           "instructions"], rows)
     print(
         "Each cell is the median over rounds of |base-again / base - 1|, with the largest round in "
         "brackets. The two rigs are the same code on the same scene, so any gap is the "
@@ -481,12 +511,42 @@ def print_compare(first, second):
         print("WARNING: " + line)
     if lines:
         print()
-    metrics = [
-        ("GPU ms per frame", GPU_KEY, 2),
+    # Both runs are scaled to the same speed, the fastest the check ran in either.
+    speeds = [r for r in (first.reference, second.reference) if r]
+    same_check = first.environment.get("speedCheck") == second.environment.get("speedCheck")
+    if not same_check and len(speeds) == 2:
+        print(
+            "WARNING: the two logs ran different speed checks, so their GPU times are not "
+            "scaled to each other."
+        )
+        print()
+    usable = same_check and len(speeds) == 2
+    first.reference = second.reference = min(speeds) if usable else None
+    one_speed, two_speed = (
+        med([r["metrics"].get("speedMs") for r in run.of("frames")]) for run in (first, second)
+    )
+    scaled = first.reference is not None
+    if scaled:
+        slower = ratio_percent(two_speed, one_speed)
+        print(
+            f"GPU speed check, median: run 1 {number(one_speed)} ms, run 2 {number(two_speed)} ms "
+            f"({percent_text(slower)})."
+        )
+        if abs(slower) > 3:
+            print(
+                f"WARNING: the GPU ran {abs(slower):.0f}% {'slower' if slower > 0 else 'faster'} "
+                "in run 2 than in run 1, as its clock changed with heat or load. The raw GPU "
+                "times are not like for like; read the times scaled to the same speed."
+            )
+        print()
+    metrics = [("GPU ms per frame, raw", GPU_KEY, 2)]
+    if scaled:
+        metrics.append(("GPU ms per frame, scaled to the same GPU speed", "gpuScaledMs", 2))
+    metrics += [
         ("CPU encode ms (clock speed moves this)", "cpuEncodeMs", 2),
         ("Instructions per frame, millions (the CPU figure to trust)", "instructionsM", 1),
     ]
-    over_five = 0
+    over_five = {}
     for motion in ("still", "orbit"):
         print(f"### Camera {motion}")
         print()
@@ -504,8 +564,8 @@ def print_compare(first, second):
                     verdict = "within noise"
                 else:
                     verdict = "changed"
-                if key == GPU_KEY and change is not None and abs(change) > 5:
-                    over_five += 1
+                if key in (GPU_KEY, "gpuScaledMs") and change is not None and abs(change) > 5:
+                    over_five[key] = over_five.get(key, 0) + 1
                 rows.append([scene, number(one, digits), number(two, digits),
                              percent_text(change),
                              "-" if noise is None else f"{noise:.1f}%", verdict])
@@ -514,10 +574,14 @@ def print_compare(first, second):
             table(["scene", "run 1", "run 2", "change", "noise (larger of the two)", "verdict"],
                   rows)
     if second.of("frames") and first.of("frames"):
-        print(
-            f"GPU ms per frame differs by more than 5% between the two logs in {over_five} of "
-            "the scene and camera rows above."
-        )
+        rows_total = 2 * len(set(first.scenes()) | set(second.scenes()))
+        for key, name in ((GPU_KEY, "raw"), ("gpuScaledMs", "scaled")):
+            if key == "gpuScaledMs" and not scaled:
+                continue
+            print(
+                f"GPU ms per frame ({name}) differs by more than 5% between the two logs in "
+                f"{over_five.get(key, 0)} of {rows_total} scene and camera rows above."
+            )
         print()
     compare_passes(first, second)
     compare_one_offs(first, second)

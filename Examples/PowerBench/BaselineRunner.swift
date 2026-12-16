@@ -135,6 +135,17 @@ private final class BodyHolder: @unchecked Sendable {
 // MARK: - The plan
 
 extension BenchRunner {
+    private static var speedCheckBuilt = false
+    private static var speedCheckShared: GPUSpeedCheck?
+
+    /// The speed check of this device, built once.
+    private var speedCheck: GPUSpeedCheck? {
+        if !Self.speedCheckBuilt {
+            Self.speedCheckBuilt = true
+            Self.speedCheckShared = GPUSpeedCheck(device: device)
+        }
+        return Self.speedCheckShared
+    }
 
     private var isDebugBuild: Bool {
         #if DEBUG
@@ -181,13 +192,17 @@ extension BenchRunner {
                 passTiming: timing
                     ? "supported"
                     : "not supported: this GPU cannot sample counters at a stage boundary",
-                instructionCounters: RetiredCounters.read() != nil))
+                instructionCounters: RetiredCounters.read() != nil,
+                speedCheck: speedCheck == nil ? nil : GPUSpeedCheck.name))
         if isDebugBuild { emitNote("a debug build: these figures say nothing about release") }
         if !timing {
             emitNote("per-pass times left out: the GPU cannot sample counters at a stage boundary")
         }
         if RetiredCounters.read() == nil {
             emitNote("no instruction counts: the system does not give them to this process")
+        }
+        if speedCheck == nil {
+            emitNote("no GPU speed check: its kernel could not be built, so runs cannot be scaled")
         }
 
         let blankMegabytes = await blankMemory()
@@ -413,6 +428,7 @@ extension BenchRunner {
             rig.rest()
             if orbiting { completed = warmUp(rig, orbit: true, seconds: burstSeconds / 2) }
             guard completed else { break }
+            let speed = speedCheck?.measure()
             let before = SystemSnapshot.take()
             let burst = runBurst(
                 rig, orbit: orbiting, seconds: burstSeconds, minFrames: 24, record: true)
@@ -424,6 +440,7 @@ extension BenchRunner {
             var record = framesRecord(
                 burst, rig: rig, lever: lever, round: round, motion: motion, before: before,
                 after: after)
+            if let speed { record.metrics["speedMs"] = speed }
             if motion == "still" {
                 record.metrics["metalMB"] = megabytes
                 record.metrics["sceneMB"] = max(0, megabytes - blankMegabytes)
