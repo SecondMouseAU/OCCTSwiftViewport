@@ -49,6 +49,87 @@ struct SystemSnapshot {
     }
 }
 
+extension SystemSnapshot {
+    /// GPU time other processes used between two snapshots, per second: the window server's, and
+    /// everyone else's. `nil` where the system does not list it (iOS).
+    static func otherGPUMsPerSecond(
+        from before: SystemSnapshot, to after: SystemSnapshot
+    ) -> (server: Double, others: Double)? {
+        let seconds = after.wall - before.wall
+        guard !after.gpuTimeByProcess.isEmpty, seconds > 0 else { return nil }
+        let own = "pid \(ProcessInfo.processInfo.processIdentifier),"
+        var server = 0.0
+        var others = 0.0
+        for (name, time) in after.gpuTimeByProcess where !name.hasPrefix(own) {
+            // A client that closed in the window lowers its process's total: count nothing.
+            // One that appeared in it has done all its work inside the window.
+            let earlier = min(before.gpuTimeByProcess[name] ?? 0, time)
+            let delta = Double(time - earlier) / 1e6 / seconds
+            if name.contains("WindowServer") { server += delta } else { others += delta }
+        }
+        return (server, others)
+    }
+}
+
+/// Instructions and cycles this process has retired, from the kernel's usage record for it.
+///
+/// An instruction count does not move with the CPU's clock, which on a lightly loaded machine
+/// moves a CPU time by up to 40% between identical runs. It is the figure to compare builds by;
+/// time says what a person waits. `proc_pid_rusage` is not in the iOS SDK's headers, so it is found
+/// by name, and every use must allow for it being missing or refused: `read()` returns `nil` then.
+struct RetiredCounters {
+    var instructions: UInt64
+    var cycles: UInt64
+
+    private typealias Call = @convention(c) (Int32, Int32, UnsafeMutableRawPointer) -> Int32
+
+    private static let call: Call? = {
+        guard let image = dlopen(nil, RTLD_NOW), let symbol = dlsym(image, "proc_pid_rusage")
+        else { return nil }
+        return unsafeBitCast(symbol, to: Call.self)
+    }()
+
+    /// The counts so far, or `nil` when the system does not give them.
+    static func read() -> RetiredCounters? {
+        guard let call else { return nil }
+        var info = rusage_info_v4()
+        let status = withUnsafeMutablePointer(to: &info) {
+            call(getpid(), RUSAGE_INFO_V4, UnsafeMutableRawPointer($0))
+        }
+        guard status == 0, info.ri_instructions > 0 else { return nil }
+        return RetiredCounters(instructions: info.ri_instructions, cycles: info.ri_cycles)
+    }
+}
+
+/// CPU time of the calling thread, in milliseconds.
+func threadCPUMilliseconds() -> Double {
+    Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6
+}
+
+/// Memory the process holds, in megabytes: what the kernel bills it (`phys_footprint`).
+func processFootprintMegabytes() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(
+        MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let status = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    return status == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
+}
+
+/// The one-minute load average, or nil where it means nothing: on iOS the figure is not the
+/// device's load (it read 18.5 on an idle phone).
+func loadAverage() -> Double? {
+    #if os(iOS)
+        return nil
+    #else
+        var loads = [Double](repeating: 0, count: 3)
+        return getloadavg(&loads, 3) > 0 ? loads[0] : nil
+    #endif
+}
+
 /// Machine state that labels every result.
 struct MachineState {
     var lowPowerMode: Bool

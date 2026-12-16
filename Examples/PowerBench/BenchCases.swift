@@ -192,4 +192,15 @@ struct BenchEnvironment: Codable {
     var power: String
     var battery: Double?
     var thermal: String
+    /// The `baseline` plan's additions; absent from the older plans' logs.
+    var commit: String?
+    var dirty: Bool?
+    var build: String?
+    /// Whether the GPU can time render passes, or why not.
+    var passTiming: String?
+    /// Whether the system gives this process's retired instruction count.
+    var instructionCounters: Bool?
+    /// The speed check the baseline ran beside each burst; results are scaled only between logs
+    /// that name the same one.
+    var speedCheck: String?
 }

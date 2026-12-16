@@ -1,6 +1,7 @@
 // BenchScenes.swift
 // The scenes: curved CAD-like bodies (framed whole and zoomed in), a large heightfield with a
-// skirt, many small bodies. All procedural, so the app needs no CAD kernel. The world is Z-up.
+// skirt, many small bodies, about a million triangles in a dozen bodies, and, when a mesh file is
+// given, that file. All procedural but the file, so the app needs no CAD kernel. The world is Z-up.
 
 import Foundation
 import OCCTSwiftViewport
@@ -12,6 +13,20 @@ enum BenchScene: String, CaseIterable, Sendable {
     case cadClose = "cad-close"
     case terrain
     case many
+    /// Twelve spheres of 90,000 triangles each, 1.08 million in all.
+    case dense
+    /// A mesh file given with `--mesh`, loaded by `MeshFile`. Not in any plan unless asked for.
+    case mesh
+
+    /// The scenes of the power plans (`idle`, `full`), which the baseline's extra ones are not in.
+    static let power: [BenchScene] = [.cad, .cadClose, .terrain, .many]
+
+    /// The scenes of the `baseline` plan, in the order a heat cut-off should lose them: the ones
+    /// that tell most and cost least first.
+    static let baseline: [BenchScene] = [.cad, .many, .cadClose, .dense, .terrain]
+
+    /// The body of `--mesh`, set before the first run.
+    @MainActor static var meshBodies: [ViewportBody] = []
 
     @MainActor func bodies() -> [ViewportBody] {
         if let cached = Self.cache[self] { return cached }
@@ -21,8 +36,10 @@ enum BenchScene: String, CaseIterable, Sendable {
             case .cadClose: BenchScene.cad.bodies()
             case .terrain: SceneBuilder.terrain(size: 2048)
             case .many: SceneBuilder.manyParts(columns: 40, rows: 25)
+            case .dense: SceneBuilder.denseParts(count: 12, segments: 300, rings: 150)
+            case .mesh: Self.meshBodies
             }
-        Self.cache[self] = built
+        if self != .mesh { Self.cache[self] = built }
         return built
     }
 
@@ -239,6 +256,26 @@ enum SceneBuilder {
             }
         }
         return bodies
+    }
+
+    // MARK: Many triangles
+
+    /// Spheres on a 4 x 3 grid, each of `segments * rings * 2` triangles.
+    static func denseParts(count: Int, segments: Int, rings: Int) -> [ViewportBody] {
+        (0..<count).map { index in
+            var body = ViewportBody.sphere(
+                id: "dense-\(index)", radius: 0.6, segments: segments, rings: rings,
+                color: palette[index % palette.count], up: .z)
+            body.transform = translation(
+                SIMD3(Float(index % 4) * 1.3, Float(index / 4) * 1.3, Float(index % 2) * 0.5))
+            return body
+        }
+    }
+
+    /// One sphere of `segments * rings * 2` triangles, for the load measurements.
+    static func loadMesh(segments: Int = 1000, rings: Int = 500) -> ViewportBody {
+        ViewportBody.sphere(
+            id: "load", radius: 1, segments: segments, rings: rings, color: palette[0], up: .z)
     }
 
     // MARK: Heightfield with a skirt

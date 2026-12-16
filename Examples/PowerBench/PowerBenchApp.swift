@@ -84,6 +84,7 @@ struct RootView: View {
             Text(stage.status)
                 .font(.footnote)
                 .multilineTextAlignment(.center)
+            Button("Run baseline plan (about 4 to 5 minutes)") { start(plan: "baseline") }
             Button("Run idle plan (about 4 minutes)") { start(plan: "idle") }
             // The full plan's flat-out part heats a device; only run-device.sh stops it.
             Button("Run full plan (about 30 minutes, heats the device)") { start(plan: "full") }
@@ -95,7 +96,8 @@ struct RootView: View {
     private func start(plan: String) {
         var options = BenchOptions()
         options.plan = plan
-        options.rounds = 2
+        options.rounds = plan == "baseline" ? 3 : 2
+        if plan == "baseline" { options.scenes = BenchScene.baseline }
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let state = MachineState.current()
         let name = "powerbench-\(plan)-\(state.lowPowerMode ? "lpm" : "normal")-"
