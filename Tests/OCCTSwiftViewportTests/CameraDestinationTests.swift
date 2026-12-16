@@ -284,7 +284,10 @@ struct CameraDestinationTests {
             vc.cameraController.sceneBoundsProvider = {
                 BoundingBox(min: SIMD3(-30, -30, -30), max: SIMD3(30, 30, 30))
             }
-            vc.focusOn(point: SIMD3(1, 2, 3))
+            // Far below the bounds' centre: the top view then places its eye much further
+            // back than the front view needs, so the distance shows whether the composed
+            // call started from the placed eye, as the waited one does.
+            vc.focusOn(point: SIMD3(1, 2, -20))
             if waiting { settle(vc) }
             vc.goToStandardView(.front)
             settle(vc)

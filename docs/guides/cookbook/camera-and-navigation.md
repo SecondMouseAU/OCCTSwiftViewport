@@ -200,7 +200,7 @@ viewport.focusOn(point: hit.point, distance: 40)
 viewport.goToStandardView(.front)  // the front view of hit.point
 ```
 
-`animateTo(_:)` takes a whole `CameraState`, so it replaces the animation. A state built from `viewport.cameraState` is the camera as it is on screen: make that call first and the partial one after it. See [calls made during an animation](../../reference/Camera.md#calls-made-during-an-animation).
+`animateTo(_:)` takes a whole `CameraState`, so it replaces the animation. A state built from `viewport.cameraState` is the camera as it is on screen: make that call first and the partial one after it. To fit the model in a particular standard view, build the state from the view (`StandardView.top.cameraState().fit(to:aspectRatio:)`) and animate to it in one call. See [calls made during an animation](../../reference/Camera.md#calls-made-during-an-animation).
 
 ---
 

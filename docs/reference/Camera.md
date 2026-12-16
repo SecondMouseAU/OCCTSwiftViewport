@@ -505,7 +505,15 @@ viewport.goToStandardView(.front)  // the front view of hit.point, 40 away
 
 The dynamic pivot's animation counts too: a standard view called during it ends at the pivot, or depth, it was moving to. Once an animation has finished or been cancelled, by `cancelAnimation()` or by a gesture that takes the camera, nothing is kept of it.
 
-`animateTo(_: CameraState)` and `reset(animated:)` set the whole view and replace the animation. That includes a state you build yourself from `cameraState` (such as `cameraState.fit(to:aspectRatio:)`), which is the camera as it is on screen, so make that call first and the partial one after it. The gesture methods (`orbit`, `pan`, `zoom`, `roll` and `ViewportController`'s `handle…` calls) move the camera on screen too, so a running animation overwrites a direct call on its next tick; `dispatch(_:)` cancels the animation first. Before issue #325 every call started from the camera on screen, so `focusOn` followed at once by a standard view lost the focus.
+`animateTo(_: CameraState)` and `reset(animated:)` set the whole view and replace the animation. That includes a state you build yourself from `cameraState` (such as `cameraState.fit(to:aspectRatio:)`), which is the camera as it is on screen, so make that call first and the partial one after it. A partial call that changes the projection keeps the height shown at the pivot, not the margin of a fit (above a field of view of about 49 degrees, an orthographic fit turned to perspective can clip the bounding sphere at the default padding). To fit a particular view, build the state from that view and make one call:
+
+```swift
+if let framed = StandardView.top.cameraState().fit(to: bodies, aspectRatio: viewport.lastAspectRatio) {
+    viewport.animateTo(framed)
+}
+```
+
+The gesture methods (`orbit`, `pan`, `zoom`, `roll` and `ViewportController`'s `handle…` calls) move the camera on screen too, so a running animation overwrites a direct call on its next tick; `dispatch(_:)` cancels the animation first. Before issue #325 every call started from the camera on screen, so `focusOn` followed at once by a standard view lost the focus.
 
 ---
 

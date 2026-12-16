@@ -546,13 +546,15 @@ struct SpikeView: View {
         frameCamera(on: run.bodies, from: run.view)
     }
 
-    /// Frames `scene` and turns to `view`.
+    /// Frames `scene` seen from `view`, fitted in that view's own projection, so the margin
+    /// does not depend on the view the camera was in before.
     private func frameCamera(on scene: [ViewportBody], from view: StandardView) {
         let aspect = controller.lastAspectRatio
-        if let camera = controller.cameraState.fit(to: scene, aspectRatio: aspect) {
+        if let camera = view.cameraState().fit(to: scene, aspectRatio: aspect) {
             controller.animateTo(camera)
+        } else {
+            controller.goToStandardView(view)
         }
-        controller.goToStandardView(view)
     }
 
     // MARK: - GD&T Section
