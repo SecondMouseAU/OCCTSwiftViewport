@@ -742,7 +742,8 @@ public final class ViewportController: ObservableObject {
 
     // MARK: - Standard Views
 
-    /// Animates to a standard view.
+    /// Animates to a standard view, keeping the pivot and the view's size; during an animation,
+    /// the ones it is going to.
     ///
     /// - Parameters:
     ///   - view: The target standard view
@@ -756,10 +757,12 @@ public final class ViewportController: ObservableObject {
         cameraController.animateTo(state, duration: duration)
     }
 
-    /// Animates to a ViewCube region (face / edge / corner), preserving the current
-    /// pivot, distance and projection, so only the orientation changes (issue #60).
+    /// Animates to a ViewCube region (face / edge / corner), preserving the pivot, distance
+    /// and projection, so only the orientation changes (issue #60).
+    ///
+    /// During an animation those are the ones it is going to.
     public func goToRegion(_ region: ViewCubeRegion, duration: Float = 0.3) {
-        var target = cameraState
+        var target = cameraController.destinationState
         target.rotation = region.cameraState().rotation
         cameraController.animateTo(target, duration: duration)
     }
@@ -791,7 +794,7 @@ public final class ViewportController: ObservableObject {
             if let snapView = cameraController.nearestStandardView(threshold: 3.0) {
                 // Snap the orientation only. `animateTo(StandardView)` also takes the view's
                 // projection, which turned a perspective camera orthographic on a slow release.
-                var target = cameraState
+                var target = cameraController.destinationState
                 target.rotation = snapView.rotation
                 cameraController.animateTo(target, duration: 0.15)
                 return
@@ -858,6 +861,8 @@ public final class ViewportController: ObservableObject {
     }
 
     /// Focuses on a specific point.
+    ///
+    /// During an animation, what this does not set is taken from where the animation is going.
     public func focusOn(point: SIMD3<Float>, distance: Float? = nil, animated: Bool = true) {
         cameraController.focusOn(point: point, distance: distance, animated: animated)
     }
@@ -900,10 +905,11 @@ public final class ViewportController: ObservableObject {
     ///
     /// The view keeps its size at the pivot: orthographic takes the height the perspective view
     /// showed there, and perspective takes the distance that shows the orthographic height.
+    /// During an animation it toggles the projection the animation is going to.
     public func toggleProjection() {
+        let orthographic = !cameraController.destinationState.isOrthographic
         animateTo(
-            cameraController.switchedProjection(toOrthographic: !cameraState.isOrthographic),
-            duration: 0.3)
+            cameraController.switchedProjection(toOrthographic: orthographic), duration: 0.3)
     }
 
     // MARK: - Picking

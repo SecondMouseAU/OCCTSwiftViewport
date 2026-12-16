@@ -482,6 +482,39 @@ public func animateTo(_ target: CameraState, duration: Float = 0.3)
 
 Animates smoothly to `target` using SLERP for rotation and an ease-out (1 − (1 − t)³) curve over `duration` seconds. Passing `duration: 0` snaps immediately and cancels any animation in progress (previously a running animation overwrote the snap on its next tick). Stops orbit and pan momentum, which would otherwise fight the animation, and ends any orbit drag.
 
+`target` is the whole view, so it replaces a running animation outright. See [calls made during an animation](#calls-made-during-an-animation).
+
+---
+
+### Calls made during an animation
+
+The calls below change only part of the view. Made during an animation, each starts from where the animation is going, not from the camera on screen, so calls made one after another end where they would if each had waited for the one before:
+
+```swift
+viewport.focusOn(point: hit.point, distance: 40)
+viewport.goToStandardView(.front)  // the front view of hit.point, 40 away
+```
+
+| Call | Takes from the running animation |
+|---|---|
+| `animateTo(_: StandardView)`, `ViewportController.goToStandardView(_:)` | pivot, distance, orthographic scale, field of view |
+| `focusOn(point:distance:animated:)` | rotation, projection, field of view, and the distance or scale when `distance` is `nil` |
+| `ViewportController.goToRegion(_:)` | everything but the rotation |
+| `ViewportController.toggleProjection()` | rotation, pivot, framing, and which projection to toggle |
+| The snap after a slow orbit release | everything but the rotation |
+
+The dynamic pivot's animation counts too: a standard view called during it ends at the pivot, or depth, it was moving to. Once an animation has finished or been cancelled, by `cancelAnimation()` or by a gesture that takes the camera, nothing is kept of it.
+
+`animateTo(_: CameraState)` and `reset(animated:)` set the whole view and replace the animation. That includes a state you build yourself from `cameraState` (such as `cameraState.fit(to:aspectRatio:)`), which is the camera as it is on screen, so make that call first and the partial one after it. A partial call that changes the projection keeps the height shown at the pivot, not the margin of a fit (above a field of view of about 49 degrees, an orthographic fit turned to perspective can clip the bounding sphere at the default padding). To fit a particular view, build the state from that view and make one call:
+
+```swift
+if let framed = StandardView.top.cameraState().fit(to: bodies, aspectRatio: viewport.lastAspectRatio) {
+    viewport.animateTo(framed)
+}
+```
+
+The gesture methods (`orbit`, `pan`, `zoom`, `roll` and `ViewportController`'s `handle…` calls) move the camera on screen too, so a running animation overwrites a direct call on its next tick; `dispatch(_:)` cancels the animation first. Before issue #325 every call started from the camera on screen, so `focusOn` followed at once by a standard view lost the focus.
+
 ---
 
 ### `func animateTo(_:duration:)` (StandardView)
@@ -490,7 +523,7 @@ Animates smoothly to `target` using SLERP for rotation and an ease-out (1 − (1
 public func animateTo(_ view: StandardView, duration: Float = 0.3)
 ```
 
-Convenience overload that preserves the current `pivot`, `distance`, `fieldOfView`, and `orthographicScale` while snapping to the standard view's orientation and projection type. When the view is in the other projection (the axis views are orthographic, the isometric ones perspective), it keeps the height shown at the pivot instead: going orthographic, `orthographicScale` becomes `2 · distance · tan(fieldOfView / 2)`; going perspective, `distance` becomes `orthographicScale / (2 · tan(fieldOfView / 2))`, within `[minDistance, maxDistance]`. Previously the other projection's last value was kept, the default scale of 10 the first time, so pressing a face view jumped the view in size.
+Convenience overload that preserves the `pivot`, `distance`, `fieldOfView`, and `orthographicScale` (those of the running animation's destination, or the current ones) while snapping to the standard view's orientation and projection type. When the view is in the other projection (the axis views are orthographic, the isometric ones perspective), it keeps the height shown at the pivot instead: going orthographic, `orthographicScale` becomes `2 · distance · tan(fieldOfView / 2)`; going perspective, `distance` becomes `orthographicScale / (2 · tan(fieldOfView / 2))`, within `[minDistance, maxDistance]`. Previously the other projection's last value was kept, the default scale of 10 the first time, so pressing a face view jumped the view in size.
 
 ---
 
@@ -500,7 +533,7 @@ Convenience overload that preserves the current `pivot`, `distance`, `fieldOfVie
 public func cancelAnimation()
 ```
 
-Stops any running animation immediately, leaving `cameraState` at its current interpolated position. Momentum keeps coasting; previously cancelling also stopped the shared timer, which froze any momentum until the next gesture.
+Stops any running animation immediately, leaving `cameraState` at its current interpolated position; later calls start from there. Momentum keeps coasting; previously cancelling also stopped the shared timer, which froze any momentum until the next gesture.
 
 ---
 
@@ -510,7 +543,7 @@ Stops any running animation immediately, leaving `cameraState` at its current in
 public func focusOn(point: SIMD3<Float>, distance: Float? = nil, animated: Bool = true)
 ```
 
-Moves the pivot to `point`. Optionally sets a new `distance` (clamped to `[minDistance, maxDistance]`). In orthographic, `distance` zooms instead: `orthographicScale` becomes the height a perspective camera that far from the point would show, `2 · distance · tan(fieldOfView / 2)`, within `orthographicScaleRange`, and the eye's distance is kept. It used to set the eye's distance, which an orthographic view does not show, so the call did not zoom (issue #211). Animated by default (0.3 s). Animated or not, it stops orbit and pan momentum and cancels any animation in progress. Previously `animated: false` left momentum coasting, which carried the camera off the point straight away.
+Moves the pivot to `point`. Optionally sets a new `distance` (clamped to `[minDistance, maxDistance]`). In orthographic, `distance` zooms instead: `orthographicScale` becomes the height a perspective camera that far from the point would show, `2 · distance · tan(fieldOfView / 2)`, within `orthographicScaleRange`, and the eye's distance is kept. It used to set the eye's distance, which an orthographic view does not show, so the call did not zoom (issue #211). Animated by default (0.3 s). Animated or not, it stops orbit and pan momentum and replaces any animation in progress, keeping the rest of where that animation was going ([above](#calls-made-during-an-animation)). Previously `animated: false` left momentum coasting, which carried the camera off the point straight away.
 
 ---
 

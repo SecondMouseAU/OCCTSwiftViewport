@@ -110,7 +110,11 @@ public final class CameraController: ObservableObject {
     /// The heights the field of view spans at `minDistance` and `maxDistance`, so an
     /// orthographic view zooms as far in and out as a perspective one.
     public var orthographicScaleRange: ClosedRange<Float> {
-        let span = 2 * tan(cameraState.fieldOfView * .pi / 360)
+        orthographicScaleRange(fieldOfView: cameraState.fieldOfView)
+    }
+
+    private func orthographicScaleRange(fieldOfView: Float) -> ClosedRange<Float> {
+        let span = 2 * tan(fieldOfView * .pi / 360)
         let lower = max(minDistance * span, .leastNormalMagnitude)
         return lower...max(lower, maxDistance * span)
     }
@@ -735,12 +739,14 @@ public final class CameraController: ObservableObject {
 
     /// Animates to a standard view.
     ///
+    /// Keeps the pivot and the view's size: a view in the other projection (the axis views are
+    /// orthographic, the isometric ones perspective) gets the scale or distance that shows the
+    /// same height at the pivot, as `switchedProjection(toOrthographic:)` does. During an
+    /// animation they are the ones it is going to, not the ones on screen.
+    ///
     /// - Parameters:
     ///   - view: Target standard view
     ///   - duration: Animation duration in seconds
-    /// Keeps the pivot and the view's size: a view in the other projection (the axis views are
-    /// orthographic, the isometric ones perspective) gets the scale or distance that shows the
-    /// same height at the pivot, as `switchedProjection(toOrthographic:)` does.
     public func animateTo(_ view: StandardView, duration: Float = 0.3) {
         let framed = switchedProjection(toOrthographic: view.isOrthographic)
         let target = view.cameraState(
@@ -752,18 +758,19 @@ public final class CameraController: ObservableObject {
         animateTo(target, duration: duration)
     }
 
-    /// The current camera state switched to the given projection, showing the same height at
-    /// the pivot.
+    /// `destinationState` switched to the given projection, showing the same height at the
+    /// pivot.
     ///
     /// Switching to orthographic sets `orthographicScale` to the height the perspective view
     /// shows at the pivot; switching to perspective sets `distance` to the one that shows the
     /// orthographic height, within `minDistance...maxDistance`. The state is returned unchanged
     /// when it is already in that projection.
     func switchedProjection(toOrthographic orthographic: Bool) -> CameraState {
-        guard orthographic != cameraState.isOrthographic else { return cameraState }
-        var state = cameraState.matchingFraming(orthographic: orthographic)
+        let destination = destinationState
+        guard orthographic != destination.isOrthographic else { return destination }
+        var state = destination.matchingFraming(orthographic: orthographic)
         if orthographic {
-            let range = orthographicScaleRange
+            let range = orthographicScaleRange(fieldOfView: destination.fieldOfView)
             state.orthographicScale = min(
                 range.upperBound, max(range.lowerBound, state.orthographicScale))
         } else {
@@ -785,11 +792,38 @@ public final class CameraController: ObservableObject {
         }
     }
 
+    /// The camera as the running animation will leave it, or `cameraState` when none runs.
+    ///
+    /// A call that changes only part of the view starts from this, so it keeps the rest of
+    /// where an animation in flight was going. It is worked out from the running animation
+    /// each time, so a cancelled or finished one leaves nothing behind.
+    var destinationState: CameraState {
+        guard isAnimating, let start = animationStart, let target = animationTarget else {
+            return cameraState
+        }
+        guard animatesPivotOnly else { return placingOrthographicEye(target) }
+        // A pivot-only animation adds to whatever else moves the camera, so it ends at the
+        // camera as it is now plus what is left of the move.
+        let remaining = 1 - Self.easeOut(animationProgress)
+        if let depth = pivotDepthAnimation {
+            let distance = cameraState.distance + (depth.target - depth.start) * remaining
+            return placingOrthographicEye(stateKeepingPosition(distance: distance))
+        }
+        let delta = (target.pivot - start.pivot) * remaining
+        return placingOrthographicEye(stateMovingPivotKeepingDepth(by: delta))
+    }
+
+    /// The animations' ease-out curve: the share of the way covered at `progress`.
+    private static func easeOut(_ progress: Float) -> Float {
+        1 - pow(1 - min(progress, 1), 3)
+    }
+
     // MARK: - Focus
 
     /// Focuses on a point, optionally adjusting distance.
     ///
-    /// Stops any orbit or pan momentum, animated or not, so the camera stays on the point.
+    /// Stops any orbit or pan momentum, animated or not, so the camera stays on the point. An
+    /// animation in progress is replaced by one that keeps the rest of where it was going.
     ///
     /// In orthographic, `distance` zooms to the height a perspective camera that far from the
     /// point would show, `2 · distance · tan(fieldOfView / 2)`, within
@@ -802,13 +836,13 @@ public final class CameraController: ObservableObject {
     ///     show (orthographic)
     ///   - animated: Whether to animate
     public func focusOn(point: SIMD3<Float>, distance: Float? = nil, animated: Bool = true) {
-        var target = cameraState
+        var target = destinationState
         target.pivot = point
         if let d = distance {
             let clamped = max(minDistance, min(maxDistance, d))
-            if cameraState.isOrthographic {
-                let range = orthographicScaleRange
-                let height = clamped * 2 * tan(cameraState.fieldOfView * .pi / 360)
+            if target.isOrthographic {
+                let range = orthographicScaleRange(fieldOfView: target.fieldOfView)
+                let height = clamped * 2 * tan(target.fieldOfView * .pi / 360)
                 target.orthographicScale = min(range.upperBound, max(range.lowerBound, height))
             } else {
                 target.distance = clamped
@@ -853,7 +887,7 @@ public final class CameraController: ObservableObject {
         let delta = simd_length(newPivot - cameraState.pivot)
         guard delta > 0.001, !isAnimating else { return }
         guard duration > 0 else {
-            movePivotKeepingDepth(by: newPivot - cameraState.pivot)
+            setCameraState(stateMovingPivotKeepingDepth(by: newPivot - cameraState.pivot))
             return
         }
         var target = cameraState
@@ -883,7 +917,7 @@ public final class CameraController: ObservableObject {
         let target = clampedPivotDistance(depth)
         guard abs(target - cameraState.distance) > 0.001 else { return }
         guard duration > 0 else {
-            setDistanceKeepingPosition(target)
+            setCameraState(stateKeepingPosition(distance: target))
             return
         }
         animatesPivotOnly = true
@@ -891,14 +925,15 @@ public final class CameraController: ObservableObject {
         pivotDepthAnimation = (cameraState.distance, target)
     }
 
-    /// Sets `distance`, moving the pivot along the line of sight so the camera stays put.
-    private func setDistanceKeepingPosition(_ distance: Float) {
+    /// `cameraState` at `distance`, the pivot moved along the line of sight so the camera
+    /// stays put.
+    private func stateKeepingPosition(distance: Float) -> CameraState {
         let eye = cameraState.position
         var newState = cameraState
         newState.distance = clampedPivotDistance(distance)
         // position = pivot − viewDirection × distance.
         newState.pivot = eye + cameraState.viewDirection * newState.distance
-        setCameraState(newState)
+        return newState
     }
 
     /// Sets `cameraState`, first moving an orthographic eye in front of the scene.
@@ -946,16 +981,16 @@ public final class CameraController: ObservableObject {
         return max(minDistance, min(upper, distance))
     }
 
-    /// Moves the pivot by `delta`, changing `distance` by the move's depth along the line of
-    /// sight, so the camera does not move along it.
-    private func movePivotKeepingDepth(by delta: SIMD3<Float>) {
+    /// `cameraState` with the pivot moved by `delta` and `distance` changed by the move's
+    /// depth along the line of sight, so the camera does not move along it.
+    private func stateMovingPivotKeepingDepth(by delta: SIMD3<Float>) -> CameraState {
         var newState = cameraState
         newState.pivot += delta
         // position = pivot − viewDirection × distance, so growing distance by the move's
         // component along viewDirection leaves the camera's depth unchanged.
         let depth = cameraState.distance + simd_dot(delta, cameraState.viewDirection)
         newState.distance = clampedPivotDistance(depth)
-        setCameraState(newState)
+        return newState
     }
 
     // MARK: - Inertia
@@ -1103,21 +1138,21 @@ public final class CameraController: ObservableObject {
 
         // Animation update
         if isAnimating, let start = animationStart, let target = animationTarget {
-            // Ease-out curve.
-            let previousT = 1.0 - pow(1.0 - min(animationProgress, 1), 3)
+            let previousT = Self.easeOut(animationProgress)
             animationProgress += deltaTime / animationDuration
             let finished = animationProgress >= 1.0
-            let t: Float = finished ? 1 : 1.0 - pow(1.0 - animationProgress, 3)
+            let t = Self.easeOut(animationProgress)
 
             if animatesPivotOnly, let depth = pivotDepthAnimation {
                 // Along the line of sight as it is now, from where the camera is now, so momentum
                 // that turned or panned the view meanwhile is kept and the camera never moves.
-                setDistanceKeepingPosition(
-                    cameraState.distance + (depth.target - depth.start) * (t - previousT))
+                let step = (depth.target - depth.start) * (t - previousT)
+                setCameraState(stateKeepingPosition(distance: cameraState.distance + step))
             } else if animatesPivotOnly {
                 // Move the pivot by this tick's share of the way, so pan momentum that moves it
                 // too is kept, and leave the rotation alone.
-                movePivotKeepingDepth(by: (target.pivot - start.pivot) * (t - previousT))
+                let step = (target.pivot - start.pivot) * (t - previousT)
+                setCameraState(stateMovingPivotKeepingDepth(by: step))
             } else if finished {
                 setCameraState(target)
                 updateSphericalFromRotation()

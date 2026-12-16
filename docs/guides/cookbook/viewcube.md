@@ -69,7 +69,7 @@ Each case exposes `.isFace`, `.isEdge`, `.isCorner`, and a human-readable `.disp
 
 ## Snapping the camera with goToRegion
 
-`ViewportController.goToRegion(_:duration:)` animates to the region's camera orientation, preserving the current pivot, zoom distance and projection type:
+`ViewportController.goToRegion(_:duration:)` animates to the region's camera orientation, preserving the pivot, zoom distance and projection type (during an animation, the ones it is going to):
 
 ```swift
 // Snap to the top-front-right isometric corner
