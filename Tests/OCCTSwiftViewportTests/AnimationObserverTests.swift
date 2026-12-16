@@ -72,6 +72,18 @@ struct AnimationObserverTests {
         while camera.advance(by: 0.1), ticks < 100 { ticks += 1 }
     }
 
+    /// Takes a very short step, which a running animation makes from where it started.
+    private func expectStartsFrom(_ state: CameraState?) {
+        _ = camera.advance(by: 1e-6)
+        guard let state else {
+            Issue.record("the observer was not called")
+            return
+        }
+        #expect(simd_length(camera.cameraState.pivot - state.pivot) < 1e-3)
+        #expect(abs(camera.cameraState.distance - state.distance) < 1e-3)
+        #expect(abs(simd_dot(camera.cameraState.rotation.vector, state.rotation.vector)) > 0.99999)
+    }
+
     private func expectAnimating(_ expected: Bool) {
         #expect(camera.isAnimating == expected)
         #expect(viewport.isAnimating == expected)
@@ -287,12 +299,15 @@ struct AnimationObserverTests {
         arguments: Source.allCases)
     func startedAsTheCameraArrives(source: Source) {
         viewport.animateTo(first, duration: 0.2)
-        let next = cameraState(source).first { $0 == first }.sink { _ in
+        var arrived: CameraState?
+        let next = cameraState(source).first { $0 == first }.sink { state in
+            arrived = state
             viewport.animateTo(second, duration: 0.2)
         }
 
         #expect(camera.advance(by: 0.3))
         expectAnimating(true)
+        expectStartsFrom(arrived)
 
         runToRest()
         expectAnimating(false)
@@ -306,9 +321,15 @@ struct AnimationObserverTests {
     func startedAsThePivotArrives(source: Source) {
         let pivot = SIMD3<Float>(0, 0, 3)
         camera.adjustPivot(to: pivot, duration: 0.2)
-        let next = cameraState(source).first { simd_length($0.pivot - pivot) < 1e-4 }.sink { _ in
+        var arrived: CameraState?
+        let next = cameraState(source).first { simd_length($0.pivot - pivot) < 1e-4 }.sink {
+            arrived = $0
             viewport.animateTo(second, duration: 0.2)
         }
+
+        // One tick, which is the whole pivot move.
+        #expect(camera.advance(by: 0.3))
+        expectStartsFrom(arrived)
 
         runToRest()
 

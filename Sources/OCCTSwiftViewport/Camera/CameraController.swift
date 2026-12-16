@@ -1202,6 +1202,9 @@ public final class CameraController: ObservableObject {
                 // Last: an observer of `isAnimating` may start the next animation from here.
                 if clearAnimation() { publishIsAnimating() }
             } else {
+                // Such an animation saw the camera from before this tick's step. After the last
+                // step that would send the camera back, so it starts from here instead.
+                if finished { animationStart = cameraState }
                 needsContinue = true
             }
         }
