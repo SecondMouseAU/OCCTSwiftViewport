@@ -732,6 +732,9 @@ extension BenchRunner {
     /// of the display the library would see: the check that decides there is nothing to draw runs
     /// at each, and that is the cost measured.
     private func idleCost() async {
+        // What the loading above left to free is freed by now, and not billed to a window.
+        await pause(1.5)
+        await idleControl()
         for (name, scene) in [("cad", BenchScene.cad), ("many", BenchScene.many)] {
             let bodies = scene.bodies()
             var configuration = ViewportController.defaultConfiguration
@@ -834,7 +837,10 @@ extension BenchRunner {
             stamp(&record)
             emit("BASE", record)
         }
-        // The process with no view at all, for comparison.
+    }
+
+    /// The process with no view at all, for comparison with the windows above.
+    private func idleControl() async {
         let startInstructions = RetiredCounters.read()
         let startThread = threadCPUMilliseconds()
         let start = SystemSnapshot.take()
@@ -868,37 +874,47 @@ extension BenchRunner {
             return
         }
         let large = (0..<(130 * 120)).map { Float($0 % 97) * 0.01 }
+        let largeAttributes = (0..<(130 * 120)).map { UInt8($0 % 7) }
         let small = (0..<(16 * 16)).map { Float($0 % 31) * 0.02 }
-        var largeWall: [Double] = []
-        var largeCPU: [Double] = []
-        for _ in 0..<9 {
-            let wall = CFAbsoluteTimeGetCurrent()
-            let cpu = threadCPUMilliseconds()
-            for index in 0..<200 {
-                field.replace(
-                    region: HeightfieldRegion(
-                        x: (index % 15) * 130, y: (index / 15) * 120, width: 130, height: 120),
-                    heights: large)
+        let smallAttributes = (0..<(16 * 16)).map { UInt8($0 % 5) }
+        // 200 regions of 130 x 120, as the library's own benchmark makes them, with the heights
+        // and the attribute channel it passes and then with the heights alone.
+        func timeLarge(attributes: Bool) -> (wall: [Double], cpu: [Double]) {
+            var wall: [Double] = []
+            var cpu: [Double] = []
+            for _ in 0..<9 {
+                let started = CFAbsoluteTimeGetCurrent()
+                let startedCPU = threadCPUMilliseconds()
+                for index in 0..<200 {
+                    field.replace(
+                        region: HeightfieldRegion(
+                            x: (index % 15) * 130, y: (index / 15) * 120, width: 130, height: 120),
+                        heights: large, attributes: attributes ? largeAttributes : nil)
+                }
+                cpu.append(threadCPUMilliseconds() - startedCPU)
+                wall.append((CFAbsoluteTimeGetCurrent() - started) * 1000)
             }
-            largeCPU.append(threadCPUMilliseconds() - cpu)
-            largeWall.append((CFAbsoluteTimeGetCurrent() - wall) * 1000)
+            return (wall, cpu)
         }
+        let withAttributes = timeLarge(attributes: true)
+        let heightsOnly = timeLarge(attributes: false)
         var smallWall: [Double] = []
         for _ in 0..<9 {
-            let wall = CFAbsoluteTimeGetCurrent()
+            let started = CFAbsoluteTimeGetCurrent()
             for index in 0..<500 {
                 field.replace(
                     region: HeightfieldRegion(
                         x: (index % 100) * 17, y: (index / 100) * 17, width: 16, height: 16),
-                    heights: small)
+                    heights: small, attributes: smallAttributes)
             }
-            smallWall.append((CFAbsoluteTimeGetCurrent() - wall) * 1000 / 500 * 1000)
+            smallWall.append((CFAbsoluteTimeGetCurrent() - started) * 1000 / 500 * 1000)
         }
         var record = BaselineRecord(kind: "replace", scene: "terrain-2048", variant: "base")
         record.metrics = [
-            "replace200Ms": median(largeWall),
-            "replace200CPUMs": median(largeCPU),
-            "replace200MinMs": largeWall.min() ?? 0,
+            "replace200Ms": median(withAttributes.wall),
+            "replace200MinMs": withAttributes.wall.min() ?? 0,
+            "replace200CPUMs": median(withAttributes.cpu),
+            "replace200HeightsOnlyMs": median(heightsOnly.wall),
             "replaceSmallUs": median(smallWall),
         ]
         stamp(&record)

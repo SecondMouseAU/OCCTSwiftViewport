@@ -479,9 +479,12 @@ def one_off_rows(run):
             rows.append((f"still live view, {label}: draw calls", "per s", m["drawCallsPerSecond"]))
     for record in run.of("replace"):
         m = record["metrics"]
-        rows.append(("Heightfield.replace, 200 regions of 130 x 120 in 2048 x 2048", "ms",
-                     m.get("replace200Ms")))
-        rows.append(("Heightfield.replace, one region of 16 x 16", "us", m.get("replaceSmallUs")))
+        rows.append(("Heightfield.replace, 200 regions of 130 x 120 in 2048 x 2048, with attributes",
+                     "ms", m.get("replace200Ms")))
+        rows.append(("Heightfield.replace, the same, heights only", "ms",
+                     m.get("replace200HeightsOnlyMs")))
+        rows.append(("Heightfield.replace, one region of 16 x 16, with attributes", "us",
+                     m.get("replaceSmallUs")))
     return rows
 
 
