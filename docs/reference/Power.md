@@ -506,7 +506,9 @@ no fan; the thermal state read "fair" throughout. Two runs of one build, ten min
 rounds each (`results/mac-baseline-run1.log.gz` and `-run2`). The machine was shared: the load
 average was 3.6 to 12.0 in run 1 and 3.6 to 34.1 in run 2 (a backup, indexing and other builds), and
 other processes used a median of 0 and at most 26 ms of GPU time a second. Every line of the logs
-carries its own load.
+carries its own load. The commits after `310d964` on this branch changed only how the memory figure
+is read, the test probe, the summariser, the file layout and these pages; none of them touches how
+a frame is timed.
 
 **GPU time per frame, ms.** "Scaled" is at the best speed seen in either run. The noise is the
 median gap between the two identical rigs of a run.
@@ -625,6 +627,11 @@ other scenes.
 | the same, instructions | 87.5 M | 87.4 M |
 | the same, heights only | 13.4 ms | 11.3 ms |
 | `Heightfield.replace`, one region of 16 x 16 | 1.1 us | 0.9 us |
+
+Memory is the same in every round, with one exception: the record of round 1 `cad` `base-again` in
+both logs reads 111.6 MB, because the scene before it was still being freed when its starting
+figure was taken. The table takes medians, so it is not in them, and the plan now waits for the
+figure to settle before taking it and drops a reading that fell.
 
 Times follow the clock, so read the instruction counts where there are any: smoothing and
 `replace` agree between the runs to 0.2%, while their times differ by 15 to 20%. The stall of the

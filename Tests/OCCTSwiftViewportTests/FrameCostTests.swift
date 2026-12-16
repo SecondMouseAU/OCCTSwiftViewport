@@ -106,6 +106,21 @@ struct FrameCostTests {
 
     // MARK: Passes and draws
 
+    @Test("The probe forgets an encoder when it ends, so a reused address is not credited")
+    func probeForgetsEndedEncoders() throws {
+        let rig = try #require(FrameCostRig(), "Metal device unavailable")
+        rig.encode()
+        rig.waitForGPU()
+        let probe = try FrameCostProbe.start(on: rig.renderer.renderCommandQueue)
+        rig.encode(probe: probe)
+        let tracked = probe.trackedEncoderCount
+        let frames = probe.end()
+        rig.waitForGPU()
+        #expect(frames.count == 1)
+        #expect(frames.first.map { $0.draws > 0 } == true, "the frame did draw")
+        #expect(tracked == 0, "every encoder of the frame had ended, so none is still credited")
+    }
+
     @Test("A default frame encodes six render passes and nothing else")
     func passesPerFrame() throws {
         let rig = try #require(FrameCostRig(), "Metal device unavailable")

@@ -6,7 +6,10 @@
 // pass takes. The library has no hook for any of this. The probe swizzles the command buffer's
 // encoder factories (and, when asked, the encoder's draw calls) on the concrete Metal classes, and
 // looks only at command buffers made by the one queue it is told about, so a test that runs beside
-// others, or an app with other queues, is not counted.
+// others, or an app with other queues, is not counted. (A draw hook runs for every encoder of the
+// class, so an encoder is credited with its draws only between its creation by the queue and its
+// `endEncoding`: a finished encoder's address can be handed to another queue's encoder, and must
+// not be credited.)
 //
 // This file is compiled twice: by the test target, for the machine-independent checks in
 // `FrameCostTests`, and by `Examples/PowerBench`, for the per-pass times of the baseline. It
@@ -139,7 +142,10 @@ final class MetalFrameProbe: @unchecked Sendable {
         swizzleCountingFactory(on: bufferClass, selector: "blitCommandEncoder") {
             $0.blitEncoders += 1
         }
-        if countDraws { swizzleDraws(on: encoderClass) }
+        if countDraws {
+            swizzleDraws(on: encoderClass)
+            swizzleEndEncoding(on: encoderClass)
+        }
         return true
     }
 
@@ -215,6 +221,21 @@ final class MetalFrameProbe: @unchecked Sendable {
     }
 
     // MARK: Draw calls
+
+    /// Forgets an encoder when it ends, so that an address Metal reuses for another queue's encoder
+    /// is not credited to the pass this one drew.
+    private func swizzleEndEncoding(on cls: AnyClass) {
+        let selector = NSSelectorFromString("endEncoding")
+        guard let method = class_getInstanceMethod(cls, selector) else { return }
+        typealias End = @convention(c) (AnyObject, Selector) -> Void
+        let original = method_getImplementation(method)
+        let call = unsafeBitCast(original, to: End.self)
+        let block: @convention(block) (AnyObject) -> Void = { encoder in
+            MetalFrameProbe.shared.ended(encoder)
+            call(encoder, selector)
+        }
+        replace(block: block, original: original, method: method)
+    }
 
     private func swizzleDraws(on cls: AnyClass) {
         func swizzle<T>(_ name: String, _ type: T.Type, make: (T, Selector) -> Any) {
@@ -464,6 +485,19 @@ final class MetalFrameProbe: @unchecked Sendable {
         lock.lock()
         session?.encoderPass[ObjectIdentifier(encoder)] = (plan.frame, plan.pass)
         lock.unlock()
+    }
+
+    private func ended(_ encoder: AnyObject) {
+        lock.lock()
+        session?.encoderPass[ObjectIdentifier(encoder)] = nil
+        lock.unlock()
+    }
+
+    /// Encoders the session has seen made and not yet ended (zero once a frame is fully encoded).
+    var trackedEncoderCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return session?.encoderPass.count ?? 0
     }
 
     private func drew(_ encoder: AnyObject) {

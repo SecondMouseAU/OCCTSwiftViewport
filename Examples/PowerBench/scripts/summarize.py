@@ -354,10 +354,12 @@ def print_passes(run):
         if not mine:
             continue
         names = [p["name"] for p in mine[0]["passes"]]
+        # A round that drew a different set of passes is left out, not mixed in by position.
+        mine = [r for r in mine if [p["name"] for p in r["passes"]] == names]
         covered = med([r["metrics"]["coveredMs"] for r in mine])
         for index, name in enumerate(names):
             def pick(field):
-                return med([r["passes"][index][field] for r in mine if len(r["passes"]) > index])
+                return med([r["passes"][index][field] for r in mine])
             exclusive = pick("exclusiveMs")
             rows.append(
                 [scene, name, number(exclusive, 3),
