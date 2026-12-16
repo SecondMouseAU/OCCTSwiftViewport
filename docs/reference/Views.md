@@ -576,7 +576,7 @@ controller.drawsOnlyOnChanges = false   // or draw at every refresh
 public func goToStandardView(_ view: StandardView, duration: Float = 0.3)
 ```
 
-Animates to a preset standard view (`.top`, `.front`, `.right`, `.isometric`, etc.) over `duration` seconds.
+Animates to a preset standard view (`.top`, `.front`, `.right`, `.isometric`, etc.) over `duration` seconds. It keeps the pivot and the view's size; during an animation, the ones that animation is going to (see [calls made during an animation](Camera.md#calls-made-during-an-animation)).
 
 ```swift
 Button("Top") { controller.goToStandardView(.top) }
@@ -589,7 +589,7 @@ Button("ISO") { controller.goToStandardView(.isometric, duration: 0.5) }
 public func animateTo(_ state: CameraState, duration: Float = 0.3)
 ```
 
-Animates to an arbitrary `CameraState`. Use this to restore saved camera positions.
+Animates to an arbitrary `CameraState`. Use this to restore saved camera positions. The state is the whole view, so it replaces a running animation outright.
 
 #### `goToRegion(_:duration:)`
 
@@ -597,7 +597,7 @@ Animates to an arbitrary `CameraState`. Use this to restore saved camera positio
 public func goToRegion(_ region: ViewCubeRegion, duration: Float = 0.3)
 ```
 
-Animates to the orientation corresponding to a `ViewCubeRegion` (face, edge, or corner), preserving the current pivot, distance, and projection. Called by `NavigationCubeView` when the user taps the cube.
+Animates to the orientation corresponding to a `ViewCubeRegion` (face, edge, or corner), preserving the pivot, distance, and projection (during an animation, its destination's). Called by `NavigationCubeView` when the user taps the cube.
 
 #### `focusOn(point:distance:animated:)`
 
@@ -609,7 +609,7 @@ public func focusOn(
 )
 ```
 
-Moves the camera orbit pivot to `point`. Optionally sets the camera-to-pivot `distance`; if `nil`, the current distance is kept. In orthographic, `distance` zooms instead: `orthographicScale` becomes the height a perspective camera that far away would show, `2 · distance · tan(fieldOfView / 2)` (issue #211). Pass `animated: false` for an instant jump. Either way it stops orbit and pan momentum; previously an instant jump left momentum coasting, which carried the camera straight off the point.
+Moves the camera orbit pivot to `point`. Optionally sets the camera-to-pivot `distance`; if `nil`, the current distance is kept. In orthographic, `distance` zooms instead: `orthographicScale` becomes the height a perspective camera that far away would show, `2 · distance · tan(fieldOfView / 2)` (issue #211). Pass `animated: false` for an instant jump. During an animation, what the call does not set comes from that animation's destination. Either way it stops orbit and pan momentum; previously an instant jump left momentum coasting, which carried the camera straight off the point.
 
 #### `reset(animated:)`
 
@@ -625,7 +625,7 @@ Resets the camera to the initial state defined by `configuration.initialCameraSt
 public func toggleProjection()
 ```
 
-Toggles between perspective and orthographic projection, animated over 0.3 s. The view keeps its size at the pivot: orthographic takes the height the perspective view showed there, and perspective takes the distance that shows the orthographic height (clamped to the camera controller's distance range). Before issue #208 the other projection's last scale or distance was kept, so the view jumped in size.
+Toggles between perspective and orthographic projection, animated over 0.3 s. The view keeps its size at the pivot: orthographic takes the height the perspective view showed there, and perspective takes the distance that shows the orthographic height (clamped to the camera controller's distance range). Before issue #208 the other projection's last scale or distance was kept, so the view jumped in size. During an animation it toggles the projection the animation is going to, so two calls in a row cancel out.
 
 #### `handleOrbit(translation:)`
 
@@ -641,7 +641,7 @@ Applies an incremental orbit delta (in points, y down). This is the raw call: th
 public func endOrbit(velocity: CGSize)
 ```
 
-Ends an orbit gesture, optionally applying inertia from the release velocity (points per second; the momentum starts at `GestureConfiguration.momentumScale` of it). At low speeds snaps to the nearest standard view's orientation if within 3°, keeping the current projection (previously the snap also switched a perspective camera to orthographic), except in `.firstPerson`, where snapping would move the camera. Also ends the camera controller's orbit drag (`CameraController.endOrbitDrag()`), so the next `handleOrbit` begins a new one. A drag the touch view interrupts (a second finger lands, or the gesture is cancelled) does not end through here, so it never snaps (issue #204).
+Ends an orbit gesture, optionally applying inertia from the release velocity (points per second; the momentum starts at `GestureConfiguration.momentumScale` of it). At low speeds snaps to the nearest standard view's orientation if within 3°, keeping the current projection (previously the snap also switched a perspective camera to orthographic) and, during an animation, the rest of that animation's destination, except in `.firstPerson`, where snapping would move the camera. Also ends the camera controller's orbit drag (`CameraController.endOrbitDrag()`), so the next `handleOrbit` begins a new one. A drag the touch view interrupts (a second finger lands, or the gesture is cancelled) does not end through here, so it never snaps (issue #204).
 
 #### `handlePan(translation:)`
 

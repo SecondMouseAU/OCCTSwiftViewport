@@ -546,15 +546,13 @@ struct SpikeView: View {
         frameCamera(on: run.bodies, from: run.view)
     }
 
-    /// Frames `scene` seen from `view` in one animation. `focusOnBounds()` followed by
-    /// `goToStandardView(_:)` does not: the second replaces the first before it has moved.
+    /// Frames `scene` and turns to `view`.
     private func frameCamera(on scene: [ViewportBody], from view: StandardView) {
         let aspect = controller.lastAspectRatio
-        if let camera = view.cameraState().fit(to: scene, aspectRatio: aspect) {
+        if let camera = controller.cameraState.fit(to: scene, aspectRatio: aspect) {
             controller.animateTo(camera)
-        } else {
-            controller.goToStandardView(view)
         }
+        controller.goToStandardView(view)
     }
 
     // MARK: - GD&T Section

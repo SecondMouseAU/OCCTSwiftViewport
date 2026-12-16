@@ -193,6 +193,15 @@ viewport.cameraController.cancelAnimation()
 
 Observe `viewport.isAnimating` (a `@Published Bool`) to gate UI interactions during the transition.
 
+Standard views, `goToRegion`, `focusOn` and `toggleProjection` compose, so there is no need to wait between them: one made during an animation keeps where that animation was going for everything it does not set.
+
+```swift
+viewport.focusOn(point: hit.point, distance: 40)
+viewport.goToStandardView(.front)  // the front view of hit.point
+```
+
+`animateTo(_:)` takes a whole `CameraState`, so it replaces the animation. A state built from `viewport.cameraState` is the camera as it is on screen: make that call first and the partial one after it. See [calls made during an animation](../../reference/Camera.md#calls-made-during-an-animation).
+
 ---
 
 ## Orbit, pan, and zoom
