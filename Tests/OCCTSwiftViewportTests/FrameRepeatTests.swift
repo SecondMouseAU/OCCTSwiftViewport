@@ -9,7 +9,8 @@
 // scenes draw one, although the grid was not the cause.
 //
 // The `.flat` normals were also wrong at some pixels in every render, so one test compares a `.flat`
-// frame with the same triangles carrying their face normals as vertex data.
+// frame with the same triangles carrying their face normals as vertex data. It also fails if
+// `shadedFragmentBody` loses its discard (#323).
 
 import CoreGraphics
 import Foundation
