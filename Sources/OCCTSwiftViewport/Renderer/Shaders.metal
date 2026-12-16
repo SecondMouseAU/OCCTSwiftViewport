@@ -400,7 +400,9 @@ inline ShadedFragmentOut shadedFragmentBody(
     texturecube<float> iblDiffuse,
     texture2d<float> brdfLUT
 ) {
-    // Clip plane discard
+    // Clip plane discard. Keep a discard_fragment here: without one, an opaque draw at one sample
+    // per pixel shades pixel quads across two triangles and its derivatives go wrong
+    // (docs/reference/Rendering.md#frames-that-repeat).
     for (uint cp = 0; cp < uniforms.clipPlaneCount; cp++) {
         float4 plane = uniforms.clipPlanes[cp];
         if (dot(plane.xyz, in.worldPosition) + plane.w < 0.0) {

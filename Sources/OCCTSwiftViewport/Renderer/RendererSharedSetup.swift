@@ -213,9 +213,9 @@ enum RendererSharedSetup {
 
     /// The blending of the pipeline a surface of this alpha is drawn with.
     ///
-    /// Only a translucent surface is blended. A blended lit surface's screen-space derivatives
-    /// (curvature, `.flat` normals) can be wrong and differ from run to run, so an opaque one is
-    /// drawn without blending; see `docs/reference/Rendering.md#frames-that-repeat`.
+    /// Only a translucent surface is blended. At one sample per pixel a blended lit surface's
+    /// screen-space derivatives (curvature, `.flat` normals) are wrong at some pixels, so an opaque
+    /// one is drawn without blending; see `docs/reference/Rendering.md#frames-that-repeat`.
     static func surfaceBlending(alpha: Float) -> ColorBlending {
         alpha < 1 ? .sourceOver : .disabled
     }
