@@ -279,7 +279,7 @@ Whether the screen-space scale bar (HUD) is visible.
 @Published public private(set) var isAnimating: Bool
 ```
 
-`true` while a camera animation is in progress. Useful for disabling UI controls during a fly-to.
+`true` while a camera animation is in progress. Useful for disabling UI controls during a fly-to. It republishes `CameraController.isAnimating`, and a camera call made from an observer of either takes effect (see [`isAnimating`](Camera.md#published-var-isanimating-bool-read-only)).
 
 #### `lightingConfiguration`
 

@@ -73,6 +73,9 @@ public final class ViewportController: ObservableObject {
     @Published public var showScaleBar: Bool
 
     /// Whether an animation is in progress.
+    ///
+    /// This is `CameraController.isAnimating`, republished. A camera call made from an observer
+    /// takes effect, as there.
     @Published public private(set) var isAnimating: Bool = false
 
     /// Lighting configuration for live adjustment.

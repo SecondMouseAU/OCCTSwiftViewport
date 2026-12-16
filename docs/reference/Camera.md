@@ -311,7 +311,19 @@ Moves an orthographic eye in front of the `sceneBoundsProvider`'s bounds now, wi
 
 ### `@Published var isAnimating: Bool` *(read-only)*
 
-`true` while a `animateTo` or inertia animation is running.
+`true` while an animation to a target is running (`animateTo`, a standard view, `focusOn`, `reset`, or the dynamic pivot's). Orbit and pan momentum do not set it.
+
+`@Published` calls observers before it stores the new value, so inside an observer the property still reads the old one. A camera call made there takes effect: an animation started as another finishes or is cancelled runs to its target, and `adjustPivot(to:duration:)` is not refused. Before issue #327 the code ending the old animation cleared the new one too.
+
+```swift
+viewport.goToStandardView(.top)
+viewport.$isAnimating  // subscribe after starting: the current value is delivered at once
+    .first { !$0 }
+    .sink { _ in viewport.goToStandardView(.front, duration: 0.5) }
+    .store(in: &cancellables)
+```
+
+Read the flag as a state, not as a count of animations. One animation replacing another publishes `true` again with no `false` between, and after an observer starts one on `false`, `true` is published once more (a subscriber added after that observer can see `true`, `false`, `true`). With nothing running, `cancelAnimation()` and a snap (`duration: 0`, `animated: false`) publish nothing. They used to publish `false`, so an observer that snapped or cancelled on `false` called itself again without end.
 
 ---
 
