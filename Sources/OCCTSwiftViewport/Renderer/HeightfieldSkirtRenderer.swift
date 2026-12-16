@@ -133,10 +133,12 @@ enum SkirtCullingPolicy: Sendable {
 
 /// Where the skirt's far-facing triangles cannot show, and so need not be drawn (#284).
 ///
-/// A field with a skirt is a closed block: the sheet, four walls and the base. Seen from outside, a
-/// closed surface hides each of its far-facing triangles behind a nearer, camera-facing one: a ray that
-/// reaches a far-facing triangle left the block's inside, so it entered the block through a nearer
-/// face first. Not drawing the far-facing triangles therefore changes no pixel of the opaque pass,
+/// A field with a skirt that draws its base is a closed block: the sheet, four walls and the base.
+/// Seen from outside, a closed surface hides each of its far-facing triangles behind a nearer,
+/// camera-facing one: a ray that reaches a far-facing triangle left the block's inside, so it entered
+/// the block through a nearer face first. With `drawsBase: false` the block is open underneath and a
+/// camera below it sees the walls' inner faces through the opening (#322), so nothing is left out.
+/// For a closed block, not drawing the far-facing triangles changes no pixel of the opaque pass,
 /// provided four things hold:
 ///
 /// 1. **The camera sees the block from outside.** Every point of the block is beyond the near plane.
@@ -166,9 +168,8 @@ enum HeightfieldSkirtCulling {
     /// outside, which Metal's default clockwise front face calls the back face, and a mirroring
     /// transform reverses it (`ViewportRenderer.translucentCullOrder`).
     static func farFaceCull(for field: Heightfield, view: HeightfieldView) -> MTLCullMode? {
-        guard let skirt = view.skirt, view.clipPlanes.isEmpty else { return nil }
-        // With no base a block with holes is open below, and its inner faces show from there.
-        if !skirt.drawsBase && field.hasEmptyCells { return nil }
+        // With no base the block is open below, and the walls' inner faces show from there.
+        guard let skirt = view.skirt, skirt.drawsBase, view.clipPlanes.isEmpty else { return nil }
         let heights = field.heightRange
         let reach = max(abs(heights.lowerBound), abs(heights.upperBound))
         let halfPrecision = field.precision == .float16
