@@ -339,7 +339,8 @@ struct HeightfieldSkirtCullingTests {
         ]
         let scenes: [(String, Heightfield, Int)] = [
             ("hills", try Self.hills(), 4), ("hills", try Self.hills(), 1),
-            ("noisy hills", try Self.hills(noise: 10), 4), ("flat", try Self.flat(), 4),
+            ("noisy hills", try Self.hills(noise: 10), 4),
+            ("noisy hills", try Self.hills(noise: 10), 1), ("flat", try Self.flat(), 4),
             ("flat", try Self.flat(), 1),
         ]
         var drawn = 0
