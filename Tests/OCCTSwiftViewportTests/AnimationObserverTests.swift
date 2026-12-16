@@ -3,7 +3,8 @@
 //
 // Issue #327: a camera call made from an `isAnimating` observer as an animation ended was
 // dropped. `@Published` calls its observers before the value is stored, and the code then went on
-// to clear the animation the observer had started and to store `false` over its `true`.
+// to clear the animation the observer had started and to store `false` over its `true`. A
+// `cameraState` observer on an animation's last tick had its animation cleared the same way.
 
 import Combine
 import Foundation
@@ -16,7 +17,7 @@ import simd
 @Suite("Camera calls from an isAnimating observer (#327)")
 struct AnimationObserverTests {
 
-    /// The two flags a host can observe.
+    /// The two controllers a host can observe.
     enum Source: CaseIterable, Sendable {
         case camera, viewport
     }
@@ -46,6 +47,13 @@ struct AnimationObserverTests {
         switch source {
         case .camera: return camera.$isAnimating
         case .viewport: return viewport.$isAnimating
+        }
+    }
+
+    private func cameraState(_ source: Source) -> Published<CameraState>.Publisher {
+        switch source {
+        case .camera: return camera.$cameraState
+        case .viewport: return viewport.$cameraState
         }
     }
 
@@ -237,6 +245,93 @@ struct AnimationObserverTests {
 
         #expect(simd_length(camera.cameraState.pivot - SIMD3(0, 0, 3)) < 1e-4)
         withExtendedLifetime(observer) {}
+    }
+
+    @Test("A call made as an animation starts keeps its destination", arguments: Source.allCases)
+    func partialCallAsItStarts(source: Source) {
+        var called = false
+        let observer = isAnimating(source).filter { $0 }.sink { _ in
+            guard !called else { return }
+            called = true
+            viewport.goToStandardView(.front)
+        }
+
+        viewport.focusOn(point: SIMD3(1, 2, 3), distance: 40)
+        runToRest()
+
+        #expect(viewport.cameraState.pivot == SIMD3(1, 2, 3))
+        #expect(viewport.cameraState.rotation == StandardView.front.rotation)
+        withExtendedLifetime(observer) {}
+    }
+
+    @Test("A call made as a pivot slide starts keeps the depth it is going to")
+    func partialCallAsASlideStarts() {
+        var called = false
+        let observer = camera.$isAnimating.filter { $0 }.sink { _ in
+            guard !called else { return }
+            called = true
+            viewport.goToStandardView(.isometricFrontRight)
+        }
+        let state = camera.cameraState
+        let point = state.position + state.viewDirection * 5
+
+        camera.slidePivotAlongLineOfSight(toDepthOf: point, duration: 0.2)
+        runToRest()
+
+        #expect(simd_length(viewport.cameraState.pivot - point) < 1e-4)
+        withExtendedLifetime(observer) {}
+    }
+
+    @Test(
+        "An animation started as the camera arrives runs to its target",
+        arguments: Source.allCases)
+    func startedAsTheCameraArrives(source: Source) {
+        viewport.animateTo(first, duration: 0.2)
+        let next = cameraState(source).first { $0 == first }.sink { _ in
+            viewport.animateTo(second, duration: 0.2)
+        }
+
+        #expect(camera.advance(by: 0.3))
+        expectAnimating(true)
+
+        runToRest()
+        expectAnimating(false)
+        #expect(viewport.cameraState == second)
+        withExtendedLifetime(next) {}
+    }
+
+    @Test(
+        "An animation started as the pivot arrives runs to its target",
+        arguments: Source.allCases)
+    func startedAsThePivotArrives(source: Source) {
+        let pivot = SIMD3<Float>(0, 0, 3)
+        camera.adjustPivot(to: pivot, duration: 0.2)
+        let next = cameraState(source).first { simd_length($0.pivot - pivot) < 1e-4 }.sink { _ in
+            viewport.animateTo(second, duration: 0.2)
+        }
+
+        runToRest()
+
+        expectAnimating(false)
+        #expect(viewport.cameraState == second)
+        withExtendedLifetime(next) {}
+    }
+
+    @Test("A cancel made as the camera arrives ends the animation once")
+    func cancelledAsTheCameraArrives() {
+        viewport.animateTo(first, duration: 0.2)
+        var ended = 0
+        let observer = camera.$isAnimating.sink { if !$0 { ended += 1 } }
+        let canceller = camera.$cameraState.first { $0 == first }.sink { _ in
+            camera.cancelAnimation()
+        }
+
+        runToRest()
+
+        #expect(ended == 1)
+        expectAnimating(false)
+        #expect(viewport.cameraState == first)
+        withExtendedLifetime((observer, canceller)) {}
     }
 
     @Test("A cancel made as an animation starts leaves none running", arguments: Source.allCases)

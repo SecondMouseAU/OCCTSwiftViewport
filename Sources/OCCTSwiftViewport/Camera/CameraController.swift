@@ -832,7 +832,7 @@ public final class CameraController: ObservableObject {
     /// where an animation in flight was going. It is worked out from the running animation
     /// each time, so a cancelled or finished one leaves nothing behind.
     var destinationState: CameraState {
-        guard isAnimating, let start = animationStart, let target = animationTarget else {
+        guard let start = animationStart, let target = animationTarget else {
             return cameraState
         }
         guard animatesPivotOnly else { return placingOrthographicEye(target) }
@@ -1173,7 +1173,7 @@ public final class CameraController: ObservableObject {
         let decay = pow(max(0, 1.0 - dampingFactor), frames)
 
         // Animation update
-        if isAnimating, let start = animationStart, let target = animationTarget {
+        if let start = animationStart, let target = animationTarget {
             let previousT = Self.easeOut(animationProgress)
             animationProgress += deltaTime / animationDuration
             let finished = animationProgress >= 1.0
@@ -1196,12 +1196,11 @@ public final class CameraController: ObservableObject {
                 setCameraState(start.interpolated(to: target, t: t))
             }
 
-            if finished {
-                animationTarget = nil
-                animatesPivotOnly = false
-                pivotDepthAnimation = nil
-                // Last: an observer may start the next animation from here.
-                publishIsAnimating()
+            // Progress is read again: an observer of `cameraState` may have started another
+            // animation as the camera was set above. That one is at zero, and is not ended here.
+            if animationProgress >= 1 {
+                // Last: an observer of `isAnimating` may start the next animation from here.
+                if clearAnimation() { publishIsAnimating() }
             } else {
                 needsContinue = true
             }

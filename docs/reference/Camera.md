@@ -289,6 +289,8 @@ Creates a controller positioned at a named standard view.
 
 The current camera state. Subscribe via Combine or use SwiftUI's `@ObservedObject` / `@StateObject` to react to changes.
 
+As for [`isAnimating`](#published-var-isanimating-bool-read-only), observers run before the new value is stored. An `animateTo`, standard view, `focusOn` or `reset` that one of them calls runs to its target, on the last tick of another animation too (issue #327). A direct change made from an observer (a snap, `zoom`, `pan`) does not last: the value being published is stored over it.
+
 ---
 
 ### `var sceneBoundsProvider: (@MainActor () -> BoundingBox?)?`
@@ -313,7 +315,7 @@ Moves an orthographic eye in front of the `sceneBoundsProvider`'s bounds now, wi
 
 `true` while an animation to a target is running (`animateTo`, a standard view, `focusOn`, `reset`, or the dynamic pivot's). Orbit and pan momentum do not set it.
 
-`@Published` calls observers before it stores the new value, so inside an observer the property still reads the old one. A camera call made there takes effect: an animation started as another finishes or is cancelled runs to its target, and `adjustPivot(to:duration:)` is not refused. Before issue #327 the code ending the old animation cleared the new one too.
+`@Published` calls observers before it stores the new value, so inside an observer the property still reads the old one. A camera call made there takes effect: an animation started as another finishes or is cancelled runs to its target, and `adjustPivot(to:duration:)` is not refused. Before issue #327 the code ending the old animation cleared the new one too. A [partial call](#calls-made-during-an-animation) made as an animation starts keeps that animation's destination.
 
 ```swift
 viewport.goToStandardView(.top)
