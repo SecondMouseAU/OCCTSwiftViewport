@@ -323,7 +323,9 @@ viewport.$isAnimating  // subscribe after starting: the current value is deliver
     .store(in: &cancellables)
 ```
 
-Read the flag as a state, not as a count of animations. One animation replacing another publishes `true` again with no `false` between, and after an observer starts one on `false`, `true` is published once more (a subscriber added after that observer can see `true`, `false`, `true`). With nothing running, `cancelAnimation()` and a snap (`duration: 0`, `animated: false`) publish nothing. They used to publish `false`, so an observer that snapped or cancelled on `false` called itself again without end.
+Read the flag as a state, not as a count of animations. One animation replacing another publishes `true` again with no `false` between, and after an observer starts one on `false`, `true` is published once more (a subscriber added after that observer can see `true`, `false`, `true`). With nothing running, `cancelAnimation()` and a snap (`duration: 0`, `animated: false`) publish nothing. They used to publish `false`, so an observer that snapped or cancelled on `false` called itself again without end. A snap that ends an animation sets the camera first and then publishes `false`, as a finishing animation does.
+
+`false` also follows a cancel, by `cancelAnimation()` or by a gesture that takes the camera. An observer that starts an animation on `false` therefore starts one then too, against the gesture; compare `cameraState` with the target if only a finished animation should lead to the next.
 
 ---
 
