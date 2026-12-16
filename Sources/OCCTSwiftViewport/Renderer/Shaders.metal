@@ -700,6 +700,30 @@ fragment ShadedFragmentOut shaded_fragment(
         in, uniforms, bodyUniforms, matcapTexture, shadowMap, iblSpecular, iblDiffuse, brdfLUT);
 }
 
+// Reading a barycentric coordinate keeps the GPU from taking a pixel quad's derivatives across two
+// triangles, which at one sample per pixel a blended draw otherwise allows (#323). The discard is
+// never taken; it keeps the input from being removed as unused.
+inline void keepDerivativesToOneTriangle(float3 barycentric) {
+    if (barycentric.x < -1.0e30) discard_fragment();
+}
+
+// `shaded_fragment` for a blended surface drawn with one sample per pixel.
+fragment ShadedFragmentOut shaded_blended_fragment(
+    ShadedVertexOut in [[stage_in]],
+    float3 barycentric [[barycentric_coord]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    constant BodyUniforms &bodyUniforms [[buffer(2)]],
+    texture2d<float> matcapTexture [[texture(0)]],
+    depth2d<float> shadowMap [[texture(1)]],
+    texturecube<float> iblSpecular [[texture(2)]],
+    texturecube<float> iblDiffuse [[texture(3)]],
+    texture2d<float> brdfLUT [[texture(4)]]
+) {
+    keepDerivativesToOneTriangle(barycentric);
+    return shadedFragmentBody(
+        in, uniforms, bodyUniforms, matcapTexture, shadowMap, iblSpecular, iblDiffuse, brdfLUT);
+}
+
 // MARK: - Pick-Only Pipeline (1x, no MSAA)
 
 struct PickVertexOut {
@@ -3474,19 +3498,20 @@ inline float3 hfCellNormal(texture2d<float> heights, constant HeightfieldParams 
     return normalize(float3(-dx / sx, -dy / sy, 1.0));
 }
 
-fragment ShadedFragmentOut heightfield_fragment(
-    HeightfieldShadedOut in [[stage_in]],
-    constant Uniforms &uniforms [[buffer(1)]],
-    constant BodyUniforms &bodyUniforms [[buffer(2)]],
-    constant HeightfieldParams &params [[buffer(3)]],
-    constant float4 *ramp [[buffer(4)]],
-    texture2d<float> matcapTexture [[texture(0)]],
-    depth2d<float> shadowMap [[texture(1)]],
-    texturecube<float> iblSpecular [[texture(2)]],
-    texturecube<float> iblDiffuse [[texture(3)]],
-    texture2d<float> brdfLUT [[texture(4)]],
-    texture2d<float> heights [[texture(5)]],
-    texture2d<uint> attributes [[texture(6)]]
+// The sheet's shading, shared by the fragment functions of the two blendings.
+inline ShadedFragmentOut hfSheetShaded(
+    HeightfieldShadedOut in,
+    constant Uniforms &uniforms,
+    constant BodyUniforms &bodyUniforms,
+    constant HeightfieldParams &params,
+    constant float4 *ramp,
+    texture2d<float> matcapTexture,
+    depth2d<float> shadowMap,
+    texturecube<float> iblSpecular,
+    texturecube<float> iblDiffuse,
+    texture2d<float> brdfLUT,
+    texture2d<float> heights,
+    texture2d<uint> attributes
 ) {
     int2 cell = clamp(int2(floor(in.gridPos + 0.5)), int2(0), int2(params.size) - 1);
     float3 localNormal = hfCellNormal(heights, params, cell);
@@ -3504,6 +3529,47 @@ fragment ShadedFragmentOut heightfield_fragment(
     sv.vertexColorMode = attribute == 0u ? 0u : params.rampMode;
     return shadedFragmentBody(
         sv, uniforms, bodyUniforms, matcapTexture, shadowMap, iblSpecular, iblDiffuse, brdfLUT);
+}
+
+fragment ShadedFragmentOut heightfield_fragment(
+    HeightfieldShadedOut in [[stage_in]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    constant BodyUniforms &bodyUniforms [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    constant float4 *ramp [[buffer(4)]],
+    texture2d<float> matcapTexture [[texture(0)]],
+    depth2d<float> shadowMap [[texture(1)]],
+    texturecube<float> iblSpecular [[texture(2)]],
+    texturecube<float> iblDiffuse [[texture(3)]],
+    texture2d<float> brdfLUT [[texture(4)]],
+    texture2d<float> heights [[texture(5)]],
+    texture2d<uint> attributes [[texture(6)]]
+) {
+    return hfSheetShaded(
+        in, uniforms, bodyUniforms, params, ramp, matcapTexture, shadowMap, iblSpecular,
+        iblDiffuse, brdfLUT, heights, attributes);
+}
+
+// `heightfield_fragment` for a blended sheet drawn with one sample per pixel.
+fragment ShadedFragmentOut heightfield_blended_fragment(
+    HeightfieldShadedOut in [[stage_in]],
+    float3 barycentric [[barycentric_coord]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    constant BodyUniforms &bodyUniforms [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    constant float4 *ramp [[buffer(4)]],
+    texture2d<float> matcapTexture [[texture(0)]],
+    depth2d<float> shadowMap [[texture(1)]],
+    texturecube<float> iblSpecular [[texture(2)]],
+    texturecube<float> iblDiffuse [[texture(3)]],
+    texture2d<float> brdfLUT [[texture(4)]],
+    texture2d<float> heights [[texture(5)]],
+    texture2d<uint> attributes [[texture(6)]]
+) {
+    keepDerivativesToOneTriangle(barycentric);
+    return hfSheetShaded(
+        in, uniforms, bodyUniforms, params, ramp, matcapTexture, shadowMap, iblSpecular,
+        iblDiffuse, brdfLUT, heights, attributes);
 }
 
 // MARK: Heightfield pick
@@ -4075,21 +4141,21 @@ inline int2 hfPresentCell(texture2d<float> heights, constant HeightfieldParams &
     return best;
 }
 
-// `heightfield_fragment` for a field with empty cells. It takes the same four height reads as that
-// one, and only where one of them, or the cell of a ramp colour, is empty does it look further.
-fragment ShadedFragmentOut heightfield_hole_fragment(
-    HeightfieldShadedOut in [[stage_in]],
-    constant Uniforms &uniforms [[buffer(1)]],
-    constant BodyUniforms &bodyUniforms [[buffer(2)]],
-    constant HeightfieldParams &params [[buffer(3)]],
-    constant float4 *ramp [[buffer(4)]],
-    texture2d<float> matcapTexture [[texture(0)]],
-    depth2d<float> shadowMap [[texture(1)]],
-    texturecube<float> iblSpecular [[texture(2)]],
-    texturecube<float> iblDiffuse [[texture(3)]],
-    texture2d<float> brdfLUT [[texture(4)]],
-    texture2d<float> heights [[texture(5)]],
-    texture2d<uint> attributes [[texture(6)]]
+// `hfSheetShaded` for a field with empty cells. It takes the same four height reads as that one,
+// and only where one of them, or the cell of a ramp colour, is empty does it look further.
+inline ShadedFragmentOut hfHoleShaded(
+    HeightfieldShadedOut in,
+    constant Uniforms &uniforms,
+    constant BodyUniforms &bodyUniforms,
+    constant HeightfieldParams &params,
+    constant float4 *ramp,
+    texture2d<float> matcapTexture,
+    depth2d<float> shadowMap,
+    texturecube<float> iblSpecular,
+    texturecube<float> iblDiffuse,
+    texture2d<float> brdfLUT,
+    texture2d<float> heights,
+    texture2d<uint> attributes
 ) {
     int2 hiMax = int2(params.size) - 1;
     int2 cell = clamp(int2(floor(in.gridPos + 0.5)), int2(0), hiMax);
@@ -4124,6 +4190,47 @@ fragment ShadedFragmentOut heightfield_hole_fragment(
     sv.vertexColorMode = attribute == 0u ? 0u : params.rampMode;
     return shadedFragmentBody(
         sv, uniforms, bodyUniforms, matcapTexture, shadowMap, iblSpecular, iblDiffuse, brdfLUT);
+}
+
+fragment ShadedFragmentOut heightfield_hole_fragment(
+    HeightfieldShadedOut in [[stage_in]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    constant BodyUniforms &bodyUniforms [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    constant float4 *ramp [[buffer(4)]],
+    texture2d<float> matcapTexture [[texture(0)]],
+    depth2d<float> shadowMap [[texture(1)]],
+    texturecube<float> iblSpecular [[texture(2)]],
+    texturecube<float> iblDiffuse [[texture(3)]],
+    texture2d<float> brdfLUT [[texture(4)]],
+    texture2d<float> heights [[texture(5)]],
+    texture2d<uint> attributes [[texture(6)]]
+) {
+    return hfHoleShaded(
+        in, uniforms, bodyUniforms, params, ramp, matcapTexture, shadowMap, iblSpecular,
+        iblDiffuse, brdfLUT, heights, attributes);
+}
+
+// `heightfield_hole_fragment` for a blended sheet drawn with one sample per pixel.
+fragment ShadedFragmentOut heightfield_hole_blended_fragment(
+    HeightfieldShadedOut in [[stage_in]],
+    float3 barycentric [[barycentric_coord]],
+    constant Uniforms &uniforms [[buffer(1)]],
+    constant BodyUniforms &bodyUniforms [[buffer(2)]],
+    constant HeightfieldParams &params [[buffer(3)]],
+    constant float4 *ramp [[buffer(4)]],
+    texture2d<float> matcapTexture [[texture(0)]],
+    depth2d<float> shadowMap [[texture(1)]],
+    texturecube<float> iblSpecular [[texture(2)]],
+    texturecube<float> iblDiffuse [[texture(3)]],
+    texture2d<float> brdfLUT [[texture(4)]],
+    texture2d<float> heights [[texture(5)]],
+    texture2d<uint> attributes [[texture(6)]]
+) {
+    keepDerivativesToOneTriangle(barycentric);
+    return hfHoleShaded(
+        in, uniforms, bodyUniforms, params, ramp, matcapTexture, shadowMap, iblSpecular,
+        iblDiffuse, brdfLUT, heights, attributes);
 }
 
 // Vertex `vid` of a holed field's walls or base. `HeightfieldParams.part` is as for the skirt.

@@ -196,7 +196,9 @@ struct HeightfieldPipelines {
                 let sheet = RendererSharedSetup.makePipelineState(
                     device: device, label: "heightfield_\(suffix)", library: library,
                     vertexFunction: "heightfield_vertex",
-                    fragmentFunction: "heightfield_fragment",
+                    fragmentFunction: RendererSharedSetup.litFragmentFunction(
+                        plain: "heightfield_fragment", blended: "heightfield_blended_fragment",
+                        blending: blending, sampleCount: sampleCount, device: device),
                     colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
                     stencilPixelFormat: depthFormat, sampleCount: sampleCount, blending: blending)
             else { return nil }
@@ -220,7 +222,11 @@ struct HeightfieldPipelines {
                     "hole_skirt", vertex: "heightfield_hole_skirt_vertex",
                     fragment: "heightfield_skirt_fragment"),
                 holeSheet: onDemand(
-                    "hole", vertex: "heightfield_vertex", fragment: "heightfield_hole_fragment"))
+                    "hole", vertex: "heightfield_vertex",
+                    fragment: RendererSharedSetup.litFragmentFunction(
+                        plain: "heightfield_hole_fragment",
+                        blended: "heightfield_hole_blended_fragment", blending: blending,
+                        sampleCount: sampleCount, device: device)))
         }
         guard let shaded = surface(.disabled, suffix: "shaded"),
             let translucent = surface(.sourceOver, suffix: "translucent")

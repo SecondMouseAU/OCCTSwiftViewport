@@ -62,7 +62,7 @@ extension RendererSharedSetup {
         return try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    /// The tessellated shaded pipeline: `tessellated_vertex` + `shaded_fragment` into a colour +
+    /// The tessellated shaded pipeline: `tessellated_vertex` + `shadedFragmentFunction` into a colour +
     /// depth/stencil main pass; `blending: .sourceOver` for per-body transparency.
     static func makeTessellatedShadedPipelineState(
         device: MTLDevice, library: MTLLibrary, sampleCount: Int, depthFormat: MTLPixelFormat,
@@ -70,7 +70,9 @@ extension RendererSharedSetup {
     ) throws -> MTLRenderPipelineState {
         try makeTessellatedPipelineState(
             device: device, library: library, label: label,
-            vertexFunction: "tessellated_vertex", fragmentFunction: "shaded_fragment",
+            vertexFunction: "tessellated_vertex",
+            fragmentFunction: shadedFragmentFunction(
+                blending: blending, sampleCount: sampleCount, device: device),
             colorPixelFormat: .bgra8Unorm, depthPixelFormat: depthFormat,
             stencilPixelFormat: depthFormat, sampleCount: sampleCount, blending: blending,
             maxFactor: maxFactor)
@@ -207,7 +209,7 @@ extension RendererSharedSetup {
         }
     }
 
-    /// The mesh-shader shaded pipeline: `meshlet_mesh` + `shaded_fragment`;
+    /// The mesh-shader shaded pipeline: `meshlet_mesh` + `shadedFragmentFunction`;
     /// `blending: .sourceOver` for per-body transparency.
     static func makeMeshShaderShadedPipelineState(
         device: MTLDevice, library: MTLLibrary, sampleCount: Int, depthFormat: MTLPixelFormat,
@@ -216,7 +218,9 @@ extension RendererSharedSetup {
     ) throws -> MTLRenderPipelineState {
         try makeMeshShaderPipelineState(
             device: device, library: library, meshFunction: "meshlet_mesh",
-            fragmentFunction: "shaded_fragment", colorPixelFormat: .bgra8Unorm,
+            fragmentFunction: shadedFragmentFunction(
+                blending: blending, sampleCount: sampleCount, device: device),
+            colorPixelFormat: .bgra8Unorm,
             depthPixelFormat: depthFormat, stencilPixelFormat: depthFormat,
             sampleCount: sampleCount, blending: blending == .sourceOver, label: label,
             reflected: reflected)

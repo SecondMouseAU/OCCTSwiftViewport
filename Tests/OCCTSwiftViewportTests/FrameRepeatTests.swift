@@ -1,7 +1,7 @@
 // FrameRepeatTests.swift
 // OCCTSwiftViewport Tests
 //
-// The same opaque scene must render to the same bytes every time (#297). Lit surfaces drawn with
+// The same scene must render to the same bytes every time (#297, #323). Lit surfaces drawn with
 // blending on did not: where one surface covered part of another's 2 x 2 pixel quads, the
 // screen-space derivatives behind the curvature term and the `.flat` normals varied from render to
 // render, moving a few pixels by a level or so of 255. A single comparison misses it, so each
@@ -10,10 +10,15 @@
 //
 // The `.flat` normals were also wrong at some pixels in every render, so one test compares a `.flat`
 // frame with the same triangles carrying their face normals as vertex data. It also fails if
-// `shadedFragmentBody` loses its discard (#323).
+// `shadedFragmentBody` loses its discard.
+//
+// A translucent surface has to be blended, and at one sample per pixel takes fragment functions of
+// its own to get the same derivatives (#323), so one test compares a surface drawn at an alpha just
+// under 1 with the same surface drawn opaque.
 
 import CoreGraphics
 import Foundation
+import Metal
 import SwiftUI
 import Testing
 import simd
@@ -25,11 +30,24 @@ import simd
 /// The tessellated, skirt and overlay paths have none: with blending restored on one of them, no
 /// small scene tried here varied often enough to fail.
 enum FrameRepeatScene: String, CaseIterable, CustomTestStringConvertible {
-    case shaded, flat, sectioned, directMesh, heightfield, holedHeightfield, meshShader
+    case shaded, flat, sectioned, directMesh, heightfield, holedHeightfield, meshShader, xray
 
     var testDescription: String { rawValue }
 
-    var displayMode: DisplayMode { self == .flat ? .flat : .shaded }
+    /// Whether a blended surface can take fragment functions of its own (#323).
+    static let hasBarycentrics =
+        MTLCreateSystemDefaultDevice()?.supportsShaderBarycentricCoordinates ?? false
+
+    /// Every scene, less the translucent one where the device keeps the old functions for it.
+    static let repeatable = allCases.filter { $0 != .xray || hasBarycentrics }
+
+    var displayMode: DisplayMode {
+        switch self {
+        case .flat: .flat
+        case .xray: .xray
+        default: .shaded
+        }
+    }
 
     var quality: RenderingQuality { self == .meshShader ? .maximum : .standard }
 
@@ -145,13 +163,45 @@ enum FrameRepeatScene: String, CaseIterable, CustomTestStringConvertible {
     }
 }
 
+/// One body for each lit surface path, to draw translucent and compare with itself drawn opaque.
+enum TranslucentSurface: String, CaseIterable, CustomTestStringConvertible {
+    case mesh, directMesh, refinedMesh, heightfield, holedHeightfield
+
+    var testDescription: String { rawValue }
+
+    var quality: RenderingQuality { self == .refinedMesh ? .maximum : .standard }
+
+    /// The sphere of a mesh scene, or the terrain.
+    func body() throws -> ViewportBody {
+        let scene: FrameRepeatScene =
+            switch self {
+            case .mesh, .refinedMesh: .shaded
+            case .directMesh: .directMesh
+            case .heightfield: .heightfield
+            case .holedHeightfield: .holedHeightfield
+            }
+        return try #require(try scene.bodies().last)
+    }
+
+    /// Straight down, so that no part of the terrain hides another (a translucent surface does not
+    /// hide itself), and off the lines between its cells, where two of them tie.
+    static var camera: CameraState {
+        var camera = CameraState(distance: 20)
+        camera.rotation = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 0, 1))
+        camera.pivot = SIMD3(0.0137, 0.0071, 0)
+        camera.isOrthographic = true
+        camera.orthographicScale = 14
+        return camera
+    }
+}
+
 @MainActor
-@Suite("Opaque lit frames (#297)")
+@Suite("Lit frames that repeat (#297, #323)")
 struct FrameRepeatTests {
 
     private static let renders = 20
 
-    @Test("Offscreen", arguments: FrameRepeatScene.allCases)
+    @Test("Offscreen", arguments: FrameRepeatScene.repeatable)
     func offscreen(scene: FrameRepeatScene) throws {
         guard let renderer = OffscreenRenderer() else {
             Issue.record("Metal device unavailable; skipping")
@@ -202,17 +252,79 @@ struct FrameRepeatTests {
         Self.expectSurfaces(in: reference.pixels, over: empty.pixels)
     }
 
-    @Test("Live", arguments: FrameRepeatScene.allCases)
-    func live(scene: FrameRepeatScene) throws {
+    @Test(
+        "A translucent surface matches the opaque one",
+        .enabled(if: FrameRepeatScene.hasBarycentrics), arguments: TranslucentSurface.allCases,
+        [DisplayMode.shaded, .flat])
+    func translucent(surface: TranslucentSurface, mode: DisplayMode) throws {
+        guard let renderer = OffscreenRenderer() else {
+            Issue.record("Metal device unavailable; skipping")
+            return
+        }
+        var options = ParityRender.options(displayMode: mode)
+        options.width = 160
+        options.height = 120
+        options.cameraState = TranslucentSurface.camera
+        options.msaaSampleCount = 1
+        options.renderingQuality = surface.quality
+        let opaque = try surface.body()
+        var translucent = opaque
+        translucent.color.w = 0.999
+
+        let empty = try ParityRender.render([], options, renderer: renderer).pixels
+        let offscreen = try ParityRender.render([opaque], options, renderer: renderer).pixels
+        Self.expectClose(
+            try ParityRender.render([translucent], options, renderer: renderer).pixels,
+            to: offscreen, "offscreen")
+        Self.expectSurfaces(in: offscreen, over: empty)
+
+        let live = try Self.liveFrame(opaque, mode: mode, quality: surface.quality)
+        Self.expectClose(
+            try Self.liveFrame(translucent, mode: mode, quality: surface.quality), to: live, "live")
+    }
+
+    /// The live renderer's frame of one body, with one sample per pixel and nothing else drawn.
+    private static func liveFrame(
+        _ body: ViewportBody, mode: DisplayMode, quality: RenderingQuality
+    ) throws -> [UInt8] {
+        var configuration = liveConfiguration(mode: mode, quality: quality)
+        configuration.initialCameraState = TranslucentSurface.camera
+        configuration.showGrid = false
+        configuration.showAxes = false
+        let controller = ViewportController(configuration: configuration)
+        let renderer = try #require(
+            ViewportRenderer(controller: controller, bodies: .constant([body])))
+        // The renderer holds its controller weakly.
+        return try withExtendedLifetime(controller) {
+            try #require(
+                renderer.renderHeadlessBGRA(
+                    width: 160, height: 120, backgroundColor: SIMD4(0, 0, 0, 1)))
+        }
+    }
+
+    private static func liveConfiguration(
+        mode: DisplayMode, quality: RenderingQuality
+    ) -> ViewportConfiguration {
         var configuration = ViewportConfiguration()
         configuration.initialCameraState = FrameRepeatScene.camera
-        configuration.displayMode = scene.displayMode
+        configuration.displayMode = mode
         configuration.lightingConfiguration = ParityRender.plainLighting
-        configuration.gridStyle = .dots
-        configuration.renderingQuality = scene.quality
+        configuration.renderingQuality = quality
         configuration.enableSilhouettes = false
         configuration.enableTAA = false
         configuration.msaaSampleCount = 1
+        return configuration
+    }
+
+    private static func expectClose(_ frame: [UInt8], to other: [UInt8], _ label: String) {
+        let wrong = zip(frame, other).filter { abs(Int($0) - Int($1)) > 1 }.count
+        #expect(wrong == 0, "\(label): \(wrong) channel values differ from the opaque frame")
+    }
+
+    @Test("Live", arguments: FrameRepeatScene.repeatable)
+    func live(scene: FrameRepeatScene) throws {
+        var configuration = Self.liveConfiguration(mode: scene.displayMode, quality: scene.quality)
+        configuration.gridStyle = .dots
         let controller = ViewportController(configuration: configuration)
         controller.clipPlanes = scene.clipPlanes
         let bodies = try scene.bodies()

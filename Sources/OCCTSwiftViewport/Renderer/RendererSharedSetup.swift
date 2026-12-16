@@ -213,11 +213,34 @@ enum RendererSharedSetup {
 
     /// The blending of the pipeline a surface of this alpha is drawn with.
     ///
-    /// Only a translucent surface is blended. At one sample per pixel a blended lit surface's
-    /// screen-space derivatives (curvature, `.flat` normals) are wrong at some pixels, so an opaque
-    /// one is drawn without blending; see `docs/reference/Rendering.md#frames-that-repeat`.
+    /// Only a translucent surface is blended. An opaque one is drawn without, so that its
+    /// screen-space derivatives (curvature, `.flat` normals) stay right at one sample per pixel;
+    /// a blended one then takes `litFragmentFunction`'s `blended` function. See
+    /// `docs/reference/Rendering.md#frames-that-repeat`.
     static func surfaceBlending(alpha: Float) -> ColorBlending {
         alpha < 1 ? .sourceOver : .disabled
+    }
+
+    /// The fragment function of a lit pipeline: `blended` for a blended surface drawn with one
+    /// sample per pixel, else `plain`.
+    ///
+    /// The GPU's derivatives are right on a multisampled blended surface. A device with no
+    /// barycentric coordinates takes `plain` throughout.
+    static func litFragmentFunction(
+        plain: String, blended: String, blending: ColorBlending, sampleCount: Int,
+        device: MTLDevice
+    ) -> String {
+        let needsOwn = blending == .sourceOver && sampleCount == 1
+        return needsOwn && device.supportsShaderBarycentricCoordinates ? blended : plain
+    }
+
+    /// `litFragmentFunction` for a mesh body's surface.
+    static func shadedFragmentFunction(
+        blending: ColorBlending, sampleCount: Int, device: MTLDevice
+    ) -> String {
+        litFragmentFunction(
+            plain: "shaded_fragment", blended: "shaded_blended_fragment", blending: blending,
+            sampleCount: sampleCount, device: device)
     }
 
     /// Shaded-surface pipeline; pass `directMeshVertexDescriptor()` for the direct-mesh sibling.
@@ -238,7 +261,8 @@ enum RendererSharedSetup {
             label: label,
             library: library,
             vertexFunction: "shaded_vertex",
-            fragmentFunction: "shaded_fragment",
+            fragmentFunction: shadedFragmentFunction(
+                blending: blending, sampleCount: sampleCount, device: device),
             colorPixelFormat: .bgra8Unorm,
             depthPixelFormat: depthFormat,
             stencilPixelFormat: depthFormat,
