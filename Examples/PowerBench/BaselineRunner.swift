@@ -704,13 +704,21 @@ extension BenchRunner {
             if bodies.count == 1 {
                 // The smoothing alone, on a copy of the vertex data.
                 var times: [Double] = []
+                var instructions: [Double] = []
                 for _ in 0..<3 {
                     var copy = bodies[0].vertexData
+                    let counted = RetiredCounters.read()
                     let start = CFAbsoluteTimeGetCurrent()
                     NormalSmoothing.smoothNormals(vertexData: &copy, indices: bodies[0].indices)
                     times.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
+                    if let counted, let last = RetiredCounters.read() {
+                        instructions.append(Double(last.instructions &- counted.instructions) / 1e6)
+                    }
                 }
                 record.metrics["smoothNormalsMs"] = median(times)
+                if !instructions.isEmpty {
+                    record.metrics["smoothNormalsInstructionsM"] = median(instructions)
+                }
             }
             for smooth in [false, true] {
                 guard let cost = firstFrameCost(bodies: bodies, smooth: smooth, repetitions: 3)
@@ -879,10 +887,14 @@ extension BenchRunner {
         let smallAttributes = (0..<(16 * 16)).map { UInt8($0 % 5) }
         // 200 regions of 130 x 120, as the library's own benchmark makes them, with the heights
         // and the attribute channel it passes and then with the heights alone.
-        func timeLarge(attributes: Bool) -> (wall: [Double], cpu: [Double]) {
+        func timeLarge(attributes: Bool) -> (
+            wall: [Double], cpu: [Double], instructions: [Double]
+        ) {
             var wall: [Double] = []
             var cpu: [Double] = []
+            var instructions: [Double] = []
             for _ in 0..<9 {
+                let counted = RetiredCounters.read()
                 let started = CFAbsoluteTimeGetCurrent()
                 let startedCPU = threadCPUMilliseconds()
                 for index in 0..<200 {
@@ -893,8 +905,11 @@ extension BenchRunner {
                 }
                 cpu.append(threadCPUMilliseconds() - startedCPU)
                 wall.append((CFAbsoluteTimeGetCurrent() - started) * 1000)
+                if let counted, let last = RetiredCounters.read() {
+                    instructions.append(Double(last.instructions &- counted.instructions) / 1e6)
+                }
             }
-            return (wall, cpu)
+            return (wall, cpu, instructions)
         }
         let withAttributes = timeLarge(attributes: true)
         let heightsOnly = timeLarge(attributes: false)
@@ -914,6 +929,7 @@ extension BenchRunner {
             "replace200Ms": median(withAttributes.wall),
             "replace200MinMs": withAttributes.wall.min() ?? 0,
             "replace200CPUMs": median(withAttributes.cpu),
+            "replace200InstructionsM": median(withAttributes.instructions),
             "replace200HeightsOnlyMs": median(heightsOnly.wall),
             "replaceSmallUs": median(smallWall),
         ]

@@ -454,6 +454,9 @@ def one_off_rows(run):
         size = f"{m['triangles']:.0f} triangles in {m['bodies']:.0f} bodies"
         if "smoothNormalsMs" in m:
             rows.append((f"{scene}: smooth normals alone ({size})", "ms", m["smoothNormalsMs"]))
+            if "smoothNormalsInstructionsM" in m:
+                rows.append((f"{scene}: smooth normals alone, instructions", "M",
+                             m["smoothNormalsInstructionsM"]))
         rows.append((f"{scene}: first frame, stall without smoothing ({size})", "ms",
                      m.get("stall-unsmoothed-Ms")))
         rows.append((f"{scene}: first frame, stall with smoothing ({size})", "ms",
@@ -481,6 +484,9 @@ def one_off_rows(run):
         m = record["metrics"]
         rows.append(("Heightfield.replace, 200 regions of 130 x 120 in 2048 x 2048, with attributes",
                      "ms", m.get("replace200Ms")))
+        if "replace200InstructionsM" in m:
+            rows.append(("Heightfield.replace, 200 regions of 130 x 120, instructions", "M",
+                         m["replace200InstructionsM"]))
         rows.append(("Heightfield.replace, the same, heights only", "ms",
                      m.get("replace200HeightsOnlyMs")))
         rows.append(("Heightfield.replace, one region of 16 x 16, with attributes", "us",
@@ -504,12 +510,17 @@ def print_compare(first, second):
     print(f"- run 2: {describe(second)}")
     print()
     lines = warnings_for(first, "run 1") + warnings_for(second, "run 2")
-    for a, b in ((first, second),):
-        if a.environment.get("model") != b.environment.get("model") or a.environment.get(
-            "lowPowerMode"
-        ) != b.environment.get("lowPowerMode"):
-            lines.append("The two runs are of different machines or power settings; the "
-                         "comparison below is not like for like.")
+    differences = [
+        label
+        for label, key in (("machine", "model"), ("Low Power Mode", "lowPowerMode"),
+                           ("power source", "power"))
+        if first.environment.get(key) != second.environment.get(key)
+    ]
+    if differences:
+        lines.append(
+            "The two runs differ in " + " and ".join(differences) + "; the comparison below is "
+            "not like for like."
+        )
     for line in lines:
         print("WARNING: " + line)
     if lines:
