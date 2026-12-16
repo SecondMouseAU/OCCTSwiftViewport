@@ -289,6 +289,8 @@ Creates a controller positioned at a named standard view.
 
 The current camera state. Subscribe via Combine or use SwiftUI's `@ObservedObject` / `@StateObject` to react to changes.
 
+As for [`isAnimating`](#published-var-isanimating-bool-read-only), observers run before the new value is stored. An `animateTo`, standard view, `focusOn` or `reset` that one of them calls runs to its target, on the last tick of another animation too (issue #327). A direct change made from an observer (a snap, `zoom`, `pan`) does not last: the value being published is stored over it.
+
 ---
 
 ### `var sceneBoundsProvider: (@MainActor () -> BoundingBox?)?`
@@ -311,7 +313,21 @@ Moves an orthographic eye in front of the `sceneBoundsProvider`'s bounds now, wi
 
 ### `@Published var isAnimating: Bool` *(read-only)*
 
-`true` while a `animateTo` or inertia animation is running.
+`true` while an animation to a target is running (`animateTo`, a standard view, `focusOn`, `reset`, or the dynamic pivot's). Orbit and pan momentum do not set it.
+
+`@Published` calls observers before it stores the new value, so inside an observer the property still reads the old one. A camera call made there takes effect: an animation started as another finishes or is cancelled runs to its target, and `adjustPivot(to:duration:)` is not refused. Before issue #327 the code ending the old animation cleared the new one too. A [partial call](#calls-made-during-an-animation) made as an animation starts keeps that animation's destination.
+
+```swift
+viewport.goToStandardView(.top)
+viewport.$isAnimating  // subscribe after starting: the current value is delivered at once
+    .first { !$0 }
+    .sink { _ in viewport.goToStandardView(.front, duration: 0.5) }
+    .store(in: &cancellables)
+```
+
+Read the flag as a state, not as a count of animations. One animation replacing another publishes `true` again with no `false` between, and after an observer starts one on `false`, `true` is published once more (a subscriber added after that observer can see `true`, `false`, `true`). With nothing running, `cancelAnimation()` and a snap (`duration: 0`, `animated: false`) publish nothing. They used to publish `false`, so an observer that snapped or cancelled on `false` called itself again without end. A snap that ends an animation sets the camera first and then publishes `false`, as a finishing animation does.
+
+`false` also follows a cancel, by `cancelAnimation()` or by a gesture that takes the camera. An observer that starts an animation on `false` therefore starts one then too, against the gesture; compare `cameraState` with the target if only a finished animation should lead to the next.
 
 ---
 

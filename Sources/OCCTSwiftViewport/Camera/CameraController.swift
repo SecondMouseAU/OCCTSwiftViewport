@@ -39,7 +39,12 @@ public final class CameraController: ObservableObject {
     /// scene (see `CameraState.placingOrthographicEye(inFrontOf:)`).
     @Published public private(set) var cameraState: CameraState
 
-    /// Whether an animation is in progress.
+    /// Whether an animation to a target is in progress.
+    ///
+    /// Momentum does not set it. As for any `@Published` property, observers run before the new
+    /// value is stored. A camera call one of them makes takes effect: an animation started from
+    /// it as one ends runs to its target. The flag is then published again, so read it as a state
+    /// and do not count the changes.
     @Published public private(set) var isAnimating: Bool = false
 
     // MARK: - Configuration
@@ -397,7 +402,7 @@ public final class CameraController: ObservableObject {
     /// The animation would overwrite a pinch, scroll or roll on its next tick. Momentum is left
     /// alone.
     func cancelViewAnimation() {
-        if isAnimating, !animatesPivotOnly { cancelAnimation() }
+        if animationTarget != nil, !animatesPivotOnly { cancelAnimation() }
     }
 
     /// Performs orbit rotation based on drag delta.
@@ -717,24 +722,44 @@ public final class CameraController: ObservableObject {
         stopInertia()
         animatesPivotOnly = false
         guard duration > 0 else {
-            cancelAnimation()
+            let ended = clearAnimation()
             setCameraState(target)
             updateSphericalFromRotation()
+            // After the camera is set, so an animation an observer starts runs from `target`.
+            if ended { publishIsAnimating() }
             return
         }
         startAnimation(to: target, duration: duration)
     }
 
-    private func startAnimation(to target: CameraState, duration: Float) {
-        pivotDepthAnimation = nil
+    private func startAnimation(
+        to target: CameraState, duration: Float,
+        pivotDepth: (start: Float, target: Float)? = nil
+    ) {
+        pivotDepthAnimation = pivotDepth
         animationStart = cameraState
         animationTarget = target
         animationDuration = duration
         animationProgress = 0
-        isAnimating = true
         lastUpdateTime = Date.timeIntervalSinceReferenceDate
 
         startAnimationTimer()
+        // Last: an observer may cancel or replace the animation from here.
+        publishIsAnimating()
+    }
+
+    /// Publishes whether an animation is running, which is whether there is a target.
+    ///
+    /// `@Published` calls its observers before it stores the value. A camera call one of them
+    /// makes can start or end an animation, and this assignment then stores a stale flag over
+    /// that one's, so publish again until the flag and the target agree.
+    ///
+    /// Internal code asks `animationTarget`, not the flag, whether an animation runs: in an
+    /// observer the flag still holds the value before.
+    private func publishIsAnimating() {
+        repeat {
+            isAnimating = animationTarget != nil
+        } while isAnimating != (animationTarget != nil)
     }
 
     /// Animates to a standard view.
@@ -781,15 +806,24 @@ public final class CameraController: ObservableObject {
 
     /// Cancels any in-progress animation.
     ///
-    /// Momentum keeps coasting: the shared timer stops only when nothing else is moving.
+    /// Momentum keeps coasting: the shared timer stops only when nothing else is moving. With no
+    /// animation running, `isAnimating` is not published.
     public func cancelAnimation() {
-        isAnimating = false
+        if clearAnimation() { publishIsAnimating() }
+    }
+
+    /// Ends the running animation without publishing that it has ended.
+    ///
+    /// - Returns: Whether one was running. The caller then calls `publishIsAnimating()`.
+    private func clearAnimation() -> Bool {
+        let wasAnimating = animationTarget != nil
         animationTarget = nil
         animatesPivotOnly = false
         pivotDepthAnimation = nil
         if simd_length(angularVelocity) <= 0.001 && simd_length(panVelocity) <= 0.001 {
             stopAnimationTimer()
         }
+        return wasAnimating
     }
 
     /// The camera as the running animation will leave it, or `cameraState` when none runs.
@@ -798,7 +832,7 @@ public final class CameraController: ObservableObject {
     /// where an animation in flight was going. It is worked out from the running animation
     /// each time, so a cancelled or finished one leaves nothing behind.
     var destinationState: CameraState {
-        guard isAnimating, let start = animationStart, let target = animationTarget else {
+        guard let start = animationStart, let target = animationTarget else {
             return cameraState
         }
         guard animatesPivotOnly else { return placingOrthographicEye(target) }
@@ -885,7 +919,7 @@ public final class CameraController: ObservableObject {
     ///   - duration: Animation duration in seconds.
     public func adjustPivot(to newPivot: SIMD3<Float>, duration: Float = 0.15) {
         let delta = simd_length(newPivot - cameraState.pivot)
-        guard delta > 0.001, !isAnimating else { return }
+        guard delta > 0.001, animationTarget == nil else { return }
         guard duration > 0 else {
             setCameraState(stateMovingPivotKeepingDepth(by: newPivot - cameraState.pivot))
             return
@@ -911,7 +945,7 @@ public final class CameraController: ObservableObject {
     ///     its depth is used; a point off the line of sight does not pull the view across.
     ///   - duration: Animation duration in seconds; `0` moves at once.
     func slidePivotAlongLineOfSight(toDepthOf point: SIMD3<Float>, duration: Float = 0.15) {
-        guard !isAnimating else { return }
+        guard animationTarget == nil else { return }
         let depth = simd_dot(point - cameraState.position, cameraState.viewDirection)
         guard depth > 0 else { return }
         let target = clampedPivotDistance(depth)
@@ -921,8 +955,8 @@ public final class CameraController: ObservableObject {
             return
         }
         animatesPivotOnly = true
-        startAnimation(to: cameraState, duration: duration)
-        pivotDepthAnimation = (cameraState.distance, target)
+        startAnimation(
+            to: cameraState, duration: duration, pivotDepth: (cameraState.distance, target))
     }
 
     /// `cameraState` at `distance`, the pivot moved along the line of sight so the camera
@@ -1113,7 +1147,9 @@ public final class CameraController: ObservableObject {
         animationTimer = nil
     }
 
-    private func updateAnimation() {
+    /// One tick of the timer: advances by the time since the last one, and stops the timer when
+    /// nothing is left to animate.
+    func updateAnimation() {
         let currentTime = Date.timeIntervalSinceReferenceDate
         let deltaTime = Float(currentTime - lastUpdateTime)
         lastUpdateTime = currentTime
@@ -1137,7 +1173,7 @@ public final class CameraController: ObservableObject {
         let decay = pow(max(0, 1.0 - dampingFactor), frames)
 
         // Animation update
-        if isAnimating, let start = animationStart, let target = animationTarget {
+        if let start = animationStart, let target = animationTarget {
             let previousT = Self.easeOut(animationProgress)
             animationProgress += deltaTime / animationDuration
             let finished = animationProgress >= 1.0
@@ -1160,12 +1196,15 @@ public final class CameraController: ObservableObject {
                 setCameraState(start.interpolated(to: target, t: t))
             }
 
-            if finished {
-                isAnimating = false
-                animationTarget = nil
-                animatesPivotOnly = false
-                pivotDepthAnimation = nil
+            // Progress is read again: an observer of `cameraState` may have started another
+            // animation as the camera was set above. That one is at zero, and is not ended here.
+            if animationProgress >= 1 {
+                // Last: an observer of `isAnimating` may start the next animation from here.
+                if clearAnimation() { publishIsAnimating() }
             } else {
+                // Such an animation saw the camera from before this tick's step. After the last
+                // step that would send the camera back, so it starts from here instead.
+                if finished { animationStart = cameraState }
                 needsContinue = true
             }
         }
@@ -1191,6 +1230,7 @@ public final class CameraController: ObservableObject {
             panVelocity = .zero
         }
 
-        return needsContinue
+        // An observer told of the end above may have started an animation, which needs the timer.
+        return needsContinue || animationTarget != nil
     }
 }
