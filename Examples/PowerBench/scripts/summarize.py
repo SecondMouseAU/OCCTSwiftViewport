@@ -685,13 +685,13 @@ def print_compare(first, second):
                 row = [scene, number(one, digits), number(two, digits), percent_text(change),
                        "-" if noise is None else f"{noise:.1f}%", verdict]
                 if key == BEST_KEY:
-                    row.append(f"{first.basis(scene, motion)} | {second.basis(scene, motion)}")
+                    row += [first.basis(scene, motion), second.basis(scene, motion)]
                 rows.append(row)
             print(f"**{title}**")
             print()
             header = ["scene", "run 1", "run 2", "change", "noise (larger of the two)", "verdict"]
             if key == BEST_KEY:
-                header.append("basis (run 1 | run 2)")
+                header += ["basis, run 1", "basis, run 2"]
             table(header, rows)
     if second.of("frames") and first.of("frames"):
         rows_total = 2 * len(set(first.scenes()) | set(second.scenes()))

@@ -391,17 +391,20 @@ can be judged by a before and an after
 in [#333](https://github.com/SecondMouseAU/OCCTSwiftViewport/issues/333)). It is the `baseline` plan of
 `Examples/PowerBench`, the harness the rest of this page uses. It measures cost, not energy.
 
-**Device figures have not been taken yet.** Every figure below is from one M4 MacBook Air, off screen.
-The plan is written for an iPhone and an iPad: it compiles for iOS, and its heat cut-off and its run
-script are in place, but nobody has run it on a device, so what it shows there, how long it takes
-and whether the GPU there can time its render passes are all open.
+**The tables below are Mac figures; device tables have not been taken yet.** Every figure below is
+from one M4 MacBook Air, off screen. The plan has run on an iPhone 15 Pro once (charging, thermal
+"nominal" then "fair", never "serious"): all 33 measurements, about 4 minutes, per-pass times and
+instruction counts both available. That log decided how the GPU time is reported (see
+[The machine's speed moves](#the-machines-speed-moves)); it is not in the tables, and it has not
+been run on an iPad.
 
 ### What it measures
 
 Five scenes at the default configuration (4x MSAA, shadows, ambient occlusion and silhouettes on, TAA
 off), drawn off screen into a target the size of the screen (2560 x 1600 on this Mac), three frames in
-flight, with the camera still and with it orbiting (0.02 radian a frame about the vertical axis,
-repeating every hundred frames):
+flight, with the camera still and with it orbiting (one full turn about the vertical axis in 60
+frames, and an orbiting burst is exactly those 60 frames, so every burst sees the same views
+however fast the machine is):
 
 | Scene | What |
 |---|---|
@@ -441,28 +444,53 @@ Once, after the first round:
 
 Each scene is built twice, as two identical rigs, `base` and `base-again`, one after the other and
 in the opposite order on alternate rounds. A rig gets a warm-up until its frame time holds still
-within 8%, a still burst, an orbiting burst, then a burst timed pass by pass. Bursts are 0.4 s, with
-a rest between rigs (0.25 s, twice that when the thermal state is above "nominal"; 2 s on a device),
-so that a run takes under two minutes here and the heat of one measurement does not run into the
-next. Rounds are the outer loop: a stop for heat after the first round still has every scene.
+within 8%, a still burst, an orbiting burst, then a burst timed pass by pass. A still burst is 0.4 s,
+an orbiting burst and the timed one are 60 frames, with a rest between rigs (0.25 s, twice that when
+the thermal state is above "nominal"; 2 s on a device), so that a run takes a little over two
+minutes here and the heat of one measurement does not run into the next. A burst that ran at less
+than the GPU's full speed is repeated, a few times at most (next section). Rounds are the outer
+loop: a stop for heat after the first round still has every scene.
 
-### The machine's speed moves, so each burst has a speed check
+### The machine's speed moves
 
 A fanless Mac slows its GPU as it heats, and a run, or a run that follows another, takes the same
 frame much longer with no change to the code. Two runs on battery four minutes apart, the second
-starting hot, read 47 to 128% apart in raw GPU time (their speed checks, below, read 7.8 and 14.7 ms),
-and within the second the GPU time of `cad` orbiting went from 5.7 ms in the first round to 10.9 in
-the last. So every burst is bracketed by a **speed check**: a fixed compute kernel in
-`Examples/PowerBench/GPUSpeedCheck.swift` that has nothing to do with the library, timed just before
-and just after the burst. `summarize.py` scales each burst's GPU time by it, to the fastest speed
-seen, and prints that beside the raw time as "GPU ms at best speed".
+starting hot, read 47 to 128% apart in raw GPU time, and within the second the GPU time of `cad`
+orbiting went from 5.7 ms in the first round to 10.9 in the last. A run that starts cool still ends
+hot: in the three runs below the speed check read 32% slower in the third round than in the first
+on median, and 75% slower at most. So the plan measures how fast the GPU is while it measures the
+frame, and reports from that.
 
-The scaling is an estimate: a frame mixes arithmetic, memory and fixed-function work, and the check
-is arithmetic. It was steady where it was tried: within the run whose raw GPU time doubled, the
-scaled time of `cad` orbiting read 4.00, 4.13 and 4.01 ms in its three rounds. Between those two
-runs it brought the differences of 47 to 128% down to 0.6 to 9.3%. It is not exact, and a pair that
-has no need of it is better: where the speed checks of two runs agree, compare the raw times, and
-rest the machine until they do.
+- **A speed check** brackets every burst: a fixed compute kernel in
+  `Examples/PowerBench/GPUSpeedCheck.swift`, nothing to do with the library, timed just before and
+  just after the burst. Its time is the GPU's speed then.
+- **A burst at full speed** is one whose two checks are both within 3% of the best check seen. The
+  plan repeats a burst that missed by 3 to 15% after a rest three times the usual one, up to twice,
+  and ten repeats in all in a run (a repeat is its own line, with `attempt` 1 or 2). It does not
+  repeat a burst that missed by more, because the machine is then hot and a rest of a few seconds
+  does not cure that.
+- **The best estimate** that `summarize.py` reports for a scene and camera is the median of the raw
+  times of the bursts at full speed when there are at least three, and says how many ("full speed,
+  4 of 8 bursts"). With fewer it is the median of the times scaled by the check
+  (`gpuMs * best check / check`, "scaled"). The raw time is shown beside it, and so are both
+  checks of every burst in the log.
+- **An orbiting burst is exactly one full turn**, 60 frames, so that every burst sees the same camera
+  angles. It used to run for a set time, and a slow GPU got through fewer frames and so fewer of the
+  angles: the orbiting bursts of the earlier runs held 24 to 116 frames, and the cost of a frame
+  depends on the view.
+
+Which estimate repeats better was tested, not assumed. On an iPhone 15 Pro (one log, charging,
+thermal "nominal" then "fair", not committed because the console output of the tool that ran it
+held a path), in nine of its ten rows 4 to 6 bursts were at full speed and their raw times agreed
+within 0.2 to 2.4%, while the scaled times of all the bursts of a row spread by 1.5 to 19%: the
+check slowed by more than the frame did, so scaling by it took the frame time 5 to 7% too low once
+the phone was throttled. On the Mac the opposite held: its speed
+rarely stays within 3% of the best for long, a row has three or more bursts at full speed in 6 of
+30 (run, row) cells of the three runs below, and the scaled time is what makes the runs agree. So
+the estimate is the first where there are enough bursts and the second where there are not, and the
+table says which. The scaling is an estimate (a frame mixes arithmetic, memory and fixed-function
+work, and the check is arithmetic) and can over-correct a little when the clock has fallen a long
+way.
 
 ### Noise, and which figure to trust
 
@@ -471,15 +499,16 @@ Every run carries its own noise: `base-again` against `base`, round by round, wh
 is not shown to be a change.
 
 - **For the CPU, trust instructions.** CPU time followed the clock: the same scene's encode time
-  of `cad` ranged from 0.6 to 3.4 ms across rounds and runs while its instruction count stayed
-  between 10.6 and 11.1 million (the two runs below agree within 2.1% in every row, mostly within 1%).
+  ranged by up to 22% between runs that retired the same instructions (10.6 M for `cad` in every
+  run), and instruction counts agree within 0.4% in every row of the three runs below.
   A change of a few percent in the CPU's work shows in instructions and does not in CPU time.
-- **For the GPU, trust the scaled time between runs and the raw time within a run,** and neither
-  for `many`: the CPU limits that scene (its CPU encode time is longer than its GPU time), and its
-  GPU time rose 38 to 47% in the second run below, when the load average reached 34, with the same
-  instructions and the same speed check.
+- **For the GPU, trust the best estimate between runs and the raw time within a run.** The raw time
+  of the same build differed by up to 17% between runs here, and the best estimate by up to 3.0%.
+  The estimate is for the GPU's time; `many` is limited by its CPU (its frame interval follows its
+  CPU encode time), so read its instructions for that.
 - **The one-off costs move with the clock too.** Loading and `Heightfield.replace` are CPU work, so
-  their times follow the clock and their instruction counts do not.
+  their times follow the clock and their instruction counts do not. On a quiet machine they
+  repeat within 2%.
 
 ### Passes overlap
 
@@ -493,169 +522,180 @@ reports three figures per pass, only one of which adds up:
 - **exclusive ms**: the part of the pass that no pass encoded before it covers, swept in the order
   the passes were encoded and across frames. A frame's exclusive times add up to the time the GPU ran
   at least one pass. The table shows that sum beside the command buffers' busy time; their ratio
-  (coverage) was 0.97 to 1.04 over every pass burst of the run at the lower load and 0.88 to 1.05
-  over the other's, which also shows the timestamps are in nanoseconds.
+  (coverage) was 0.98 to 1.02 over every pass burst of the three runs below, which also shows the
+  timestamps are in nanoseconds. The iPhone 15 Pro takes the same samples.
 - **vertex stage ms** and **fragment stage ms**: each stage's own length. They overlap each other
   and the neighbouring passes, so they are not shares of a frame and are never summed.
 
 ### Mac figures
 
-An M4 MacBook Air (`Mac16,12`, macOS 27.2.1), release build of commit `310d964` (library 1.3.8
+An M4 MacBook Air (`Mac16,12`, macOS 27.2.1), release build of commit `7f8cdb9` (library 1.3.8
 plus this change), Low Power Mode off, on mains, off screen, 2560 x 1600, 16 December 2026. It has
-no fan; the thermal state read "fair" throughout. Two runs of one build, ten minutes apart, three
-rounds each (`results/mac-baseline-run1.log.gz` and `-run2`). The machine was shared: the load
-average was 3.6 to 12.0 in run 1 and 3.6 to 34.1 in run 2 (a backup, indexing and other builds), and
-other processes used a median of 0 and at most 26 ms of GPU time a second. Every line of the logs
-carries its own load. The commits after `310d964` on this branch changed only how the memory figure
-is read, the test probe, the summariser, the file layout and these pages; none of them touches how
-a frame is timed.
+no fan. Three runs of one build, each started when the thermal state read "nominal" and the
+one-minute load average was below 4 (3.5, 3.1 and 2.4), about a minute apart, the second and third
+after the machine had returned to "nominal"; each ended at "fair". The logs are in
+`results/mac-baseline-run1.log.gz`, `-run2` and `-run3`. Other work was on the machine (a backup
+and a build now and then): the load average read 2.2 to 3.6 during the runs, and other processes
+used a median of 0 to 1 ms of GPU time a second and at most 46. Every line of a log carries its own
+load and thermal state.
 
-**GPU time per frame, ms.** "Scaled" is at the best speed seen in either run. The noise is the
-median gap between the two identical rigs of a run.
+**GPU time per frame, ms.** The raw time is the median over rounds of both identical rigs. The best
+estimate is described [above](#the-machines-speed-moves). "Largest gap" is the largest difference
+between any two of the three runs (the highest over the lowest). The basis is one of "scaled" or
+"full speed, k of n bursts", for each run.
 
-| Scene | Camera | Run 1 | Run 2 | Change | Run 1 scaled | Run 2 scaled | Change | Noise, scaled |
-|---|---|---|---|---|---|---|---|---|
-| cad | still | 4.55 | 4.56 | +0% | 3.42 | 3.56 | +4% | 4.2%, 6.7% |
-| cad | orbit | 5.13 | 4.96 | -3% | 3.45 | 3.50 | +2% | 0.8%, 3.1% |
-| many | still | 5.08 | 7.02 | +38% | 2.98 | 4.12 | +38% | 4.6%, 4.6% |
-| many | orbit | 5.72 | 7.97 | +39% | 3.02 | 4.44 | +47% | 3.5%, 13.3% |
-| cad-close | still | 11.62 | 14.25 | +23% | 8.36 | 8.23 | -2% | 5.3%, 3.4% |
-| cad-close | orbit | 13.31 | 15.93 | +20% | 8.33 | 8.38 | +1% | 2.0%, 2.5% |
-| dense | still | 7.43 | 9.10 | +22% | 5.61 | 5.44 | -3% | 0.7%, 2.5% |
-| dense | orbit | 9.54 | 12.13 | +27% | 5.85 | 5.82 | -1% | 1.3%, 1.4% |
-| terrain | still | 8.00 | 9.52 | +19% | 5.89 | 5.83 | -1% | 2.2%, 2.0% |
-| terrain | orbit | 8.90 | 10.79 | +21% | 5.88 | 6.10 | +4% | 5.2%, 5.5% |
+| Scene | Camera | Raw, runs 1, 2, 3 | Largest gap | Best estimate, runs 1, 2, 3 | Largest gap | Basis, runs 1, 2, 3 |
+|---|---|---|---|---|---|---|
+| cad | still | 3.75, 3.68, 3.69 | 1.9% | 3.54, 3.52, 3.58 | 1.7% | scaled, scaled, full speed 4 of 9 |
+| cad | orbit | 4.54, 3.87, 4.18 | 17.2% | 3.39, 3.48, 3.43 | 2.7% | scaled, scaled, scaled |
+| many | still | 3.38, 3.38, 3.37 | 0.3% | 3.37, 3.38, 3.36 | 0.6% | full speed 4 of 8, full speed 6 of 7, full speed 5 of 10 |
+| many | orbit | 3.61, 3.34, 3.53 | 8.2% | 3.25, 3.19, 3.23 | 1.8% | scaled, scaled, scaled |
+| cad-close | still | 8.98, 8.72, 8.75 | 2.9% | 8.52, 8.44, 8.55 | 1.4% | scaled, full speed 3 of 6, full speed 4 of 8 |
+| cad-close | orbit | 9.92, 9.41, 9.42 | 5.4% | 8.49, 8.57, 8.50 | 0.9% | scaled, scaled, scaled |
+| dense | still | 6.45, 6.21, 6.19 | 4.1% | 5.90, 5.83, 5.93 | 1.6% | scaled, scaled, scaled |
+| dense | orbit | 7.42, 6.82, 6.81 | 8.9% | 5.86, 6.02, 5.97 | 2.7% | scaled, scaled, scaled |
+| terrain | still | 7.16, 6.69, 6.82 | 6.9% | 6.05, 6.10, 6.10 | 0.8% | scaled, scaled, scaled |
+| terrain | orbit | 7.78, 7.07, 7.42 | 10.1% | 6.01, 5.84, 5.93 | 3.0% | scaled, scaled, scaled |
 
-The speed check read 11.9 ms in run 1 and 13.2 in run 2, so the second ran 11% slower, and raw GPU
-time differs by more than 5% in 8 of the 10 rows. **The aim was two runs of one build within 5% of
-each other on raw GPU time, and that was not reached**: the machine's speed moved between the runs,
-and nothing in the plan can hold a fanless Mac's clock still. **Scaled to the same speed, the eight
-rows other than `many` agree within 4.1% (five of them within 2%).** `many` does not: it is the
-CPU-bound scene, and run 2's CPU was slower for it (see below). The scaling is an estimate, and its
-check is what makes the pair agree, so compare scaled figures only between logs that name the same
-speed check.
+**Two runs of one build do not agree within 5% on raw GPU time here, and agree within 3.0% on the
+best estimate, in every scene, still and orbiting, in all three pairs.** The raw times differ by
+up to 17.2% (`cad` orbiting) and by more than 5% in 6 of the 10 rows. The speed check read 8.8, 8.3
+and 8.2 ms (medians) in the three runs, so the runs were at slightly different speeds, and within a
+run it ran from 7.8 ms to 13 to 16 ms as the machine heated. The earlier pairs on this machine,
+taken before the orbit was fixed to 60 frames and without waiting for "nominal", agreed on the
+scaled time within 4.1% in eight of ten rows (mains, load up to 34; `many` differed by 38 to 47%)
+and within 9.3% in all ten (battery, one run starting hot, in
+`results/mac-baseline-battery-cool.log.gz` and `-hot`); the orbiting rows were the worst in both.
+A change a build makes to the GPU time has to be larger than about 3% on the best estimate to be
+told from the machine on this Mac, and larger where a row's noise column reads more.
 
-An earlier pair, on battery, the second run starting hot, is in
-`results/mac-baseline-battery-cool.log.gz` and `-hot` (the same frame code, commit `4a78cf3`): raw
-GPU time differed by 47 to 128% and scaled time by 0.6 to 9.3%.
+**CPU.** Instructions per frame, in millions (the figure to trust), the CPU encode time (the
+machine's clock moves it) and the frame interval, for the three runs.
 
-**CPU.** Instructions per frame, in millions, and encode time for comparison.
+| Scene | Camera | Instructions M, runs 1, 2, 3 | Largest gap | CPU encode ms, runs 1, 2, 3 | Largest gap | Frame interval ms, runs 1, 2, 3 |
+|---|---|---|---|---|---|---|
+| cad | still | 10.6, 10.7, 10.6 | 0.3% | 2.53, 2.52, 2.48 | 2% | 3.75, 3.68, 3.69 |
+| cad | orbit | 10.6, 10.6, 10.6 | 0.2% | 2.19, 2.55, 2.59 | 18% | 4.53, 3.87, 4.17 |
+| many | still | 87.7, 87.7, 87.7 | 0.0% | 4.66, 4.57, 4.63 | 2% | 4.74, 4.63, 4.66 |
+| many | orbit | 87.7, 87.7, 87.7 | 0.0% | 4.84, 4.64, 4.64 | 4% | 4.89, 4.68, 4.83 |
+| cad-close | still | 8.8, 8.8, 8.8 | 0.0% | 2.94, 2.85, 2.92 | 3% | 8.98, 8.72, 8.75 |
+| cad-close | orbit | 9.0, 9.0, 9.0 | 0.0% | 2.98, 3.00, 2.98 | 1% | 9.93, 9.42, 9.43 |
+| dense | still | 1.7, 1.6, 1.7 | 0.4% | 0.68, 0.65, 0.67 | 6% | 6.43, 6.19, 6.17 |
+| dense | orbit | 1.6, 1.6, 1.6 | 0.2% | 0.64, 0.60, 0.67 | 12% | 7.39, 6.80, 6.79 |
+| terrain | still | 10.1, 10.1, 10.1 | 0.1% | 2.29, 2.06, 2.32 | 13% | 7.16, 6.69, 6.82 |
+| terrain | orbit | 10.1, 10.1, 10.1 | 0.0% | 1.90, 2.31, 2.32 | 22% | 7.78, 7.07, 7.42 |
 
-| Scene | Camera | Instructions M, run 1 | run 2 | Change | CPU encode ms, run 1 | run 2 | Frame interval ms, run 1 | run 2 |
-|---|---|---|---|---|---|---|---|---|
-| cad | still | 10.7 | 10.7 | +1% | 1.55 | 1.56 | 4.55 | 5.12 |
-| cad | orbit | 10.7 | 10.9 | +1% | 2.06 | 2.03 | 5.15 | 6.82 |
-| many | still | 88.0 | 87.9 | -0% | 7.70 | 11.89 | 7.87 | 13.36 |
-| many | orbit | 88.0 | 87.8 | -0% | 8.28 | 13.91 | 8.50 | 16.33 |
-| cad-close | still | 8.9 | 8.9 | -0% | 1.49 | 2.21 | 11.66 | 14.28 |
-| cad-close | orbit | 9.0 | 9.0 | +0% | 1.81 | 2.08 | 13.62 | 16.41 |
-| dense | still | 1.7 | 1.7 | +2% | 0.52 | 0.64 | 7.40 | 9.07 |
-| dense | orbit | 1.7 | 1.7 | -0% | 0.53 | 0.61 | 9.51 | 12.08 |
-| terrain | still | 10.1 | 10.1 | +0% | 1.30 | 1.56 | 8.00 | 9.52 |
-| terrain | orbit | 10.1 | 10.1 | -0% | 1.38 | 1.69 | 8.90 | 11.02 |
+`many` is limited by its CPU: its frame interval (4.7 ms still) follows its CPU encode time
+(4.6 ms), and its GPU time (3.4 ms) is what the GPU did in that time.
 
-CPU encode time in run 2 was 15 to 68% longer than in run 1 in 8 of the 10 rows, where the
-instructions were the same to 2%: that is the machine, not the build. `many` is limited by its CPU,
-so its frame interval, 7.9 and 13.4 ms standing, follows its CPU encode time (7.7 and 11.9 ms) and
-not its GPU time.
+**Where the GPU time goes**, camera orbiting. Exclusive ms per pass for each run, and its share of
+the frame in run 1. The shares hold when the machine's speed changes (the ms do not). `main` is 61
+to 68% of every scene; the two SSAO passes are 28% of `cad-close`, 23 to 26% of `cad` and `many` and
+17% of `dense` and `terrain`; and `dense` spends 16% on its shadow map and depth prepass
+together, against 7 to 11% in `cad`, `many` and `terrain` and 3% in `cad-close`. For `many` the
+prepass reads near zero in two runs, because the CPU keeps the GPU waiting and its work is hidden
+in time the passes before it already cover.
 
-**Where the GPU time goes**, camera orbiting. Exclusive ms per pass and its share of the frame. The
-shares hold when the machine's speed changes (the ms do not). `main` is 62 to 69% of every scene;
-the two SSAO passes are 30% of `cad-close`, 23 to 25% of `cad` and `many` and 16 to 17% of `dense` and
-`terrain`; and `dense` spends 15% on its shadow map and depth prepass together, against 3 to 10% in the
-other scenes.
-
-| Scene | Pass | Run 1, ms | Share | Run 2, ms | Share |
+| Scene | Pass | Run 1 ms | Run 2 ms | Run 3 ms | Share, run 1 |
 |---|---|---|---|---|---|
-| cad | shadow map | 0.16 | 3% | 0.16 | 3% |
-| cad | main | 3.20 | 63% | 3.28 | 65% |
-| cad | depth prepass | 0.20 | 4% | 0.17 | 3% |
-| cad | ssao | 0.59 | 12% | 0.58 | 12% |
-| cad | ssao blur | 0.57 | 11% | 0.57 | 11% |
-| cad | composite | 0.30 | 6% | 0.30 | 6% |
-| cad | sum of the passes | 5.09 | | 5.07 | |
-| cad | command buffers busy | 5.16 | | 5.07 | |
-| many | shadow map | 0.23 | 4% | 0.22 | 4% |
-| many | main | 3.70 | 62% | 3.47 | 62% |
-| many | depth prepass | 0.18 | 3% | 0.16 | 3% |
-| many | ssao | 0.79 | 13% | 0.73 | 13% |
-| many | ssao blur | 0.74 | 12% | 0.71 | 13% |
-| many | composite | 0.37 | 6% | 0.35 | 6% |
-| many | sum of the passes | 5.93 | | 5.61 | |
-| many | command buffers busy | 5.85 | | 5.61 | |
-| cad-close | shadow map | 0.18 | 1% | 0.21 | 1% |
-| cad-close | main | 8.02 | 62% | 10.63 | 63% |
-| cad-close | depth prepass | 0.25 | 2% | 0.32 | 2% |
-| cad-close | ssao | 2.08 | 16% | 2.70 | 16% |
-| cad-close | ssao blur | 1.88 | 14% | 2.14 | 13% |
-| cad-close | composite | 0.77 | 6% | 0.87 | 5% |
-| cad-close | sum of the passes | 13.04 | | 16.85 | |
-| cad-close | command buffers busy | 13.21 | | 16.66 | |
-| dense | shadow map | 0.62 | 6% | 0.80 | 7% |
-| dense | main | 6.22 | 64% | 7.93 | 66% |
-| dense | depth prepass | 0.92 | 9% | 0.95 | 8% |
-| dense | ssao | 0.81 | 8% | 0.99 | 8% |
-| dense | ssao blur | 0.80 | 8% | 0.90 | 8% |
-| dense | composite | 0.36 | 4% | 0.45 | 4% |
-| dense | sum of the passes | 9.76 | | 12.04 | |
-| dense | command buffers busy | 9.89 | | 11.97 | |
-| terrain | shadow map | 0.40 | 4% | 0.48 | 4% |
-| terrain | main | 6.11 | 69% | 7.33 | 67% |
-| terrain | depth prepass | 0.51 | 6% | 0.60 | 6% |
-| terrain | ssao | 0.80 | 9% | 0.93 | 9% |
-| terrain | ssao blur | 0.72 | 8% | 0.81 | 7% |
-| terrain | composite | 0.37 | 4% | 0.41 | 4% |
-| terrain | sum of the passes | 8.92 | | 10.89 | |
-| terrain | command buffers busy | 8.88 | | 10.81 | |
+| cad | shadow map | 0.15 | 0.14 | 0.14 | 3% |
+| cad | main | 2.97 | 2.67 | 2.69 | 64% |
+| cad | depth prepass | 0.16 | 0.15 | 0.15 | 4% |
+| cad | ssao | 0.55 | 0.50 | 0.51 | 12% |
+| cad | ssao blur | 0.52 | 0.49 | 0.49 | 11% |
+| cad | composite | 0.27 | 0.25 | 0.25 | 6% |
+| cad | sum of the passes | 4.63 | 4.20 | 4.25 | |
+| cad | command buffers busy | 4.61 | 4.19 | 4.22 | |
+| many | shadow map | 0.17 | 0.16 | 0.17 | 4% |
+| many | main | 2.44 | 2.18 | 2.31 | 61% |
+| many | depth prepass | 0.12 | 0.00 | 0.05 | 3% |
+| many | ssao | 0.51 | 0.46 | 0.48 | 13% |
+| many | ssao blur | 0.51 | 0.47 | 0.49 | 13% |
+| many | composite | 0.25 | 0.24 | 0.24 | 6% |
+| many | sum of the passes | 3.97 | 3.60 | 3.72 | |
+| many | command buffers busy | 3.97 | 3.60 | 3.74 | |
+| cad-close | shadow map | 0.14 | 0.13 | 0.13 | 1% |
+| cad-close | main | 7.00 | 6.05 | 6.10 | 62% |
+| cad-close | depth prepass | 0.20 | 0.18 | 0.18 | 2% |
+| cad-close | ssao | 1.73 | 1.51 | 1.52 | 15% |
+| cad-close | ssao blur | 1.50 | 1.32 | 1.33 | 13% |
+| cad-close | composite | 0.62 | 0.55 | 0.55 | 6% |
+| cad-close | sum of the passes | 11.22 | 9.77 | 9.83 | |
+| cad-close | command buffers busy | 11.18 | 9.69 | 9.77 | |
+| dense | shadow map | 0.53 | 0.46 | 0.47 | 7% |
+| dense | main | 5.03 | 4.32 | 4.35 | 63% |
+| dense | depth prepass | 0.73 | 0.72 | 0.72 | 9% |
+| dense | ssao | 0.68 | 0.61 | 0.62 | 9% |
+| dense | ssao blur | 0.68 | 0.62 | 0.62 | 8% |
+| dense | composite | 0.32 | 0.28 | 0.30 | 4% |
+| dense | sum of the passes | 7.97 | 7.00 | 7.06 | |
+| dense | command buffers busy | 7.95 | 7.00 | 7.07 | |
+| terrain | shadow map | 0.37 | 0.34 | 0.35 | 5% |
+| terrain | main | 5.67 | 5.05 | 5.20 | 68% |
+| terrain | depth prepass | 0.46 | 0.43 | 0.43 | 6% |
+| terrain | ssao | 0.77 | 0.69 | 0.71 | 9% |
+| terrain | ssao blur | 0.67 | 0.60 | 0.63 | 8% |
+| terrain | composite | 0.33 | 0.30 | 0.31 | 4% |
+| terrain | sum of the passes | 8.29 | 7.39 | 7.65 | |
+| terrain | command buffers busy | 8.29 | 7.37 | 7.64 | |
 
-**One-off costs** (the runs' own, no scaling):
+**One-off costs.** The runs' own figures, with no scaling.
 
-| What | Run 1 | Run 2 |
-|---|---|---|
-| Smooth normals alone, 1,000,000 triangles | 1,309 ms | 1,109 ms |
-| the same, instructions | 12,845 M | 12,836 M |
-| First frame of the 1,000,000-triangle body, stall without smoothing | 5.0 ms | 4.1 ms |
-| the same with smoothing | 1,140 ms | 2,258 ms |
-| First frame of the 1,000 bodies (38,000 triangles), stall without smoothing | 12.5 ms | 23.5 ms |
-| the same with smoothing | 56.5 ms | 105.6 ms |
-| Metal memory the scene adds: `cad`, `cad-close`, `many`, `dense`, `terrain` | 4.3, 4.3, 6.8, 26.0, 46.4 MB | the same |
-| Metal memory of a renderer with no body, at this drawable size | 233.5 MB | 233.5 MB |
-| Still view, process with no view: main thread CPU, instructions | 3.7 ms/s, 22.3 M/s | 5.9 ms/s, 21.2 M/s |
-| Still view, 120 bodies: main thread CPU, instructions, draw calls | 1.5 ms/s, 18.4 M/s, 60/s | 2.9 ms/s, 18.6 M/s, 60/s |
-| Still view, 1,000 bodies: main thread CPU, instructions, draw calls | 2.8 ms/s, 35.5 M/s, 60/s | 8.6 ms/s, 35.7 M/s, 60/s |
-| `Heightfield.replace`, 200 regions of 130 x 120, with attributes | 13.4 ms | 10.6 ms |
-| the same, instructions | 87.5 M | 87.4 M |
-| the same, heights only | 13.4 ms | 11.3 ms |
-| `Heightfield.replace`, one region of 16 x 16 | 1.1 us | 0.9 us |
+| What | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Smooth normals alone, 1,000,000 triangles | 812 ms | 804 ms | 813 ms |
+| the same, instructions | 12,832 M | 12,830 M | 12,833 M |
+| First frame of the 1,000,000-triangle body, stall without smoothing | 3.4 ms | 3.4 ms | 3.6 ms |
+| the same with smoothing | 791 ms | 794 ms | 801 ms |
+| First frame of the 1,000 bodies (38,000 triangles), stall without smoothing | 9.5 ms | 8.8 ms | 9.0 ms |
+| the same with smoothing | 36.4 ms | 36.2 ms | 36.5 ms |
+| Metal memory the scene adds: `cad`, `cad-close`, `many`, `dense`, `terrain` | 4.3, 4.3, 6.8, 26.0, 46.4 MB | the same | the same |
+| Still view, 120 bodies: instructions, draw calls | 18.5 M/s, 60/s | 18.5 M/s, 60/s | 18.5 M/s, 60/s |
+| Still view, 120 bodies: main thread CPU | 3.0 ms/s | 2.7 ms/s | 2.7 ms/s |
+| Still view, 1,000 bodies: instructions, draw calls | 35.7 M/s, 60/s | 35.9 M/s, 60/s | 35.7 M/s, 60/s |
+| Still view, 1,000 bodies: main thread CPU | 8.1 ms/s | 8.3 ms/s | 8.0 ms/s |
+| Process with no view: instructions | 21.9 M/s | 22.1 M/s | 22.0 M/s |
+| `Heightfield.replace`, 200 regions of 130 x 120 in 2048 x 2048, with attributes | 10.5 ms | 10.4 ms | 10.3 ms |
+| the same, instructions | 87.3 M | 87.3 M | 87.3 M |
+| the same, heights only | 10.4 ms | 10.3 ms | 10.3 ms |
+| `Heightfield.replace`, one region of 16 x 16 | 0.90 us | 0.84 us | 0.85 us |
 
-Memory is the same in every round, with one exception: the record of round 1 `cad` `base-again` in
-both logs reads 111.6 MB, because the scene before it was still being freed when its starting
-figure was taken. The table takes medians, so it is not in them, and the plan now waits for the
-figure to settle before taking it and drops a reading that fell.
+A still view calls `draw(in:)` 60 times a second here and draws no frame. Its instructions are
+those of the process with no view (the control reads 22 M a second, a little above the 120-body
+view's 18.5 M: it is a noisy floor, and its main thread time, 7 to 10 ms a second, is above the
+view's, so read instructions). 1,000 bodies add about 17 M instructions a second over 120, or
+0.28 M for each of those calls. The one-off times repeat within 2% on a quiet machine; in the earlier
+pair they differed by 15 to 100% under a load average of 8 to 34, with the same instruction counts.
 
-Times follow the clock, so read the instruction counts where there are any: smoothing and
-`replace` agree between the runs to 0.2%, while their times differ by 15 to 20%. The stall of the
-first frame with smoothing was 1,140 ms in run 1 and 2,258 ms in run 2, against 1,309 and 1,109 ms
-for the smoothing alone: the second is the machine being busy (the load average was 8.6 on that
-record and 25.7 when the run ended), not the code. Each is the median of three. A still view calls
-`draw(in:)` 60 times a second here and draws no frame. At 120 bodies its main-thread CPU is no more
-than that of a process with no view, so what it costs does not show in time, and its instructions
-are no higher than the bare process's (which is itself noisy, 20 to 22 M a second). 1,000 bodies add
-about 17 M instructions a second over 120, or 0.28 M for each of those calls.
+**What the blank-scene memory is.** `blank scene` is the Metal memory of a renderer after three
+frames with no body, at the size of the screen, taken as the `currentAllocatedSize` of the device
+before and after: 233.5 MB here. It is not the cost of a live view. It holds the harness's own
+off-screen targets (4x multisample colour, depth and stencil, and a resolve texture; 159.5 MB here,
+logged as `targetsMB`) and the renderer's own textures, and, where there is a window (on a device;
+`hasView` is 1), the live view's own multisample targets and drawables as well, since the view has
+drawn a frame or more before the plan pauses it. So on a device the figure counts two sets of
+targets, and a live view with no bodies is about that figure less `targetsMB`. On the Mac run
+headless the harness's targets stand in for the view's and the figure is a fair guess at a view's.
+The 323 MB read on an iPhone 15 Pro at 1179 x 2556 is about what that gives (two sets of targets
+of about 115 MB each at that size, about 34 MB of drawables and the Mac's 74 MB of renderer
+textures make about 340 MB), but it was read before `targetsMB` and `hasView` were logged, so
+that is a sum of sizes, not a measurement; the next device run logs both. The scene figures (`cad`,
+`dense`, ...) are differences from this figure, so they do not depend on it.
 
-**Against the figures quoted in [#333](https://github.com/SecondMouseAU/OCCTSwiftViewport/issues/333).**
-Nothing contradicts them, and the baseline puts each at a point in a range the machine sets. In the
-cool run on battery (speed check 7.8 ms) the orbiting GPU times were `cad` 3.6 (quoted 3.6),
-`cad-close` 9.4 (about 8.7), `many` 4.1 (4.0), `terrain` 6.7 (6.2) and `dense` 6.7 (quoted 9.9). `dense`
-alone is not reproduced when the machine is cool; it read 9.5 and 12.1 ms in the two runs above, whose
-speed checks were 50 to 70% slower, and 15.4 in the hot run. Smoothing 1,000,000 triangles took 823 ms
-cool (quoted 773) and 1,109 to 1,360 ms warm, and `Heightfield.replace` took 10.3 ms cool and 15.7 ms
-hot, so the 16 to 20 ms quoted for it is a warm-machine figure, and against the 2.4 to 4.9 ms quoted
-for before #298 the slowdown is about two to four times at the machine's best. A still window of 3
-bodies (2.5 to 4.4 ms a second quoted) was not measured; 120 bodies read 0.8 to 2.9 ms a second on
-the main thread. The quoted 48 MB for 1,000,000 triangles and 100,000 edge segments is near the sum
-of 26.0 MB for the 1,080,000 triangles here (no edges) and 26.4 MB for 100,000 segments at the 264
-bytes each that `FrameCostTests` pins, about 52 MB.
+**Against the figures quoted in [#333](https://github.com/SecondMouseAU/OCCTSwiftViewport/issues/333)**
+(best estimate, orbiting; quoted in brackets): `cad` 3.4 (3.6), `cad-close` 8.5 (8.7), `many` 3.2
+(4.0), `terrain` 5.9 (6.2), `dense` 6.0 (9.9). Most agree, and `dense` does not: 1,080,000 triangles
+in 12 bodies cost 6 ms at the machine's best speed here (the raw time was 6.8 to 7.4 ms in these
+runs and 9.5 to 15 ms in the earlier hot ones), not 9.9. The quoted figure may be from
+another machine or a different scene; the baseline does not say. Smoothing 1,000,000 triangles took
+804 to 813 ms (773 quoted) and `Heightfield.replace` took 10.3 to 10.5 ms, so the 16 to 20 ms
+quoted for it is a loaded-machine figure, and against the 2.4 to 4.9 ms quoted for before #298 the
+slowdown is about two to four times. A still window of 3 bodies (2.5 to 4.4 ms a second quoted) was
+not measured; 120 bodies read 2.7 to 3.0 ms a second on the main thread and 1,000 bodies 8 ms. The
+quoted 48 MB for 1,000,000 triangles and 100,000 edge segments is near the sum of 26.0 MB for the
+1,080,000 triangles here (no edges) and 26.4 MB for 100,000 segments at the 264 bytes each that
+`FrameCostTests` pins, about 52 MB. The CPU encode time of `cad` was 2.2 to 2.6 ms here (1.9
+quoted) for 10.6 M instructions: CPU time follows the clock, and instructions do not.
 
 ### Running it
 
@@ -667,9 +707,11 @@ cd Examples/PowerBench/scripts
 python3 summarize.py ../../../build/powerbench-results/mac-<stamp>.log
 ```
 
-Check `uptime` first and let the machine rest for ten minutes after other heavy work: a fanless Mac's
-GPU clock drops as it heats, and `run-mac.sh` waits only for a running test suite. Every line of the log
-carries the load average and the thermal state, and `summarize.py` warns when the load was high.
+Check `uptime` first, start when the thermal state is "nominal" and the one-minute load average is
+below about 4, and let the machine rest for a minute or two after a run: a fanless Mac's GPU clock
+drops as it heats, and `run-mac.sh` waits only for a running test suite. Every line of the log
+carries the load average (on a Mac) and the thermal state, and `summarize.py` warns when the load
+was high. The three runs above were taken that way.
 `--rounds N` changes the three rounds, `--seconds S` the burst length (a burst is a fifth of it,
 and at least 0.4 s; the default is 2), `--levers no-shadows,no-ssao` adds those variants of each scene
 (the levers of [Method](#method)), and `--mesh model.stl` adds a scene from a binary or ASCII STL (the
@@ -679,7 +721,7 @@ file is read where it is, and only its triangle count goes into the log, not its
 On a device:
 
 ```bash
-./run-device.sh "<device name>" baseline         # about 5 to 7 minutes (not yet timed on a device)
+./run-device.sh "<device name>" baseline         # about 4 minutes on an iPhone 15 Pro; an iPad is not timed yet
 ```
 
 Unlock the device first and leave the app in front (it keeps the screen awake). Start it cool: not
@@ -690,7 +732,10 @@ the one-off costs after the first round, so a stop leaves the most useful result
 measuring when the system reports "serious" or "critical", and writes a record saying so; the script
 sees that word on any line, stops the app and exits 3, and the log up to that point is kept. Take
 the rest later, from a cool device. `--mesh` is for the Mac; on a device the file would have to be
-in the app's Documents folder, which the script does not do.
+in the app's Documents folder, which the script does not do. The script writes everything the tool
+prints to a `.console` file next to the log and keeps in the `.log` only the app's own `PB-` lines
+and lines that look like a real error without a path, since the console output can carry a line from
+a shell start-up file with a home directory in it: share the `.log`, not the `.console`.
 
 To compare two builds, take a baseline of each on the same machine, in the same state, and give both
 logs to the summariser, before first:
@@ -712,9 +757,11 @@ Read it like this:
 
 - For the CPU, read the instructions. CPU encode ms is for the picture of what the main thread did,
   not for judging a change.
-- For the GPU, read the figures scaled to the same GPU speed, and the speed check line above them:
-  when it differs by more than 3% between the logs, the raw times are not like for like. A change
-  inside the noise is not shown to be a change. Leave `many` to the instructions.
+- For the GPU, read the best estimate and its basis column, and the speed check line above the
+  tables: when the checks differ by more than 3% between the logs, the raw times are not like for
+  like. A change inside the noise, and in any case inside about 3% on this Mac, is not shown to be a
+  change. A scene the CPU limits (`many`: its frame interval is longer than its GPU time) is better
+  read from its instructions.
 - A fanless machine gets slower during a run (the "round by round" table). `--rounds 0,1` keeps
   only the first rounds of each log when the third read slow in one run and not the other.
 - The per-pass table says where a GPU change went: compare exclusive ms, which add up.
@@ -804,11 +851,10 @@ python3 scripts/summarize.py results/ipad-saturated-lpm-off.log.gz --rounds 1,2
 
 ## Not measured
 
-- **The baseline on an iPhone or an iPad.** Not run: no device figures, no timing of the plan on a
-  device, and it is not known whether those GPUs can time render passes at stage boundaries (the
-  plan says so in its log when they cannot) or whether the system gives a process its instruction
-  count there (the plan says so too). The baseline's Mac runs are off screen with a timer, not a live
-  `MetalViewportView` on its display link.
+- **The baseline's device tables.** One iPhone 15 Pro run exists (about 4 minutes; per-pass times and
+  instruction counts both worked) and is not in the tables; no iPad has run the plan, so its time is
+  not known and neither is whether its GPU takes the pass samples. The baseline's Mac runs are off
+  screen with a timer, not a live `MetalViewportView` on its display link.
 - **Mac baseline at other settings**: Low Power Mode, battery against mains in a pair, or another
   Mac. Two runs on battery are in `results/` as evidence of the heat effect only.
 - **Mac on screen, and Mac Low Power Mode.** The screen was locked for the off-screen runs. With it
