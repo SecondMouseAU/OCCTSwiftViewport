@@ -1,10 +1,13 @@
 #!/bin/bash
 # Build PowerBench for iOS (Release), install it on a device and run a plan.
 #
-#   run-device.sh <device name or identifier> [full|idle] [rounds] [extra PowerBench args]
+#   run-device.sh <device name or identifier> [full|idle|baseline] [rounds] [extra PowerBench args]
 #
 # `xcrun devicectl list devices` names the devices. Unlock the device first and leave the app in
 # front; it keeps the screen awake itself. The full plan takes about 30 minutes, idle about 5.
+# The baseline plan (frame cost, per-pass GPU time, load times, memory; docs/reference/Power.md)
+# takes about 5 minutes, in short bursts with rests between them. Start it with the device cool
+# and on its charger or off it as you mean to compare, and compare only runs taken the same way.
 # For a Low Power Mode pass switch it on in Control Centre, then run again; every result line
 # records whether it was on, and the thermal state.
 #
@@ -29,26 +32,29 @@ xcodegen --quiet --spec project-powerbench.yml
 xcodebuild -project PowerBench.xcodeproj -scheme PowerBench_iOS -configuration Release \
     -destination "generic/platform=iOS" -derivedDataPath build/powerbench-ios \
     -allowProvisioningUpdates ENABLE_TESTABILITY=YES build -quiet
+build_info=(--commit "$(git rev-parse --short HEAD)")
+if ! git diff --quiet HEAD; then build_info+=(--dirty); fi
 xcrun devicectl device install app --device "$device" \
     build/powerbench-ios/Build/Products/Release-iphoneos/PowerBench.app >/dev/null
 log="$out/device-$plan-$(date +%Y%m%d-%H%M%S).log"
 : >"$log"
 echo "running the $plan plan; follow it with: tail -f $log" >&2
 xcrun devicectl device process launch --device "$device" --console --terminate-existing \
-    com.occtswift.powerbench -- --plan "$plan" --rounds "$rounds" "$@" >"$log" 2>&1 &
+    com.occtswift.powerbench -- --plan "$plan" --rounds "$rounds" "${build_info[@]}" "$@" \
+    >"$log" 2>&1 &
 launch=$!
 # devicectl forwards a catchable signal to the app, so killing it ends the run on the device.
 # A background job does not get Ctrl-C by itself, hence the traps.
 trap 'kill "$launch" 2>/dev/null || true' EXIT
 trap 'exit 130' INT TERM
-hot='^PB-(ENV|RESULT) .*"thermal":"(serious|critical)"'
+hot='^PB-(ENV|RESULT|BASE) .*"thermal":"(serious|critical)"'
 while kill -0 "$launch" 2>/dev/null && ! grep -qE "$hot" "$log"; do
     sleep 2
 done
 if grep -qE "$hot" "$log" && ! grep -q "^PB-DONE" "$log"; then
     kill "$launch" 2>/dev/null || true
     wait "$launch" 2>/dev/null || true
-    results=$(grep -c "^PB-RESULT" "$log" || true)
+    results=$(grep -cE "^PB-(RESULT|BASE)" "$log" || true)
     echo "stopped for heat after $results results; let the device cool; see $log" >&2
     exit 3
 fi

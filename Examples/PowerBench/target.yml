@@ -13,6 +13,8 @@ targets:
           - Info.plist
           - scripts
           - results
+      # The probe the library's own tests use too, so the two count the same way.
+      - path: Tests/OCCTSwiftViewportTests/MetalFrameProbe.swift
     dependencies:
       - package: OCCTSwiftViewport
     settings:

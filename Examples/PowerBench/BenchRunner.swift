@@ -19,7 +19,7 @@ struct BenchOptions {
     var plan = "full"
     var rounds = 3
     var seconds = 3.0
-    var scenes = BenchScene.allCases
+    var scenes = BenchScene.power
     var modes: [MeasurementMode] = [.live, .saturated]
     var captures = true
     /// Only levers with these names, or all when empty.
@@ -29,8 +29,17 @@ struct BenchOptions {
     var size = CGSize(width: 2560, height: 1600)
     /// Window size in points for on-screen runs on macOS.
     var window = CGSize(width: 1280, height: 800)
+    /// A mesh file to measure as one more scene (`baseline` plan).
+    var meshPath: String?
+    /// The commit the build is of, which the run scripts pass in.
+    var commit: String?
+    /// Whether the working tree had changes when the build was made.
+    var dirty = false
+    /// Seconds to rest between measurements, or the plan's own choice.
+    var pause: Double?
 
     init(arguments: [String] = CommandLine.arguments) {
+        var scenesGiven = false
         var iterator = arguments.dropFirst().makeIterator()
         while let argument = iterator.next() {
             switch argument {
@@ -38,6 +47,7 @@ struct BenchOptions {
             case "--rounds": rounds = iterator.next().flatMap(Int.init) ?? rounds
             case "--seconds": seconds = iterator.next().flatMap(Double.init) ?? seconds
             case "--scenes":
+                scenesGiven = true
                 scenes = (iterator.next() ?? "").split(separator: ",").compactMap {
                     BenchScene(rawValue: String($0))
                 }
@@ -51,8 +61,15 @@ struct BenchOptions {
             case "--out": output = iterator.next().map { URL(fileURLWithPath: $0) }
             case "--size": size = Self.dimensions(iterator.next()) ?? size
             case "--window": window = Self.dimensions(iterator.next()) ?? window
+            case "--mesh": meshPath = iterator.next()
+            case "--commit": commit = iterator.next()
+            case "--dirty": dirty = true
+            case "--pause": pause = iterator.next().flatMap(Double.init)
             default: break
             }
+        }
+        if !scenesGiven, plan == "baseline" {
+            scenes = BenchScene.baseline + (meshPath == nil ? [] : [.mesh])
         }
     }
 
@@ -118,10 +135,10 @@ final class BenchStage: ObservableObject {
 
 @MainActor
 final class BenchRunner {
-    private let stage: BenchStage?
-    private let options: BenchOptions
-    private let device: MTLDevice
-    private var order = 0
+    let stage: BenchStage?
+    let options: BenchOptions
+    let device: MTLDevice
+    var order = 0
     private var references: [BenchScene: Frame] = [:]
     private var log: FileHandle?
 
@@ -140,14 +157,14 @@ final class BenchRunner {
 
     // MARK: Output
 
-    private func emit(_ tag: String, _ line: String) {
+    func emit(_ tag: String, _ line: String) {
         let text = "PB-\(tag) \(line)\n"
         print(text, terminator: "")
         fflush(stdout)
         log?.write(Data(text.utf8))
     }
 
-    private func emit(_ tag: String, _ value: some Encodable) {
+    func emit(_ tag: String, _ value: some Encodable) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         if let data = try? encoder.encode(value) {
@@ -158,6 +175,10 @@ final class BenchRunner {
     // MARK: Run
 
     func run(screen: CGSize, maximumFPS: Int) async {
+        if options.plan == "baseline" {
+            await runBaseline(screen: screen, maximumFPS: maximumFPS)
+            return
+        }
         let state = MachineState.current()
         emit(
             "ENV",
@@ -188,7 +209,7 @@ final class BenchRunner {
         emit("DONE", "\(order) measurements")
     }
 
-    private func pause(_ seconds: Double) async {
+    func pause(_ seconds: Double) async {
         try? await Task.sleep(for: .seconds(seconds))
     }
 
@@ -204,28 +225,14 @@ final class BenchRunner {
         controller.debugDisableTessellation = lever.disableTessellation
         stage?.status = "\(order): round \(round) \(scene.rawValue) \(mode.rawValue) \(lever.name)"
 
-        var renderer: ViewportRenderer?
-        var view: MTKView?
-        if let stage, !lever.blank {
-            stage.content = BenchStage.Content(id: order, controller: controller, bodies: bodies)
-            for _ in 0..<50 where renderer == nil || view == nil {
-                await pause(0.1)
-                renderer = controller.attachedRenderer
-                view = Self.findMetalView()
-            }
-        } else if !lever.blank {
-            renderer = ViewportRenderer(controller: controller, bodies: .constant(bodies))
-        }
+        let attached = await attach(controller, bodies: bodies, blank: lever.blank)
+        let renderer = attached.renderer
+        let view = attached.view
         guard lever.blank || renderer != nil else {
             emit("NOTE", "no renderer for \(scene.rawValue) \(lever.name)")
             return
         }
-        var size = options.size
-        if let view {
-            // Let the drawable take the view's size before reading it.
-            await pause(0.3)
-            size = view.drawableSize
-        }
+        var size = attached.size
         if lever.renderScale != 1 {
             size = CGSize(
                 width: (size.width * lever.renderScale).rounded(),
@@ -294,6 +301,35 @@ final class BenchRunner {
         await pause(0.3)
     }
 
+    /// A renderer for `controller` and the size to draw it at.
+    ///
+    /// With a stage the controller is shown in the window's view, which gives the renderer its
+    /// real drawable size and the view that is paused afterwards; without one the renderer stands
+    /// alone and the size is `options.size`.
+    func attach(
+        _ controller: ViewportController, bodies: [ViewportBody], blank: Bool = false
+    ) async -> (renderer: ViewportRenderer?, view: MTKView?, size: CGSize) {
+        var renderer: ViewportRenderer?
+        var view: MTKView?
+        if let stage, !blank {
+            stage.content = BenchStage.Content(id: order, controller: controller, bodies: bodies)
+            for _ in 0..<50 where renderer == nil || view == nil {
+                await pause(0.1)
+                renderer = controller.attachedRenderer
+                view = Self.findMetalView()
+            }
+        } else if !blank {
+            renderer = ViewportRenderer(controller: controller, bodies: .constant(bodies))
+        }
+        var size = options.size
+        if let view {
+            // Let the drawable take the view's size before reading it.
+            await pause(0.3)
+            size = view.drawableSize
+        }
+        return (renderer, view, size)
+    }
+
     /// Records the machine and the GPU around `work`.
     private func window(
         _ result: inout BenchResult, renderer: ViewportRenderer?, work: () async -> Void
@@ -336,25 +372,15 @@ final class BenchRunner {
         if let a = before.gpuEnergyNJ, let b = after.gpuEnergyNJ {
             result.gpuMilliwatts = (b - a) / 1e6 / seconds
         }
-        if !after.gpuTimeByProcess.isEmpty {
-            let own = "pid \(ProcessInfo.processInfo.processIdentifier),"
-            var server = 0.0
-            var others = 0.0
-            for (name, time) in after.gpuTimeByProcess where !name.hasPrefix(own) {
-                // A client that closed in the window lowers its process's total: count nothing.
-                // One that appeared in it has done all its work inside the window.
-                let earlier = min(before.gpuTimeByProcess[name] ?? 0, time)
-                let delta = Double(time - earlier) / 1e6 / seconds
-                if name.contains("WindowServer") { server += delta } else { others += delta }
-            }
-            result.windowServerGPUMsPerSecond = server
-            result.otherGPUMsPerSecond = others
+        if let other = SystemSnapshot.otherGPUMsPerSecond(from: before, to: after) {
+            result.windowServerGPUMsPerSecond = other.server
+            result.otherGPUMsPerSecond = other.others
         }
     }
 
     // MARK: Off-screen driving
 
-    private func encode(_ renderer: ViewportRenderer, targets: HeadlessRenderTargets) {
+    func encode(_ renderer: ViewportRenderer, targets: HeadlessRenderTargets) {
         guard
             let pass = targets.makeMainPassDescriptor(
                 clearColor: MTLClearColor(red: 0.95, green: 0.95, blue: 0.95, alpha: 1)),
@@ -366,7 +392,7 @@ final class BenchRunner {
                 size: CGSize(width: targets.width, height: targets.height), presentable: nil))
     }
 
-    private func targets(_ renderer: ViewportRenderer, size: CGSize) -> HeadlessRenderTargets? {
+    func targets(_ renderer: ViewportRenderer, size: CGSize) -> HeadlessRenderTargets? {
         let targets = HeadlessRenderTargets(device: renderer.metalDevice)
         guard
             targets.ensure(
@@ -509,7 +535,7 @@ final class BenchRunner {
 
     // MARK: Platform
 
-    private var targetSize: CGSize {
+    var targetSize: CGSize {
         guard stage != nil else { return options.size }
         if let view = Self.findMetalView(), view.drawableSize.width > 0 { return view.drawableSize }
         #if os(macOS)
@@ -521,7 +547,7 @@ final class BenchRunner {
         #endif
     }
 
-    private static func isActive(_ hasWindow: Bool) -> Bool {
+    static func isActive(_ hasWindow: Bool) -> Bool {
         guard hasWindow else { return true }
         #if os(macOS)
             return NSApp.windows.contains { $0.occlusionState.contains(.visible) }
