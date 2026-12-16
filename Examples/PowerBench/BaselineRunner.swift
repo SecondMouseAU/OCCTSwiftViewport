@@ -260,7 +260,7 @@ extension BenchRunner {
     /// the frame probe where each frame begins.
     func runBurst(
         _ rig: BaselineRig, orbit: Bool, seconds: Double, minFrames: Int, record: Bool,
-        markFrames: Bool = false
+        markFrames: Bool = false, exactFrames: Int? = nil
     ) -> BaselineBurst {
         var burst = BaselineBurst()
         let queue = rig.renderer.renderCommandQueue
@@ -271,7 +271,11 @@ extension BenchRunner {
         burst.counted = RetiredCounters.read() != nil
         if record { GPUProbe.shared.start() }
         let began = CFAbsoluteTimeGetCurrent()
-        while burst.frames < minFrames || CFAbsoluteTimeGetCurrent() - began < seconds {
+        func more() -> Bool {
+            if let exactFrames { return burst.frames < exactFrames }
+            return burst.frames < minFrames || CFAbsoluteTimeGetCurrent() - began < seconds
+        }
+        while more() {
             if burst.frames >= 4000 { break }
             if inFlight == 3 {
                 guard done.wait(timeout: .now() + 5) == .success else {
@@ -344,8 +348,10 @@ extension BenchRunner {
             guard completed else { break }
             let speedBefore = speedCheck?.measure()
             let before = SystemSnapshot.take()
+            // An orbiting burst is one full turn, so every burst sees the same views.
             let burst = runBurst(
-                rig, orbit: orbiting, seconds: burstSeconds, minFrames: 24, record: true)
+                rig, orbit: orbiting, seconds: burstSeconds, minFrames: 24, record: true,
+                exactFrames: orbiting ? BaselineRig.orbitFrames : nil)
             let after = SystemSnapshot.take()
             let speedAfter = speedCheck?.measure()
             guard !burst.failed else {
@@ -498,9 +504,9 @@ extension BenchRunner {
             return
         }
         defer { probe.uninstall() }
-        let frames = 20
+        let frames = BaselineRig.orbitFrames
         guard
-            probe.begin(queue: rig.renderer.renderCommandQueue, timing: true, capacity: frames * 16)
+            probe.begin(queue: rig.renderer.renderCommandQueue, timing: true, capacity: frames * 8)
         else {
             _ = probe.end()
             emitNote("per-pass times left out: the sample buffer could not be made")
@@ -508,7 +514,8 @@ extension BenchRunner {
         }
         rig.rest()
         let burst = runBurst(
-            rig, orbit: true, seconds: 0, minFrames: frames, record: true, markFrames: true)
+            rig, orbit: true, seconds: 0, minFrames: frames, record: true, markFrames: true,
+            exactFrames: frames)
         let (_, timed) = probe.endTimed()
         guard !burst.failed else { return }
         // The first frames of a burst are the warmest; those with no timestamps are dropped.

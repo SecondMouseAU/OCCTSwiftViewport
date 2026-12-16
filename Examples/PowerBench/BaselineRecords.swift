@@ -78,12 +78,17 @@ final class BaselineRig {
         controller.cameraController.animateTo(camera, duration: 0)
     }
 
-    /// The camera turned round the scene's vertical axis by a number of steps.
+    /// Frames in one full turn of `orbit(frame:)`.
+    static let orbitFrames = 60
+
+    /// The camera turned round the scene's vertical axis: one full turn in `orbitFrames` frames.
     ///
-    /// The steps repeat every hundred frames, so bursts of different lengths see the same views.
+    /// A burst of exactly that many frames sees the same views whatever the speed of the machine.
+    /// (A burst of a set number of seconds does not: a slow GPU gets through fewer frames, and so
+    /// through fewer of the views, and the cost of a frame depends on the view.)
     func orbit(frame: Int) {
         var state = camera
-        let angle = 0.02 * Float(frame % 100)
+        let angle = 2 * Float.pi * Float(frame % Self.orbitFrames) / Float(Self.orbitFrames)
         state.rotation = simd_quatf(angle: angle, axis: SIMD3(0, 0, 1)) * camera.rotation
         controller.cameraController.animateTo(state, duration: 0)
     }
