@@ -119,10 +119,15 @@ func processFootprintMegabytes() -> Double {
     return status == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
 }
 
-/// The one-minute load average, or 0.
-func loadAverage() -> Double {
-    var loads = [Double](repeating: 0, count: 3)
-    return getloadavg(&loads, 3) > 0 ? loads[0] : 0
+/// The one-minute load average, or nil where it means nothing: on iOS the figure is not the
+/// device's load (it read 18.5 on an idle phone).
+func loadAverage() -> Double? {
+    #if os(iOS)
+        return nil
+    #else
+        var loads = [Double](repeating: 0, count: 3)
+        return getloadavg(&loads, 3) > 0 ? loads[0] : nil
+    #endif
 }
 
 /// Machine state that labels every result.

@@ -29,6 +29,18 @@ extension BenchRunner {
     static var speedCheckBuilt = false
     static var speedCheckShared: GPUSpeedCheck?
 
+    /// The fastest the speed check has read in this run, which a burst is judged against.
+    static var bestSpeedCheck: Double?
+    /// Bursts that may still be repeated in this run (see `measureRig`).
+    static var burstRetriesLeft = 0
+    /// A burst whose speed checks are both within 3% of the best counts as taken at full speed,
+    /// and `summarize.py` uses the same 3% to pick the bursts it reports from.
+    static let speedTolerance = 1.03
+    /// A burst that missed by more than this is on a machine that is hot, which a rest of a few
+    /// seconds does not cure, so it is not repeated.
+    static let speedRetryLimit = 1.15
+    static let burstRetries = 10
+
     /// The speed check of this device, built once.
     var speedCheck: GPUSpeedCheck? {
         if !Self.speedCheckBuilt {
@@ -68,6 +80,8 @@ extension BenchRunner {
             }
         }
         let scenes = options.scenes.filter { $0 != .mesh || !BenchScene.meshBodies.isEmpty }
+        Self.bestSpeedCheck = nil
+        Self.burstRetriesLeft = Self.burstRetries
         emit(
             "ENV",
             BenchEnvironment(
@@ -232,6 +246,15 @@ extension BenchRunner {
                 record.width = Int(attached.size.width)
                 record.height = Int(attached.size.height)
                 record.metrics["metalMB"] = megabytes
+                // What the harness's own off-screen targets hold (4x MSAA colour, depth and
+                // stencil, and the resolve texture, at the size of the screen). A live view has
+                // targets of its own of the same kind, made by the MTKView, and not these.
+                let held: [MTLTexture?] = [
+                    targets.colorTexture, targets.depthStencilTexture, targets.resolveTexture,
+                ]
+                record.metrics["targetsMB"] =
+                    Double(held.compactMap { $0?.allocatedSize }.reduce(0, +)) / 1_048_576
+                record.metrics["hasView"] = attached.view == nil ? 0 : 1
                 stamp(&record)
                 if megabytes != nil {
                     emit("BASE", record)
@@ -346,38 +369,61 @@ extension BenchRunner {
             rig.rest()
             if orbiting { completed = warmUp(rig, orbit: true, seconds: burstSeconds / 2) }
             guard completed else { break }
-            let speedBefore = speedCheck?.measure()
-            let before = SystemSnapshot.take()
-            // An orbiting burst is one full turn, so every burst sees the same views.
-            let burst = runBurst(
-                rig, orbit: orbiting, seconds: burstSeconds, minFrames: 24, record: true,
-                exactFrames: orbiting ? BaselineRig.orbitFrames : nil)
-            let after = SystemSnapshot.take()
-            let speedAfter = speedCheck?.measure()
-            guard !burst.failed else {
-                completed = false
-                break
-            }
-            var record = framesRecord(
-                burst, rig: rig, lever: lever, round: round, motion: motion, before: before,
-                after: after)
-            // The GPU's speed through the burst: the mean of a check just before and just after.
-            let speeds = [speedBefore, speedAfter].compactMap { $0 }
-            if !speeds.isEmpty {
-                record.metrics["speedMs"] = speeds.reduce(0, +) / Double(speeds.count)
-                record.metrics["speedBeforeMs"] = speedBefore
-                record.metrics["speedAfterMs"] = speedAfter
-            }
-            if motion == "still" {
-                if let megabytes {
-                    record.metrics["metalMB"] = megabytes
-                    if let blankMegabytes {
-                        record.metrics["sceneMB"] = max(0, megabytes - blankMegabytes)
-                    }
+            // A burst taken while the GPU was slower than it can run (a machine or a phone that
+            // has warmed up, a clock still rising) is taken again after a rest, a few times at
+            // most in all, so that most of the bursts a log holds are at full speed.
+            var attempt = 0
+            attempts: while true {
+                let speedBefore = speedCheck?.measure()
+                let before = SystemSnapshot.take()
+                // An orbiting burst is one full turn, so every burst sees the same views.
+                let burst = runBurst(
+                    rig, orbit: orbiting, seconds: burstSeconds, minFrames: 24, record: true,
+                    exactFrames: orbiting ? BaselineRig.orbitFrames : nil)
+                let after = SystemSnapshot.take()
+                let speedAfter = speedCheck?.measure()
+                guard !burst.failed else {
+                    completed = false
+                    break attempts
                 }
-                record.metrics["footprintMB"] = processFootprintMegabytes()
+                var record = framesRecord(
+                    burst, rig: rig, lever: lever, round: round, motion: motion, before: before,
+                    after: after)
+                // The GPU's speed through the burst: the mean of a check just before and just
+                // after.
+                let speeds = [speedBefore, speedAfter].compactMap { $0 }
+                if !speeds.isEmpty {
+                    record.metrics["speedMs"] = speeds.reduce(0, +) / Double(speeds.count)
+                    record.metrics["speedBeforeMs"] = speedBefore
+                    record.metrics["speedAfterMs"] = speedAfter
+                }
+                record.metrics["attempt"] = Double(attempt)
+                if motion == "still" {
+                    if let megabytes {
+                        record.metrics["metalMB"] = megabytes
+                        if let blankMegabytes {
+                            record.metrics["sceneMB"] = max(0, megabytes - blankMegabytes)
+                        }
+                    }
+                    record.metrics["footprintMB"] = processFootprintMegabytes()
+                }
+                emit("BASE", record)
+                for speed in speeds {
+                    Self.bestSpeedCheck = min(Self.bestSpeedCheck ?? speed, speed)
+                }
+                guard let best = Self.bestSpeedCheck, let worst = speeds.max(),
+                    worst > best * Self.speedTolerance, worst <= best * Self.speedRetryLimit,
+                    attempt < 2, Self.burstRetriesLeft > 0,
+                    !["serious", "critical"].contains(MachineState.current().thermal)
+                else { break attempts }
+                Self.burstRetriesLeft -= 1
+                attempt += 1
+                await pause((options.pause ?? (stage == nil ? 0.25 : 2.0)) * 3)
+                rig.rest()
+                completed = warmUp(rig, orbit: orbiting, seconds: burstSeconds / 2)
+                guard completed else { break attempts }
             }
-            emit("BASE", record)
+            guard completed else { break }
         }
         if completed { passRecords(rig, lever: lever, round: round) }
         if !completed {

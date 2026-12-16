@@ -84,7 +84,7 @@ struct RootView: View {
             Text(stage.status)
                 .font(.footnote)
                 .multilineTextAlignment(.center)
-            Button("Run baseline plan (about 5 to 7 minutes)") { start(plan: "baseline") }
+            Button("Run baseline plan (about 4 to 5 minutes)") { start(plan: "baseline") }
             Button("Run idle plan (about 4 minutes)") { start(plan: "idle") }
             // The full plan's flat-out part heats a device; only run-device.sh stops it.
             Button("Run full plan (about 30 minutes, heats the device)") { start(plan: "full") }

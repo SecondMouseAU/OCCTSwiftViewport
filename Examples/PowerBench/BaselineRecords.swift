@@ -32,7 +32,7 @@ struct BaselineRecord: Codable {
     var lowPowerMode = false
     var power = ""
     /// The one-minute load average of the machine when the record was taken.
-    var load = 0.0
+    var load: Double?
     /// GPU time other processes used in the window, per second (macOS).
     var otherGPUMsPerSecond: Double?
 }

@@ -138,6 +138,13 @@ SAME_AS_BASE = ("base", "base-again")
 # A change smaller than this many times the noise of either log is not called a change.
 NOISE_FACTOR = 2.0
 LOAD_WARNING = 6.0
+# A burst counts as taken at full GPU speed when the speed checks before and after it are both
+# within this fraction of the best check seen (the run itself repeats a burst that misses).
+SPEED_TOLERANCE = 0.03
+# Bursts needed at full speed before the median of their raw times is reported; with fewer, the
+# time scaled by the speed check is.
+MIN_KEPT = 3
+BEST_KEY = "gpuBestMs"
 
 
 def scene_key(name):
@@ -183,10 +190,46 @@ class Run:
         self.records = records
         # The fastest the speed check ran in this log, which scaled GPU times are scaled to.
         self.reference = self.fastest_speed()
+        # The fastest single check, which a burst is judged against (the same in both logs when
+        # two are compared).
+        self.best_check = self.fastest_check()
 
     def fastest_speed(self):
         speeds = [r["metrics"]["speedMs"] for r in self.records if "speedMs" in r["metrics"]]
         return min(speeds) if speeds else None
+
+    def fastest_check(self):
+        checks = [
+            r["metrics"][key]
+            for r in self.records
+            for key in ("speedBeforeMs", "speedAfterMs")
+            if r["metrics"].get(key)
+        ]
+        return min(checks) if checks else None
+
+    def at_full_speed(self, record):
+        """Whether both speed checks around a burst were within the tolerance of the best."""
+        m = record["metrics"]
+        checks = [m.get("speedBeforeMs"), m.get("speedAfterMs")]
+        if not self.best_check or any(c is None for c in checks):
+            return False
+        return max(checks) <= self.best_check * (1 + SPEED_TOLERANCE)
+
+    def estimate(self, scene, motion):
+        """(GPU ms, basis, kept, total): the median raw time of the bursts at full speed when
+        there are enough of them, otherwise the median time scaled by the speed check."""
+        records = self.of("frames", scene, motion, SAME_AS_BASE)
+        kept = [r for r in records if self.at_full_speed(r) and r["metrics"].get(GPU_KEY)]
+        if len(kept) >= MIN_KEPT:
+            return (med([r["metrics"][GPU_KEY] for r in kept]), "full speed", len(kept), len(records))
+        scaled = self.value("frames", scene, "gpuScaledMs", motion)
+        if scaled is not None:
+            return (scaled, "scaled", len(kept), len(records))
+        return (self.value("frames", scene, GPU_KEY, motion), "raw", len(kept), len(records))
+
+    def basis(self, scene, motion):
+        _, basis, kept, total = self.estimate(scene, motion)
+        return f"full speed, {kept} of {total} bursts" if basis == "full speed" else basis
 
     def of(self, kind, scene=None, motion=None, variants=None):
         found = []
@@ -208,12 +251,19 @@ class Run:
 
     def value(self, kind, scene, key, motion=None, variants=SAME_AS_BASE):
         """The median over rounds of a metric, taking both identical rigs together."""
+        if key == BEST_KEY:
+            return self.estimate(scene, motion)[0]
         return med([metric(r, key, self.reference) for r in self.of(kind, scene, motion, variants)])
 
     def noise(self, scene, motion, key, kind="frames"):
         """(median, largest) of |base-again / base - 1| in percent, round by round."""
+        if key == BEST_KEY:
+            return self.estimate_noise(scene, motion)
         by_round = {}
-        for record in self.of(kind, scene, motion, SAME_AS_BASE):
+        # A burst that was repeated has several records: the one taken closest to full speed.
+        for record in sorted(
+            self.of(kind, scene, motion, SAME_AS_BASE), key=lambda r: -self.worst_check(r)
+        ):
             by_round.setdefault(record["round"], {})[record["variant"]] = metric(
                 record, key, self.reference
             )
@@ -225,6 +275,32 @@ class Run:
         return (statistics.median(gaps), max(gaps)) if gaps else (None, None)
 
 
+def _estimate_noise(self, scene, motion):
+    """(half the range of the bursts at full speed, as a percent of their median, the same
+    again) for a time taken from them, else the noise of the scaled time."""
+    _, basis, _, _ = self.estimate(scene, motion)
+    if basis != "full speed":
+        return self.noise(scene, motion, "gpuScaledMs")
+    kept = [
+        r["metrics"][GPU_KEY]
+        for r in self.of("frames", scene, motion, SAME_AS_BASE)
+        if self.at_full_speed(r) and r["metrics"].get(GPU_KEY)
+    ]
+    middle = statistics.median(kept)
+    half = (max(kept) - min(kept)) / 2 / middle * 100
+    return (half, half)
+
+
+def _worst_check(self, record):
+    m = record["metrics"]
+    checks = [c for c in (m.get("speedBeforeMs"), m.get("speedAfterMs")) if c]
+    return max(checks) if checks else 0.0
+
+
+Run.estimate_noise = _estimate_noise
+Run.worst_check = _worst_check
+
+
 def baseline_runs(paths, base):
     runs = []
     for path in paths:
@@ -234,13 +310,21 @@ def baseline_runs(paths, base):
     return runs
 
 
+def run_loads(run):
+    """The load averages a log recorded. A phone's is not its load (it read 18.5 on an idle one),
+    so only a Mac's counts, whatever an older log holds."""
+    if not str(run.environment.get("model", "")).startswith("Mac"):
+        return []
+    return [r["load"] for r in run.records if r.get("load") is not None]
+
+
 def describe(run):
     env = run.environment
     commit = env.get("commit") or "unknown commit"
     if env.get("dirty"):
         commit += " plus local changes"
     frames = run.of("frames") or run.records
-    load = [r["load"] for r in run.records if r.get("load") is not None]
+    load = run_loads(run)
     return (
         f"{env.get('model', '?')}, {env.get('gpu', '?')}, {env.get('os', '?')}, {commit}, "
         f"{env.get('build', '?')} build, Low Power Mode "
@@ -261,7 +345,7 @@ def warnings_for(run, label):
     hot = {r["thermal"] for r in run.records} & {"serious", "critical"}
     if hot:
         out.append(f"{label}: the device reported {'/'.join(sorted(hot))} during the run.")
-    load = [r["load"] for r in run.records if r.get("load") is not None]
+    load = run_loads(run)
     if load and max(load) > LOAD_WARNING:
         out.append(
             f"{label}: the machine's load average reached {max(load):.1f}; other work may be "
@@ -291,6 +375,8 @@ def frame_rows(run, motion):
                 "size": f"{frames[0]['width']} x {frames[0]['height']}",
                 "gpu": run.value("frames", scene, GPU_KEY, motion),
                 "gpuScaled": run.value("frames", scene, "gpuScaledMs", motion),
+                "gpuBest": run.estimate(scene, motion)[0],
+                "basis": run.basis(scene, motion),
                 "interval": run.value("frames", scene, "gpuIntervalMs", motion),
                 "cpu": run.value("frames", scene, "cpuEncodeMs", motion),
                 "instructions": run.value("frames", scene, "instructionsM", motion),
@@ -317,19 +403,23 @@ def print_single(run):
         print(f"### Camera {motion}")
         print()
         table(
-            ["scene", "drawable", "GPU ms per frame", "GPU ms at best speed", "frame interval ms",
-             "CPU encode ms", "instructions M", "passes", "draws", "Metal MB"],
-            [[r["scene"], r["size"], number(r["gpu"]), number(r["gpuScaled"]),
+            ["scene", "drawable", "GPU ms per frame, raw", "GPU ms, best estimate", "basis",
+             "frame interval ms", "CPU encode ms", "instructions M", "passes", "draws",
+             "Metal MB"],
+            [[r["scene"], r["size"], number(r["gpu"]), number(r["gpuBest"]), r["basis"],
               number(r["interval"]), number(r["cpu"]), number(r["instructions"], 1),
               number(r["passes"], 0), number(r["draws"], 0), number(r["sceneMB"], 1)]
              for r in rows],
         )
     print(
         "GPU ms per frame is the time at least one command buffer ran, divided by frames, so it "
-        "does not include time waiting for the CPU. GPU ms at best speed scales each result by "
-        "the speed check taken beside it (a fixed workload, in GPUSpeedCheck.swift) to the "
-        "fastest the check ran in this log, which takes out the GPU's clock falling as the machine "
-        "heats; it is an estimate. When the frame interval is larger, the CPU "
+        "does not include time waiting for the CPU. The best estimate is the median of the raw "
+        "times of the bursts taken at full speed (the speed check, a fixed workload in "
+        "GPUSpeedCheck.swift, read within 3% of the best both before and after the burst), the "
+        "number of them in the basis column, when at least three were; with fewer it is the "
+        "median of the raw times scaled by the speed check taken beside each, to the fastest the "
+        "check ran in this log, which is an estimate and can over-correct a little when the "
+        "clock has fallen a long way. When the frame interval is larger, the CPU "
         "or the pacing set the frame time, not the GPU. CPU encode ms is the main thread's CPU "
         "time in `encodeFrame` and moves with clock speed; instructions M is retired "
         "instructions in the same window, which does not. Each cell is the median over rounds of "
@@ -429,7 +519,7 @@ def print_noise(run):
     for scene in run.scenes():
         for motion in ("still", "orbit"):
             cells = []
-            for key in (GPU_KEY, "gpuScaledMs", "cpuEncodeMs", "instructionsM"):
+            for key in (GPU_KEY, "gpuScaledMs", BEST_KEY, "cpuEncodeMs", "instructionsM"):
                 middle, largest = run.noise(scene, motion, key)
                 cells.append("-" if middle is None else f"{middle:.1f}% ({largest:.1f}%)")
             rows.append([scene, motion] + cells)
@@ -437,13 +527,14 @@ def print_noise(run):
         return
     print("### Noise of this run: the identical pair, base-again against base")
     print()
-    table(["scene", "camera", "GPU ms", "GPU ms at best speed", "CPU encode ms",
-           "instructions"], rows)
+    table(["scene", "camera", "GPU ms", "GPU ms at best speed", "GPU ms, best estimate",
+           "CPU encode ms", "instructions"], rows)
     print(
         "Each cell is the median over rounds of |base-again / base - 1|, with the largest round in "
         "brackets. The two rigs are the same code on the same scene, so any gap is the "
-        "measurement. A change between two builds smaller than a few times this figure is not "
-        "known to be a change."
+        "measurement. For a best estimate taken from bursts at full speed the cell is instead "
+        "half the range of those bursts as a percent of their median. A change between two "
+        "builds smaller than a few times this figure is not known to be a change."
     )
     print()
 
@@ -468,8 +559,12 @@ def one_off_rows(run):
                      run.value("frames", scene, "sceneMB", "still")))
     blank = run.of("memory")
     if blank:
-        rows.append(("blank scene: Metal memory of a renderer and its targets", "MB",
+        rows.append(("blank scene: Metal memory of a renderer, the harness's off-screen targets "
+                     "and its view (not the cost of a live view)", "MB",
                      blank[0]["metrics"].get("metalMB")))
+        if blank[0]["metrics"].get("targetsMB") is not None:
+            rows.append(("blank scene: of which the harness's off-screen targets", "MB",
+                         blank[0]["metrics"].get("targetsMB")))
     for record in run.of("idle"):
         m, scene = record["metrics"], record["scene"]
         label = "no view" if scene == "none" else f"{scene}, {m.get('bodies', 0):.0f} bodies"
@@ -538,6 +633,9 @@ def print_compare(first, second):
         print()
     usable = same_check and len(speeds) == 2
     first.reference = second.reference = min(speeds) if usable else None
+    checks = [r.best_check for r in (first, second) if r.best_check]
+    if usable and len(checks) == 2:
+        first.best_check = second.best_check = min(checks)
     one_speed, two_speed = (
         med([r["metrics"].get("speedMs") for r in run.of("frames")]) for run in (first, second)
     )
@@ -557,7 +655,9 @@ def print_compare(first, second):
         print()
     metrics = [("GPU ms per frame, raw", GPU_KEY, 2)]
     if scaled:
-        metrics.append(("GPU ms per frame, scaled to the same GPU speed", "gpuScaledMs", 2))
+        metrics.append(
+            ("GPU ms per frame, best estimate (bursts at full speed, else scaled)", BEST_KEY, 2)
+        )
     metrics += [
         ("CPU encode ms (clock speed moves this)", "cpuEncodeMs", 2),
         ("Instructions per frame, millions (the CPU figure to trust)", "instructionsM", 1),
@@ -580,19 +680,23 @@ def print_compare(first, second):
                     verdict = "within noise"
                 else:
                     verdict = "changed"
-                if key in (GPU_KEY, "gpuScaledMs") and change is not None and abs(change) > 5:
+                if key in (GPU_KEY, BEST_KEY) and change is not None and abs(change) > 5:
                     over_five[key] = over_five.get(key, 0) + 1
-                rows.append([scene, number(one, digits), number(two, digits),
-                             percent_text(change),
-                             "-" if noise is None else f"{noise:.1f}%", verdict])
+                row = [scene, number(one, digits), number(two, digits), percent_text(change),
+                       "-" if noise is None else f"{noise:.1f}%", verdict]
+                if key == BEST_KEY:
+                    row.append(f"{first.basis(scene, motion)} | {second.basis(scene, motion)}")
+                rows.append(row)
             print(f"**{title}**")
             print()
-            table(["scene", "run 1", "run 2", "change", "noise (larger of the two)", "verdict"],
-                  rows)
+            header = ["scene", "run 1", "run 2", "change", "noise (larger of the two)", "verdict"]
+            if key == BEST_KEY:
+                header.append("basis (run 1 | run 2)")
+            table(header, rows)
     if second.of("frames") and first.of("frames"):
         rows_total = 2 * len(set(first.scenes()) | set(second.scenes()))
-        for key, name in ((GPU_KEY, "raw"), ("gpuScaledMs", "scaled")):
-            if key == "gpuScaledMs" and not scaled:
+        for key, name in ((GPU_KEY, "raw"), (BEST_KEY, "best estimate")):
+            if key == BEST_KEY and not scaled:
                 continue
             print(
                 f"GPU ms per frame ({name}) differs by more than 5% between the two logs in "
