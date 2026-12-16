@@ -127,8 +127,9 @@ field.replace(
 ```
 
 `replace` runs on the caller's thread under a lock and is safe from any thread. On an M4 in a release
-build, a 130 x 120 region takes about 21 microseconds; 200 of them (3.1 million cells) take 2.6 to
-4.2 ms, which is the practical CPU limit of the update path.
+build, 200 regions of 130 x 120 cells (3.1 million cells) take 16 to 20 ms, 80 to 100 microseconds each,
+which is the practical CPU limit of the update path. It was 2.6 to 4.2 ms before #298, which added a
+test of each cell for [emptiness](#empty-cells) (see [Cost](#cost)).
 
 ### `heightRange` and `recomputeHeightRange()`
 
@@ -326,16 +327,17 @@ The widest a mesh cell may appear on screen. Each tile is drawn at the coarsest 
 cell is no wider than this. **Documented range `1...32`** (clamped when drawn); the sensible range is
 3 to 8.
 
-- **4 (the default)** is the balanced setting: about 2.6 ms of GPU time for a 2000 x 2000 field on an
+- **4 (the default)** is the balanced setting: about 4.3 ms of GPU time for a 2000 x 2000 field on an
   M4 at 1668 x 1194 with 4x MSAA.
-- **2 is a cost cliff**: about nine times the 4 px cost (24 ms against 2.6 ms), because tiles become
-  1.7 million triangles of one to two pixels each, which MSAA 4 and a lit fragment make expensive.
-  MSAA 1 at 2 px is 3.6 ms. Pay it only where a cell-exact silhouette matters.
-- 8 costs about 1.2 ms.
-- **On an iPad the default is expensive.** On an iPad Pro (M2) rendering 2732 x 2048 with 4x MSAA,
-  4 px costs about 20 ms, which misses 60 fps. 6 px costs about 5.8 ms, and 4 px with MSAA 1 about
-  5.9 ms. 2 px is a 132 ms cliff there. The default is the same on every platform (4); set
-  `heightfieldMeshCellPixels` (or the MSAA sample count) for the device. 5 px has not been measured.
+- **2 is a cost cliff**: about four times the 4 px cost (17 to 19 ms against 4.2 to 4.4 ms), because tiles
+  become 1.7 million triangles of one to two pixels each, which MSAA 4 and a lit fragment make expensive.
+  MSAA 1 at 2 px is about 10 ms. Pay it only where a cell-exact silhouette matters.
+- 8 costs about 2.1 ms.
+- **On an iPad the default was expensive.** On an iPad Pro (M2) rendering 2732 x 2048 with 4x MSAA,
+  4 px cost about 20 ms, which misses 60 fps. 6 px cost about 5.8 ms, and 4 px with MSAA 1 about
+  5.9 ms. 2 px was a 132 ms cliff there. These were measured before #297 and have not been re-measured.
+  The default is the same on every platform (4); set `heightfieldMeshCellPixels` (or the MSAA sample
+  count) for the device. 5 px has not been measured.
 
 An older GPU will have its cliff elsewhere; the M4 numbers are in [Cost](#cost), and the iPad
 numbers are in [Cost on an iPad](#cost-on-an-ipad).
@@ -490,28 +492,29 @@ shows at every level. Edit a band of edge rows (the cut of a tool is one) and th
 ### Culling the far faces
 
 The skirt winds counter-clockwise seen from outside, as a mesh does, and is drawn with no face culling,
-so a far-facing wall or the base is shaded behind the sheet and then covered by it. That was about
-0.5 ms of a 2000 x 2000 field's 2.8 ms frame on an M4, about three quarters of it the base (#284, see
-[Cost of the skirt](#cost-of-the-skirt)). In the **opaque shaded pass** and the **SSAO and silhouette
+so a far-facing wall or the base is shaded behind the sheet and then covered by it. On a 2000 x 2000 field
+on an M4 a skirt drawn that way costs 0.25 to 0.8 ms at the default settings, most of it the base (#284,
+see [Cost of the skirt](#cost-of-the-skirt)). In the **opaque shaded pass** and the **SSAO and silhouette
 depth prepass** the far-facing triangles are now left out (a `MTLCullMode` chosen per body and frame, by
 `HeightfieldSkirtCulling.farFaceCull`) wherever nothing can show through them.
 
-A field with a skirt is a closed block, and seen from outside a closed surface hides every far-facing
-triangle behind a nearer, camera-facing one: a ray that reaches a far-facing triangle was inside the
+A field with a skirt that draws its base is a closed block, and seen from outside a closed surface hides
+every far-facing triangle behind a nearer, camera-facing one: a ray that reaches a far-facing triangle was inside the
 block just before, so it entered through a nearer face first. Not drawing those triangles changes
 nothing the pass would have kept, as long as all of these hold, which the planner checks every frame from
 the matrices it plans with:
 
 | Condition | Where it fails, every triangle is drawn |
 |-----------|------------------------------------------|
+| The skirt draws its base (`drawsBase`). | With no base the block is open underneath, and a camera below it sees the inner faces of the walls through the opening (#322). |
 | No section plane is active. | A plane that cuts the block removes the sheet or a wall in front of the inner faces, and they show. Any active plane counts: the rule does not measure whether it cuts this block. |
 | The block's box lies wholly beyond the near plane. | A camera inside the block, or an orthographic near plane through it, starts rays inside the block, which see the inner side of the base and the walls. A camera just over the terrain with the near plane through the box of the block counts too. |
 | The base is below the lowest height of the sheet by more than a thousandth of the field's longer side (more than that plus what half precision loses, for `.float16`, and for `.float16` heights within &plusmn;65,000). | A base above the sheet is a lid that shows from outside, and one that close can win a depth test against the sheet. The margin is a conservative figure, not derived from the depth buffer's precision; if it is too small the worst case is culling a base that was z-fighting with the sheet. |
 | The draw is the opaque pass over the sheet. | A translucent block (`opacity < 1`, `.xray`) shows its inner faces through the near ones and is drawn far-facing first as before. The overlay layer draws with always-pass depth, so draw order is what shows and the base, drawn after the sheet, would be on top of it. `.wireframe` draws no skirt. |
 
-With `drawsBase: false` the block is open underneath. A field with [empty cells](#empty-cells) and no
-base is therefore never culled. A field with none still is, which loses the inner faces from a camera
-below the block: a defect older than empty cells.
+A block with no base is therefore drawn whole in every frame, from every side, with or without
+[empty cells](#empty-cells). From above its inner faces are hidden and could be left out; the rule does
+not look at where the camera is for this.
 
 The shadow pass and the pick pass draw every triangle, and so does the selection mask. The shadow pass
 does not cull at all (#209: a sheet casts a shadow whichever way it faces, and a mirroring transform
@@ -534,11 +537,17 @@ it, a translucent block, an overlay block or `.xray`, and the 2 pick maps, are i
 (`HeightfieldSkirtCullingFramesTests` writes the frames, to compare two builds;
 `HeightfieldSkirtCullingTests` allows 16 pixels a frame and none further than two from the
 silhouette). A hairline crack in the sheet, if there were one, would no longer show the base through
-it. Frames of a field with
-cell-scale noise are not reproducible to the pixel from one render to the next on the machine this was
-written on (two renders with the same settings differ in a few pixels, with no skirt change between
-them; smooth hills at one sample do too), so these comparisons use a flat block, and smooth hills at 4
-samples, which repeat exactly.
+it.
+
+Those 54 frames were a flat block at 1 and 4 samples and smooth hills at 4: other scenes did not repeat
+from one render to the next while lit surfaces were blended. Opaque frames repeat since #297 (see
+[Frames that repeat](Rendering.md#frames-that-repeat)). On an M4, smooth hills and hills with cell-scale
+noise of up to 2, 10 and 30 units, in `.shaded`, `.shadedWithEdges` and `.flat`, at 1 and 4 samples, from
+nine cameras in both renderers, gave the same bytes in every one of 16,848 repeated renders, and
+`HeightfieldSkirtCullingTests` now compares hills at one sample and noisy hills as well. Measured again
+on current code, with both policies in one build, the 54 frames give the same counts (38 identical, 16
+differing, 20 pixels in all); 54 more, of hills at one sample and noisy hills, give 40 identical and 14
+differing, 16 pixels in all, none more than two pixels from the silhouette.
 
 ### Decisions
 
@@ -572,10 +581,15 @@ samples, which repeat exactly.
 - **Leaving the far faces out, not the base alone.** Both of the skirt's draws in the opaque shaded pass
   and the depth prepass cull the far-facing triangles, walls included, where the closed-block argument
   holds ([above](#culling-the-far-faces)). *Rejected:* skipping only the base: the two far walls are
-  half of the walls' cost (0.08 to 0.16 ms of 0.15 to 0.24) and the same argument covers them, so a
-  base-only rule would leave about a fifth of the saving. *Rejected:* a switch to turn it off on
+  part of the walls' cost (0.01 to 0.13 ms of 0.19 to 0.31) and the same argument covers them, so a
+  base-only rule would leave about a sixth of the saving. *Rejected:* a switch to turn it off on
   `HeightfieldSkirt`: it changes no visible pixel but a few at the silhouette, and a test hook
   (`SkirtCullingPolicy`, internal) is enough to measure it.
+- **A block with no base is drawn whole from every side** (#322). *Rejected:* leaving the far faces out
+  where the camera cannot see up into the opening (a perspective eye above the base plane, or an
+  orthographic view that does not look up), which would keep the saving for the usual view. It is a second
+  test, with a case for each projection, for what the two far walls cost: 0.01 to 0.13 ms on a 2000 x 2000
+  field (see [Cost of the skirt](#cost-of-the-skirt)).
 - **The test is the block's box against the near plane, not the eye against the box.** A camera outside
   the box can still have the near plane through the block (a camera close to a corner, or an
   orthographic camera whose near plane is behind the block's near side); the eight corners tested in
@@ -738,11 +752,11 @@ anchor, from when `.wireframe` was the only mode that drew it.)
   edge, at cell 0, is the exception: one tile draws it and the surface ends at it, so it is half as wide.
 - **Cost.** The lattice rasterises the same triangles as the shaded surface and keeps the fragments on a
   line, so the vertex and raster cost is the surface's, with none of its lighting. On an M4 in a release
-  build (2000 x 2000 cells, 1668 x 1194, 4x MSAA, 4 px mesh cell) it measured 0.7 to 2.5 ms against 2.5 to
-  4.5 ms for the shaded surface in the same sessions, and about a fifth to a third of the shaded frame
-  when the two were drawn alternately, frame by frame. Those figures are noisy (the GPU's clock state
-  and other load moved them threefold between runs), so read them as "no dearer than the surface", not
-  as a precise number. The lattice pitch did not change it measurably, and
+  build (2000 x 2000 cells, 1668 x 1194, 4 px mesh cell), with the lattice frame and the shaded frame drawn
+  alternately, frame by frame, six runs, it was about a fifth to a third of the shaded frame: 2.0 to 2.7 ms
+  against 9.0 to 9.9 ms at 4x MSAA, 1.0 against 4.8 ms at an 8 px mesh cell, and 2.2 against 6.9 ms at 1x
+  MSAA. The absolute times depend on the GPU's clock state and on other load, so read the ratio. The
+  lattice pitch did not change it measurably, and
   [`heightfieldMeshCellPixels`](#heightfieldmeshcellpixels) moves it as it moves the surface. M4 numbers
   only; nothing has been measured on an iPad or iPhone. The benchmark is
   `HeightfieldPerformanceTests/latticeCost` (see [Cost](#cost)).
@@ -777,17 +791,14 @@ plan) are the same; what differs is:
   line and a pixel between lines both return the surface pick (`.face`, the cell,
   `PickResult.heightfield`). See [`PickResult.heightfield`](#pickresultheightfield).
 - **Cost.** One more raster of the field's triangles with the lattice's cheap fragment, drawn on top of the
-  surface: about **a quarter of a shaded frame**. On an M4 in a release build (2000 x 2000 cells,
+  surface: about **a quarter to a third of a shaded frame**. On an M4 in a release build (2000 x 2000 cells,
   1668 x 1194, 4 px mesh cell, lattice 16 px), `.shadedWithEdges` against `.shaded` drawn alternately
-  frame by frame, five runs, the paired difference (lattice frame minus the shaded frame beside it) had a
-  median of 1.5 ms at 1x MSAA (1.50 to 1.53 across the runs; shaded 5.5 ms), 1.2 ms at an 8 px mesh cell
-  and 4x MSAA (1.15 to 1.18 in four runs, 0.5 in one), and 1.4 to 2.5 ms at the default 4x MSAA and 4 px
-  (median of the five runs 2.45); one line per mesh cell (lattice 1 px) cost 2.0 to 2.8 ms (median 2.77).
-  The 4x MSAA frames were bimodal, 4 ms or 11 ms for the shaded surface, because the GPU's clock state
-  moved within and between runs, and the lattice's cost moved in proportion (about 1.0 ms in the fast state,
-  2.5 ms in the slow one: 23 to 28 percent of the shaded frame in each, 24 percent at 8 px). Other work
-  was running on the Mac, so read it as "about a quarter of the frame", not as a precise number. M4
-  numbers only; **nothing has been measured on an iPad or iPhone**. The benchmark is
+  frame by frame, six runs, the paired difference (lattice frame minus the shaded frame beside it) had a
+  median of 1.8 to 1.85 ms at 1x MSAA (shaded 6.9 ms), 0.75 to 1.2 ms at an 8 px mesh cell and 4x MSAA
+  (shaded 4.6 to 4.8 ms), and 1.8 to 2.9 ms at the default 4x MSAA and 4 px (shaded 5.4 to 9.8 ms); one
+  line per mesh cell (lattice 1 px) cost 1.9 to 3.2 ms. The GPU's clock state moved within and between
+  runs, and the lattice's cost moved with it. Other work was running on the Mac. M4 numbers only;
+  **nothing has been measured on an iPad or iPhone**. The benchmark is
   `HeightfieldPerformanceTests/latticeCost` (see [Cost](#cost)).
 
 ## Trade-offs
@@ -862,23 +873,43 @@ and the sheet would not meet: the failure the design avoids.
 
 ## Cost
 
-All measured on an M4 (10-core GPU), release build, 2000 x 2000 cells, 1668 x 1194, MSAA 4, camera
-orbiting. **These are M4 numbers; they do not carry over to an iPad or an iPhone** (see
+All measured on an M4 (10-core GPU), release build, 2000 x 2000 cells, 1668 x 1194, camera orbiting.
+**These are M4 numbers; they do not carry over to an iPad or an iPhone** (see
 [Cost on an iPad](#cost-on-an-ipad) and [Cost on an iPhone](#cost-on-an-iphone)). An older A-series
 GPU's micro-triangle and MSAA behaviour is the main risk. A debug build is 2 to 4 times slower on the
 GPU and says nothing about release (the GPU is idle-clocked between frames that are far apart; see
-the Rendering page).
+the Rendering page). Unless a section says otherwise, the figures were taken on code that draws opaque
+surfaces without blending (#297), on a MacBook Air shared with other builds and test runs.
+
+The first six rows are the median of 50 frames, over five runs, with all the variants drawn in turn at each
+camera position so that the GPU's clock state moves them together. An absolute time from one table is not
+comparable with one from another.
 
 | Scenario | GPU ms |
 |----------|--------|
-| Shaded, 4 px target (default) | 2.6 to 4.3 |
-| Shaded + shadow map + SSAO + silhouettes | 5.2 |
-| The same surface as an ordinary 2M-triangle `directMesh` body | 45 |
-| Update only: 200 sliding 130 x 120 edits (12 tiles, 0.2 MB) | 0.12 |
-| Update only: 200 disjoint 130 x 120 edits (797 tiles, 15.6 MB) | 1.3 |
+| Shaded, 4 px target (default), MSAA 4 | 4.2 to 4.4 |
+| Shaded, 4 px target, MSAA 1 | 2.9 to 3.0 |
+| Shaded, 8 px target, MSAA 4 | 2.1 |
+| Shaded, 2 px target, MSAA 4 | 17 to 19 |
+| Shaded, 2 px target, MSAA 1 | 9.7 to 11 |
+| Shaded + shadow map + SSAO + silhouettes, 4 px, MSAA 4 | 8.2 to 9.1 |
+| The same surface as an ordinary 2M-triangle `directMesh` body, MSAA 4 (drawn on its own, six runs) | 12.4 to 12.5 |
+| Update only: 200 sliding 130 x 120 edits (12 tiles, 0.2 MB), six runs | 0.12 |
+| Update only: 200 disjoint 130 x 120 edits (797 tiles, 15.6 MB), six runs | 1.6 to 2.8 (1.6 to 1.7 in five) |
 
-CPU encode of a whole frame, plan included, is about 0.13 ms; `replace` x 200 is 2.6 to 4.2 ms on the
-caller's thread. The benchmark is `HeightfieldPerformanceTests`, off by default:
+**What #297 changed.** The same field drawn by the blended pipeline it had before #297 and by the unblended
+one it has now, in turn, frame by frame (five runs, two of them with the order reversed, through a temporary
+switch that is not in the repository): at 4x MSAA the unblended surface was faster, by 0.2 to 1.3 ms at
+4 px, 0.05 to 0.23 ms at 8 px, 16 to 28 ms at 2 px, and 0.4 to 2.2 ms at 4 px with a skirt. **At one sample
+it was slower**, by 0.6 to 1.4 ms at 4 px (0.2 to 1.1 ms with a skirt), so dropping to one sample saves
+less than it did.
+
+CPU encode of a whole frame, plan included, read 0.4 to 0.6 ms on this shared Mac (it was about 0.13 ms
+when first measured; how much of that is load was not tested). `replace` x 200 takes 16 to 20 ms on the
+caller's thread, against 2.6 to 4.2 ms when first measured: the difference is the test of each cell for
+emptiness that #298 added, since the same benchmark with the loop as it was before reads 2.4 to 4.9 ms.
+
+The benchmark is `HeightfieldPerformanceTests`, off by default:
 `VIEWPORT_HEIGHTFIELD_PERF=1 swift test -c release -Xswiftc -enable-testing --filter HeightfieldPerformanceTests`.
 
 ### Cost of empty cells
@@ -931,72 +962,63 @@ These are M4 figures; they are **not measured on an iPad or an iPhone**.
 The same field, camera and frame size as above, drawn **alternately with and without a skirt, frame by
 frame** (240 frames, the first 40 discarded, `renderer.lastGPUSeconds`), so that both variants see the
 same GPU clocks, as `latticeCost` does for the lattice. The skirt is `baseHeight` 100 below the terrain,
-base drawn; a frame has 1,017 sheet tiles and 121 wall tiles. The first table is the skirt **drawn
-whole**, as it was until #284; [the second](#with-the-far-faces-left-out-284) is what it costs now. The benchmark ran five times: once with
-the GPU in a slow clock state (run A, the first) and four times in the usual one (runs B to E). A cell
-below is the range over the runs of the **median of the paired difference** (skirt minus bare, frame by
-frame).
+base drawn; a frame has 1,017 sheet tiles and 121 wall tiles. Measured on code after #297 and #322, twelve
+runs on an M4 MacBook Air shared with other builds. A cell is the range over the runs of the **median of the
+paired difference** (second minus first, frame by frame), in ms. The first table is the skirt **drawn
+whole** (`SkirtCullingPolicy.never`), which is what it costs where the far faces cannot be left out; the
+[second](#with-the-far-faces-left-out-284) is with them left out.
 
-| Scenario (M4, MacBook Air) | Paired difference, runs B to E | Run A | Bare frame, runs B to E (median; best) |
-|----------------------------|--------------------------------|-------|----------------------------------------|
-| 4 px target (default), MSAA 4, walls and base | +0.50 to +0.52 | +2.03 | 2.75 to 3.12; best 2.49 to 2.55 |
-| 4 px, MSAA 4, walls only | +0.13 to +0.40 | +0.53 | 2.60 to 6.02; best 2.47 to 2.50 |
-| 4 px, MSAA 1, walls and base | +0.29 to +0.64 | +1.16 | 1.39 to 3.06; best 1.26 to 1.29 |
-| 8 px, MSAA 4, walls and base | +0.42 to +1.74 | +1.80 | 1.18 to 4.90; best 1.11 to 1.47 |
-| 4 px, MSAA 4, shadow map + SSAO + silhouettes | +1.04 to +2.07 | +2.80 | 8.76 to 12.47; best 5.01 to 5.22 |
+| Pair, drawn whole (4 px target, MSAA 4 unless it says) | Paired difference | Median of the runs |
+|--------------------------------------------------------|-------------------|--------------------|
+| Bare sheet against walls and base | +0.25 to +0.83 | +0.6 |
+| Bare sheet against walls only | +0.19 to +0.31 | +0.3 |
+| Walls only against walls and base (the base alone) | +0.15 to +0.53 | +0.52 |
+| MSAA 1: bare sheet against walls and base | +0.41 to +0.49 | +0.47 |
+| 8 px: bare sheet against walls and base | +0.33 to +1.34 | +1.3 |
+| Shadow map + SSAO + silhouettes: bare sheet against walls and base | +0.54 to +1.49 | +1.2 |
 
-Run A's bare frames were 11.02 ms at the default and 14.53 ms with the extra passes. CPU encode, plan
-included, rose by 0.02 ms in every run (0.27 to 0.29 ms in run C).
+The bare frame's median ran from 3.2 to 9.8 ms at the default over the runs, which is the GPU's clock state;
+it was 6.8 to 6.9 ms at MSAA 1, 1.1 to 4.8 ms at 8 px and 6.9 to 13 ms with the extra passes. CPU encode,
+plan included, rose by under 0.1 ms.
 
-What this gives: at the default the skirt adds about **0.5 ms, or 18%**, to the sheet's 2.8 ms; the same
-ratio (18%) held in run A, where the whole frame was four times slower (+2.03 on 11.02), so the cost
-scales with the GPU's clocks. The walls are about a quarter of it (+0.13 to +0.14 ms in the three quietest
-runs, for 121 wall tiles of up to 130 vertices each). The rest is the **base**, one quad over the
-footprint, a roughly fixed 0.4 ms: it is shaded behind the sheet, about one more layer of the sheet's own
-pixels. That is why the relative cost grows at 8 px, where the sheet costs 1.1 ms and the skirt about 0.4
-(best frames 1.11 against 1.52). `drawsBase: false` drops it. That the base is the larger part is read from
-the walls-only and walls-and-base pairs; no GPU capture was taken to say why the hardware does not reject it
-behind the sheet (the section-plane `discard` in the fragment functions is the likely reason).
+What this gives: at the default the skirt drawn whole adds a few tenths of a millisecond. The walls are
+0.2 to 0.3 ms of it (121 wall tiles of up to 130 vertices each); the rest is the **base**, one quad over the
+footprint, about 0.5 ms: it is shaded behind the sheet, about one more layer of the sheet's own pixels. That
+is why the relative cost grows at 8 px, where the sheet is cheaper. `drawsBase: false` drops the base. That
+the base is the larger part is read from the walls-only and walls-and-base pairs; no GPU capture was taken to
+say why the hardware does not reject it behind the sheet (the section-plane `discard` in the fragment
+functions is the likely reason).
 
-The numbers are noisy. This Mac was shared with other builds and test runs while they were taken, and its
-GPU moves between clock states, hence run A and the long upper tails (a p90 of 3 to 6 ms on a 2.8 ms median;
-the p10 of the paired difference at the default was +0.19 to +0.28 ms). **Nothing was measured on an iPad
-or an iPhone**, where the cost of a full-footprint layer under 4x MSAA is the thing to check first. The
-benchmark is `HeightfieldPerformanceTests/skirtCost`, run as above.
+The numbers are noisy: the Mac's GPU moves between clock states, and in the noisier runs the p10 to p90 of a
+paired difference was wider than the difference itself. **Nothing was measured on an iPad or an iPhone**,
+where the cost of a full-footprint layer under 4x MSAA is the thing to check first. The benchmark is
+`HeightfieldPerformanceTests/skirtCost`, run as above.
 
 #### With the far faces left out (#284)
 
-The same benchmark, scene and method, six runs on the same Mac (the first with the GPU in a slow clock
-state, the rest in the usual one), with the pairs of [Culling the far faces](#culling-the-far-faces)
-added: a skirt drawn whole against one with its far faces left out
-(`OffscreenRenderer.heightfieldSkirtCulling`, `.never` against `.automatic`), and the pieces alone. A cell
-is the range over the runs of the median of the paired difference, in ms.
+The same benchmark, scene, method and twelve runs, with the pairs of
+[Culling the far faces](#culling-the-far-faces): a skirt drawn whole against one with its far faces left out
+(`OffscreenRenderer.heightfieldSkirtCulling`, `.never` against `.automatic`).
 
-| Pair (4 px target, MSAA 4 unless it says) | Paired difference |
-|-------------------------------------------|-------------------|
-| Bare sheet against walls and base, drawn whole (as #282) | +0.48 to +0.58 |
-| Bare sheet against walls only, drawn whole | +0.15 to +0.24 |
-| Walls only against walls and base, drawn whole (the base alone) | +0.38 to +0.48 |
-| Walls and base: drawn whole against far faces left out | &minus;0.52 to &minus;0.59 in five runs, &minus;1.09 in the slow one |
-| **Bare sheet against walls and base with the far faces left out** | **+0.04 to +0.14** (+0.05 in three of the six) |
-| Walls only: drawn whole against far faces left out | &minus;0.08 to &minus;0.16 |
-| MSAA 1: drawn whole against left out | &minus;0.25 to &minus;0.78 (the skirt drawn whole cost +0.29 to +1.13) |
-| 8 px: drawn whole against left out | &minus;0.38 to &minus;1.70 (the skirt drawn whole cost +0.42 to +1.70) |
-| Shadow map + SSAO + silhouettes: drawn whole against left out | &minus;0.74 to &minus;1.66 (the skirt drawn whole cost +0.84 to +2.13) |
+| Pair (4 px target, MSAA 4 unless it says) | Paired difference | Median of the runs |
+|-------------------------------------------|-------------------|--------------------|
+| Walls and base: drawn whole against far faces left out | &minus;0.19 to &minus;0.65 | &minus;0.58 |
+| **Bare sheet against walls and base with the far faces left out** | **+0.12 to +0.22** | **+0.18** |
+| Walls only: drawn whole against far faces forced out (`.always`; the rule leaves an open block whole, #322) | &minus;0.01 to &minus;0.13 | &minus;0.09 |
+| MSAA 1: walls and base, drawn whole against left out | &minus;0.22 to &minus;0.36 | &minus;0.35 |
+| 8 px: walls and base, drawn whole against left out | &minus;1.16 to &minus;1.24 | &minus;1.22 |
+| Shadow map + SSAO + silhouettes: drawn whole against left out | &minus;0.25 to &minus;0.66 | &minus;0.48 |
 
-At the default, leaving the far faces out takes the skirt from about **0.5 ms to about 0.05 ms** (18% of
-the sheet's 2.8 ms to under 2%): it removes the base's cost, the larger part of it (0.38 to 0.48 ms by
-itself), and about half of the walls' (the two far walls). What is left, at most 0.14 ms, is within the
-noise of the pair (the p10 to p90 of the paired difference in the first run was &minus;0.20 to +0.72). In
-the other rows the saving is about the whole cost of the skirt, and in the slower runs both grow together
-with the GPU's clocks. With shadows, SSAO and silhouettes the saving is about three times the main
-pass's: the depth prepass is the only other pass that leaves the far faces out, and it draws the base too;
-the shadow pass draws everything as before. **Nothing was measured on an iPad or an iPhone**, and on a
-tile-based GPU the saving of one full-footprint layer under 4x MSAA is the thing to measure first. This Mac
-was shared with other builds while these were taken, as before, so the spread of the slow and noisy runs
-is wide.
+At the default, leaving the far faces out takes the skirt from about **0.6 ms to about 0.2 ms**: it removes
+most of the base's cost and the two far walls'. At 8 px it saves nearly all of the skirt's cost. With
+shadows, SSAO and silhouettes the saving is about that of the main pass alone. **Nothing was measured on an
+iPad or an iPhone**, and on a tile-based GPU the saving of one full-footprint layer under 4x MSAA is the
+thing to measure first.
 
 ### Cost on an iPad
+
+**These figures were taken before #297, when every lit surface was blended, and have not been
+re-measured.** An opaque field is no longer blended, so they do not describe the current build.
 
 Measured on an iPad Pro 12.9-inch (6th generation, M2), release build, 2000 x 2000 cells, rendered
 offscreen at 2732 x 2048 (2.8 times the pixels of the M4 runs above, so the two tables are not
@@ -1021,6 +1043,9 @@ field roughened with noise of plus or minus 30 units cost 28.5 ms against 20.3 m
 on a frame with no edits, so measure with your own data. 5 px has not been measured.
 
 ### Cost on an iPhone
+
+**These figures were taken before #297, when every lit surface was blended, and have not been
+re-measured.** An opaque field is no longer blended, so they do not describe the current build.
 
 Measured on an iPhone 15 Pro (A17 Pro, 6-core GPU, iOS 27.2.1), release build, 2000 x 2000 cells,
 rendered offscreen at the phone's native 2556 x 1179 (3.0 million pixels, against the iPad's 5.6

@@ -10,15 +10,13 @@
 //   the base's two long edges and the walls' many short ones to a sub-pixel grid separately, so the
 //   base covers a pixel centre or a sample just outside the walls about once in a thousand silhouette
 //   pixels. The test allows that, and only that: a pixel away from the silhouette must not change;
-// - where something could show through them (a section plane, a camera inside the block, a
-//   translucent or overlay block), they are drawn, and the frame is the same byte for byte. A control
-//   draws the frame with them left out regardless (`SkirtCullingPolicy.always`) to show that the
-//   pixels there do change, so the equality tests are not vacuous.
+// - where something could show through them (a section plane, a camera inside the block, a block
+//   with no base, a translucent or overlay block), they are drawn, and the frame is the same byte
+//   for byte. A control draws the frame with them left out regardless (`SkirtCullingPolicy.always`)
+//   to show that the pixels there do change, so the equality tests are not vacuous.
 //
-// The scenes are a flat block and smooth hills, drawn at 4 samples (and the flat block at 1). Two
-// renders of the same scene with the same settings differ in a few pixels of a noisy field, and of
-// smooth hills at 1 sample, on the machine these were written on, whatever the skirt does; that is
-// not what is tested here.
+// The scenes are a flat block, smooth hills and hills with cell-scale noise, at 4 samples and at 1.
+// Opaque frames repeat (#297), so a difference between the two policies is the policy's.
 
 import Foundation
 import Metal
@@ -168,6 +166,18 @@ struct HeightfieldSkirtCullingTests {
         #expect(Self.cull(huge, camera) == nil)
     }
 
+    @Test("Nothing is left out of a block with no base, wherever the camera is (#322)")
+    func openBlockDecision() throws {
+        let field = try Self.block()
+        field.skirt = HeightfieldSkirt(baseHeight: 0, drawsBase: false)
+        for camera in [Self.perspective(tilt: 0.6), Self.perspective(tilt: .pi - 0.5)] {
+            #expect(Self.cull(field, camera) == nil)
+        }
+        // With the base back, the same field is a closed block again.
+        field.skirt = HeightfieldSkirt(baseHeight: 0)
+        #expect(Self.cull(field, Self.perspective(tilt: .pi - 0.5)) == .front)
+    }
+
     @Test("A field with no skirt leaves nothing out")
     func noSkirt() throws {
         let field = try Self.block()
@@ -245,15 +255,19 @@ struct HeightfieldSkirtCullingTests {
         ]
     }
 
-    /// Smooth hills 300 x 300 cells, about -35 to 35 high, with a skirt well below them.
-    private static func hills(base: Float = -100) throws -> Heightfield {
+    /// Hills 300 x 300 cells, about -35 to 35 high, with a skirt well below them; `noise` adds up
+    /// to that much either way, cell by cell, the same in every run.
+    private static func hills(base: Float = -100, noise: Float = 0) throws -> Heightfield {
         let width = 300
         var heights = [Float](repeating: 0, count: width * width)
+        var random: UInt32 = 12_345
         for y in 0..<width {
             for x in 0..<width {
+                random = random &* 1_664_525 &+ 1_013_904_223
                 heights[y * width + x] =
                     25 * sin(Float(x) * 0.035) * cos(Float(y) * 0.03)
                     + 10 * sin(0.12 * Float(x) + 0.08 * Float(y))
+                    + noise * (Float(random >> 16) / 32_767.5 - 1)
             }
         }
         let field = try Heightfield(width: width, height: width, heights: heights)
@@ -324,7 +338,9 @@ struct HeightfieldSkirtCullingTests {
             ("ortho below", Self.camera(yaw: 1.0, tilt: 2.4, orthographic: true)),
         ]
         let scenes: [(String, Heightfield, Int)] = [
-            ("hills", try Self.hills(), 4), ("flat", try Self.flat(), 4),
+            ("hills", try Self.hills(), 4), ("hills", try Self.hills(), 1),
+            ("noisy hills", try Self.hills(noise: 10), 4),
+            ("noisy hills", try Self.hills(noise: 10), 1), ("flat", try Self.flat(), 4),
             ("flat", try Self.flat(), 1),
         ]
         var drawn = 0
@@ -348,7 +364,7 @@ struct HeightfieldSkirtCullingTests {
                 }
             }
         }
-        #expect(drawn == 2 * 3 * cameras.count)
+        #expect(drawn == 2 * scenes.count * cameras.count)
     }
 
     @Test("It changes nothing but the silhouette in any display mode, in both renderers")
@@ -432,18 +448,36 @@ struct HeightfieldSkirtCullingTests {
         }
     }
 
-    @Test("A block with no base is left out the same way")
+    @Test("A block with no base draws every triangle, so its inner faces show from below (#322)")
     func openBlock() throws {
         let field = try Self.hills()
         field.skirt = HeightfieldSkirt(baseHeight: -100, drawsBase: false, color: Scene.red)
-        let camera = Self.camera(yaw: 0.7, tilt: 0.95)
-        for rig in try Self.rigs(
-            [Scene.body(field)], camera: camera, setup: Scene.Setup(msaa: 4))
-        {
-            let difference = Self.compare(try rig.render(.never), try rig.render(.automatic))
-            #expect(rig.culled() == .front, "\(rig.name)")
-            #expect(difference.inside == 0, "\(rig.name): \(difference)")
-            #expect(difference.differing <= Self.silhouetteAllowance, "\(rig.name)")
+        let body = Scene.body(field)
+        let cameras: [(String, CameraState)] = [
+            ("below", Self.camera(yaw: 0.5, tilt: .pi - 0.6)),
+            ("straight below", Self.camera(tilt: .pi)),
+            ("ortho below", Self.camera(yaw: 1.0, tilt: 2.4, orthographic: true)),
+        ]
+        var lighting = LightingConfiguration.threePoint
+        lighting.shadowsEnabled = true
+        lighting.enableSSAO = true
+        for (name, camera) in cameras {
+            var passes = Scene.Setup(msaa: 4)
+            passes.lighting = lighting
+            let rigs =
+                try Self.rigs([body], camera: camera, setup: Scene.Setup(msaa: 4))
+                // The depth prepass of SSAO and silhouettes is the other pass that leaves them out.
+                + Self.rigs([body], camera: camera, setup: passes, allPasses: true)
+            for rig in rigs {
+                let whole = try rig.render(.never)
+                #expect(try rig.render(.automatic) == whole, "\(name) \(rig.name)")
+                #expect(rig.culled() == nil, "\(name) \(rig.name)")
+                // Left out regardless, the inner faces seen through the opening are gone.
+                let difference = Self.compare(whole, try rig.render(.always))
+                #expect(
+                    difference.differing > 1_000,
+                    "\(name) \(rig.name): only \(difference.differing) px differ")
+            }
         }
     }
 

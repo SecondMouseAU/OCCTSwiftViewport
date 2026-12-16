@@ -465,7 +465,7 @@ public struct ViewportConfiguration: Sendable {
     ///
     /// Each 64 x 64-cell tile of a ``Heightfield`` is drawn at the coarsest level of detail whose
     /// cell is no wider than this. Smaller is sharper and costs more: 4 (the default) is the
-    /// balanced setting, and 2 is a cost cliff (about nine times the 4 px GPU time on an M4 at
+    /// balanced setting, and 2 is a cost cliff (about four times the 4 px GPU time on an M4 at
     /// 1668 x 1194 with 4x MSAA, from 1-2 px triangles). Clamped to
     /// ``Heightfield/meshCellPixelsRange`` when drawn. `OffscreenRenderOptions` carries the same
     /// field.

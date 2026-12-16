@@ -7,7 +7,7 @@ parent: API Reference
 
 These types control viewport appearance, rendering fidelity, and picking. `ViewportConfiguration` is the single struct passed to `ViewportController(configuration:)` that governs everything from camera limits and grid style to anti-aliasing and tessellation quality. `ClipPlane` defines section cuts. `PickingConfiguration` gates the GPU pick-ID buffer and sets what it writes. `EdgeLineConfiguration` sets edge line width and dash pattern. The supporting enums (`RenderingQuality`, `UniformTessellationFactor`, `RenderLayer`, `AxisStyle`, `GridStyle`, and `ViewCubePosition`) are referenced by fields inside `ViewportConfiguration`.
 
-[`GestureConfiguration`](Input.md#gestureconfiguration) and [`DynamicPivotConfiguration`](Camera.md#dynamicpivotconfiguration) are documented on the Input and Camera pages respectively — `ViewportConfiguration` embeds them by value.
+[`GestureConfiguration`](Input.md#gestureconfiguration) and [`DynamicPivotConfiguration`](Camera.md#dynamicpivotconfiguration) are documented on the Input and Camera pages respectively; `ViewportConfiguration` embeds them by value.
 
 ## Topics
 
@@ -318,7 +318,7 @@ Up to v1.2.3 the dark colour was hard-coded and replaced even a custom `backgrou
 public var msaaSampleCount: Int  // default: 4
 ```
 
-Requested Metal MSAA sample count for the main color/depth attachments: `1` for no MSAA, `4` (the default) for 4× MSAA. The renderer clamps the request to a count the device supports — values below `2` mean no MSAA, otherwise the largest of 8, 4 and 2 that does not exceed the request and that `MTLDevice.supportsTextureSampleCount(_:)` accepts, falling back to `1` — so an unsupported value degrades instead of failing renderer creation. `OffscreenRenderOptions.msaaSampleCount` uses the same mapping. Use `1` in the `.performance` preset to reclaim fillrate on mobile.
+Requested Metal MSAA sample count for the main color/depth attachments: `1` for no MSAA, `4` (the default) for 4× MSAA. The renderer clamps the request to a count the device supports: values below `2` mean no MSAA, otherwise the largest of 8, 4 and 2 that does not exceed the request and that `MTLDevice.supportsTextureSampleCount(_:)` accepts, falling back to `1`, so an unsupported value degrades instead of failing renderer creation. `OffscreenRenderOptions.msaaSampleCount` uses the same mapping. Use `1` in the `.performance` preset to reclaim fillrate on mobile.
 
 ---
 
@@ -473,7 +473,7 @@ Tint for `ViewportController.hoveredBodyID` when that body is not also selected 
 public var heightfieldMeshCellPixels: Float  // default: 4
 ```
 
-The widest a [`Heightfield`](Heightfield.md) mesh cell may appear on screen, in pixels. Each 64 x 64-cell tile is drawn at the coarsest level of detail whose cell is no wider than this. Clamped to `Heightfield.meshCellPixelsRange` (`1...32`) when drawn; the sensible range is 3 to 8. 4 is the balanced default; **2 is a cost cliff**, about nine times the 4 px GPU time on an M4 at 1668 x 1194 with 4x MSAA (1.7 million triangles of one to two pixels). `OffscreenRenderOptions.heightfieldMeshCellPixels` carries the same field, and `init(matching:)` copies it.
+The widest a [`Heightfield`](Heightfield.md) mesh cell may appear on screen, in pixels. Each 64 x 64-cell tile is drawn at the coarsest level of detail whose cell is no wider than this. Clamped to `Heightfield.meshCellPixelsRange` (`1...32`) when drawn; the sensible range is 3 to 8. 4 is the balanced default; **2 is a cost cliff**, about four times the 4 px GPU time on an M4 at 1668 x 1194 with 4x MSAA (1.7 million triangles of one to two pixels). `OffscreenRenderOptions.heightfieldMeshCellPixels` carries the same field, and `init(matching:)` copies it.
 
 #### `heightfieldLatticePixels`
 
@@ -495,7 +495,7 @@ public var edgeLineConfiguration: EdgeLineConfiguration  // default: .default
 
 Width and dash pattern for body edge polylines (wireframe, shaded-with-edges and x-ray modes). See [`EdgeLineConfiguration`](#edgelineconfiguration). This is the controller's starting value: [`ViewportController.edgeLineConfiguration`](Views.md#edgelineconfiguration) changes it live, and is what the renderers read.
 
-**Example — thick dashed edges:**
+**Example: thick dashed edges:**
 
 ```swift
 var config = ViewportConfiguration.cad
@@ -514,7 +514,7 @@ public var enableFrustumCulling: Bool  // default: true
 
 When `true`, bodies whose world-space bounding box falls entirely outside the camera frustum are skipped during draw encoding. Bodies with no `boundingBox` are never culled. The shadow map pass is exempt (off-screen casters can shadow visible geometry).
 
-**Example — disable for debugging:**
+**Example: disable for debugging:**
 
 ```swift
 var config = ViewportConfiguration.cad
@@ -738,7 +738,7 @@ public init(
 
 All parameters are optional; omit any to accept its default. Construct a preset and then mutate individual fields for targeted changes.
 
-**Example — start from `.cad`, enable scale bar and millimetre label:**
+**Example: start from `.cad`, enable scale bar and millimetre label:**
 
 ```swift
 var config = ViewportConfiguration.cad
@@ -838,7 +838,7 @@ renderer.effectiveRenderingQuality    // ViewportRenderer, what its frames are d
 
 Both follow a live `ViewportController.renderingQuality` below the created one, `debugDisableTessellation`, and a [`LowPowerModeResponse`](#lowpowermoderesponse-1) quality cap in force on the live view (from its first frame on).
 
-**Example — upgrade quality on a known capable device:**
+**Example: upgrade quality on a known capable device:**
 
 ```swift
 if config.renderingQuality == .standard {
@@ -995,7 +995,7 @@ Colour and width of the outline ring the live renderer draws around a selected o
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `color` | `SIMD3<Float>` | — | Outline colour, sRGB (display) RGB. |
+| `color` | `SIMD3<Float>` | required | Outline colour, sRGB (display) RGB. |
 | `width` | `Float` | `3.0` | Outline width in drawable pixels. `0` hides the outline. |
 
 | Preset | Colour | Width |
@@ -1017,14 +1017,14 @@ Colour and strength of the surface tint blended into a selected or hovered body.
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `color` | `SIMD3<Float>` | — | Tint colour, sRGB (display) RGB, clamped to `0...1`. |
-| `strength` | `Float` | — | Share of `color` mixed in, `0...1` (clamped). `0` turns the tint off. |
+| `color` | `SIMD3<Float>` | required | Tint colour, sRGB (display) RGB, clamped to `0...1`. |
+| `strength` | `Float` | required | Share of `color` mixed in, `0...1` (clamped). `0` turns the tint off. |
 
 | Preset | Colour | Strength |
 |---|---|---|
 | `.selection` | `(0.3, 0.5, 1.0)` blue | 0.15 |
 | `.hover` | `(0.4, 0.6, 1.0)` light blue | 0.08 |
-| `.off` | — | 0 |
+| `.off` | none | 0 |
 
 The defaults are the values the shader used to hard-code, so a configuration that does not touch the tint renders exactly as before.
 
@@ -1093,14 +1093,14 @@ public init(kind: EdgeLineDashKind, dashLength: Float, gapLength: Float, dotLeng
 
 | Preset | Kind | dash / gap / dot |
 |---|---|---|
-| `.solid` | `.solid` | — |
-| `.dashed` | `.dashed` | 10 / 5 / — |
-| `.dotted` | `.dotted` | 2 / 3 / — (very short square-ended dashes; round dots are not supported) |
+| `.solid` | `.solid` | none |
+| `.dashed` | `.dashed` | 10 / 5 / none |
+| `.dotted` | `.dotted` | 2 / 3 / none (very short square-ended dashes; round dots are not supported) |
 | `.dashDot` | `.dashDot` | 8 / 3 / 2 |
 
 Pick lengths relative to your model's scale: the presets suit models a few hundred units across.
 
-**Example — dashes sized for a 50 mm part:**
+**Example: dashes sized for a 50 mm part:**
 
 ```swift
 let pattern = EdgeLineDashPattern(kind: .dashed, dashLength: 2, gapLength: 1)
@@ -1175,7 +1175,7 @@ public enum ViewCubePosition: String, CaseIterable, Sendable {
 
 Corner of the viewport that hosts the navigation cube overlay. Assigned to `ViewportConfiguration.viewCubePosition` (default `.bottomTrailing`).
 
-**Example — move cube to top-right:**
+**Example: move cube to top-right:**
 
 ```swift
 var config = ViewportConfiguration.cad
@@ -1251,7 +1251,7 @@ public init(
 
 Creates a picking configuration.
 
-**Example — enable picking with a 3 px tolerance for edges and vertices:**
+**Example: enable picking with a 3 px tolerance for edges and vertices:**
 
 ```swift
 var config = ViewportConfiguration.cad
@@ -1314,7 +1314,7 @@ public var distance: Float
 
 Signed distance from the world origin along the normal. Positive values shift the clipping boundary away from the origin in the normal direction; negative values shift it toward the origin.
 
-**Example — clip at Z = 5 (keep Z > 5):**
+**Example: clip at Z = 5 (keep Z > 5):**
 
 ```swift
 // dot((0,0,1), P) + (-5) = 0  →  plane at Z=5
@@ -1349,7 +1349,7 @@ Creates a clip plane. The `normal` is normalized at init time.
 - `distance`: Signed distance from origin along the normal (default: `0`).
 - `isEnabled`: Whether the plane is active immediately (default: `true`).
 
-**Example — section cut at X = 2 (keep X > 2):**
+**Example: section cut at X = 2 (keep X > 2):**
 
 ```swift
 let plane = ClipPlane(normal: SIMD3(1, 0, 0), distance: -2)
@@ -1389,7 +1389,7 @@ Ground plane of the Z-up world: discards all geometry below Z = 0 (the same plan
 public static let yPlane: ClipPlane
 ```
 
-Y plane at the origin — discards geometry on the negative-Y side.
+Y plane at the origin: discards geometry on the negative-Y side.
 
 #### `.xPlane`
 
@@ -1397,7 +1397,7 @@ Y plane at the origin — discards geometry on the negative-Y side.
 public static let xPlane: ClipPlane
 ```
 
-X-right plane at the origin — discards geometry on the negative-X side.
+X-right plane at the origin: discards geometry on the negative-X side.
 
 #### `.zPlane`
 
@@ -1405,9 +1405,9 @@ X-right plane at the origin — discards geometry on the negative-X side.
 public static let zPlane: ClipPlane
 ```
 
-Z-up plane at the origin — discards geometry on the negative-Z side. Same plane as `.groundPlane`.
+Z-up plane at the origin: discards geometry on the negative-Z side. Same plane as `.groundPlane`.
 
-**Example — combine two planes for a quadrant section view:**
+**Example: combine two planes for a quadrant section view:**
 
 ```swift
 controller.clipPlanes = [

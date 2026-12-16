@@ -111,58 +111,70 @@ struct HeightfieldPerformanceTests {
         }
     }
 
-    @Test("Where the GPU time goes: variants of the static scene")
+    @Test("Where the GPU time goes: variants of the static scene, drawn in turn")
     func variants() throws {
-        guard let renderer = OffscreenRenderer() else { return }
         let field = try HeightfieldScene.terrainField(width: 2000, height: 2000)
         let body = HeightfieldScene.body(field)
-        func measure(
-            _ name: String, mode: DisplayMode = .shaded, msaa: Int = 4, target: Float = 4,
-            forced: Int? = nil, size: (Int, Int) = (1668, 1194), allPasses: Bool = false
-        ) {
-            renderer.heightfieldForcedLevel = forced
-            var gpu: [Double] = []
-            var tiles = 0
-            var histogram: [Int] = []
-            for frame in 0..<20 {
-                let angle = Float(frame) * 0.03
-                let camera = CameraState(
-                    rotation: simd_quatf(angle: angle, axis: SIMD3(0, 0, 1))
-                        * simd_quatf(angle: 0.9, axis: SIMD3(1, 0, 0)),
-                    distance: 2600, pivot: SIMD3(1000, 1000, 0))
+        struct Variant {
+            var name: String
+            var mode: DisplayMode = .shaded
+            var msaa = 4
+            var target: Float = 4
+            var forced: Int?
+            var size = (1668, 1194)
+            var allPasses = false
+        }
+        let variants = [
+            Variant(name: "shaded msaa4 target2", target: 2),
+            Variant(name: "unlit msaa4 target2", mode: .unlit, target: 2),
+            Variant(name: "shaded msaa1 target2", msaa: 1, target: 2),
+            Variant(name: "shaded msaa4 target4"),
+            Variant(name: "shaded msaa1 target4", msaa: 1),
+            Variant(name: "shaded msaa4 target4 + shadows + SSAO + silhouettes", allPasses: true),
+            Variant(name: "shaded msaa4 target8", target: 8),
+            Variant(name: "shaded msaa4 forced L3", forced: 3),
+            Variant(name: "shaded msaa4 forced L5", forced: 5),
+            Variant(name: "shaded msaa4 forced L6", forced: 6),
+            Variant(name: "shaded msaa4 target2 1024x768", target: 2, size: (1024, 768)),
+        ]
+        // A renderer each, and every variant drawn once per camera position, so that the GPU's
+        // clock state moves all of them together rather than one against the next.
+        let renderers = try variants.map { variant in
+            let renderer = try #require(OffscreenRenderer())
+            renderer.heightfieldForcedLevel = variant.forced
+            return renderer
+        }
+        var gpu = [[Double]](repeating: [], count: variants.count)
+        for frame in 0..<60 {
+            let camera = CameraState(
+                rotation: simd_quatf(angle: Float(frame) * 0.03, axis: SIMD3(0, 0, 1))
+                    * simd_quatf(angle: 0.9, axis: SIMD3(1, 0, 0)),
+                distance: 2600, pivot: SIMD3(1000, 1000, 0))
+            for (i, variant) in variants.enumerated() {
                 var options = HeightfieldScene.options(
-                    width: size.0, height: size.1, camera: camera, displayMode: mode)
-                options.msaaSampleCount = msaa
-                options.heightfieldMeshCellPixels = target
-                if allPasses {
+                    width: variant.size.0, height: variant.size.1, camera: camera,
+                    displayMode: variant.mode)
+                options.msaaSampleCount = variant.msaa
+                options.heightfieldMeshCellPixels = variant.target
+                if variant.allPasses {
                     // Shadow map, SSAO and silhouettes: the shadow and depth prepasses draw the
                     // field again.
                     options.lightingConfiguration.shadowsEnabled = true
                     options.lightingConfiguration.enableSSAO = true
                     options.enableSilhouettes = true
                 }
-                _ = renderer.render(bodies: [body], options: options)
-                if frame >= 5 { gpu.append(renderer.lastGPUSeconds * 1e3) }
-                if let plan = renderer.heightfieldState(forBodyID: "field")?.lastPlan {
-                    tiles = plan.tileCount
-                    histogram = plan.levelHistogram
-                }
+                _ = renderers[i].render(bodies: [body], options: options)
+                if frame >= 10 { gpu[i].append(renderers[i].lastGPUSeconds * 1e3) }
             }
+        }
+        for (i, variant) in variants.enumerated() {
+            let plan = renderers[i].heightfieldState(forBodyID: "field")?.lastPlan
             print(
                 String(
-                    format: "VARIANT %@: gpu %.2f ms (%d tiles, levels %@)", name, Self.median(gpu),
-                    tiles, "\(histogram)"))
+                    format: "VARIANT %@: gpu %.2f ms (best %.2f; %d tiles, levels %@)",
+                    variant.name, Self.median(gpu[i]), gpu[i].min() ?? 0, plan?.tileCount ?? 0,
+                    "\(plan?.levelHistogram ?? [])"))
         }
-        measure("shaded msaa4 target2", target: 2)
-        measure("unlit msaa4 target2", mode: .unlit, target: 2)
-        measure("shaded msaa1 target2", msaa: 1, target: 2)
-        measure("shaded msaa4 target4")
-        measure("shaded msaa4 target4 + shadows + SSAO + silhouettes", allPasses: true)
-        measure("shaded msaa4 target8", target: 8)
-        measure("shaded msaa4 forced L3", forced: 3)
-        measure("shaded msaa4 forced L5", forced: 5)
-        measure("shaded msaa4 forced L6", forced: 6)
-        measure("shaded msaa4 target2 1024x768", target: 2, size: (1024, 768))
     }
 
     @Test("The .wireframe lattice against the shaded surface (#254), frame by frame")
@@ -295,9 +307,10 @@ struct HeightfieldPerformanceTests {
                 "4 px, msaa4: walls and base, far faces left out, against the bare sheet",
                 Variant(), Variant(skirt: skirt, culling: .automatic)
             ),
+            // An open block is never culled (#322), so this one forces it: what the rule gives up.
             (
-                "4 px, msaa4: walls only, far faces left out, against drawn whole",
-                Variant(skirt: open), Variant(skirt: open, culling: .automatic)
+                "4 px, msaa4: walls only, far faces forced out, against drawn whole",
+                Variant(skirt: open), Variant(skirt: open, culling: .always)
             ),
             (
                 "4 px, msaa1: walls and base, drawn whole", Variant(msaa: 1),
@@ -385,7 +398,7 @@ struct HeightfieldPerformanceTests {
             // and a pair that claims to leave the far faces out must have left them out.
             #expect(wallTiles > 0, "\(name): the skirted frame planned no wall tiles")
             #expect(
-                (second.culling == .automatic) == (culledFrames == gpu[1].count),
+                (second.culling != .never) == (culledFrames == gpu[1].count),
                 "\(name): far faces left out in \(culledFrames) of \(gpu[1].count) frames")
         }
         renderer.heightfieldSkirtCulling = .automatic

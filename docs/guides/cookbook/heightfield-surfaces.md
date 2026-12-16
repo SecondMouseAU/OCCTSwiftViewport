@@ -59,9 +59,9 @@ let terrain = try Heightfield(
 A heightfield body draws only the field: its mesh arrays are ignored. `color`, `material` (including
 opacity), `transform`, `isVisible` and `renderLayer` apply as for a mesh. The mesh cell target
 (`heightfieldMeshCellPixels`, 4 px by default) trades sharpness for GPU time; leave it alone unless
-you have measured. **On an iPad the default costs about 20 ms per frame at full resolution with 4x
-MSAA, which misses 60 fps**: use 6 px or `msaaSampleCount: 1` there (about 6 ms). See
-[Things to know](#things-to-know).
+you have measured. **On an iPad the default cost about 20 ms per frame at full resolution with 4x
+MSAA, which misses 60 fps**: 6 px or `msaaSampleCount: 1` took about 6 ms there (measured before #297,
+not re-measured). See [Things to know](#things-to-know).
 
 ---
 
@@ -241,12 +241,13 @@ Edit a **band** of edge rows when you cut the edge of a block: a coarse level of
 minimum over its window, so a single row raised above its neighbours shows at full detail only
 (lowering it shows at every level).
 
-On an M4 a 2000 x 2000 field costs about **0.05 ms of GPU more with a skirt** at the default settings
-(under 2% of the sheet's 2.8 ms) seen from outside the block: the renderer leaves out the triangles
-that face away from the camera, which are hidden anyway. Where it cannot tell they are hidden (a section
-plane is active, the camera is inside the block or close enough to cut it, the block is translucent) it
-draws them, and the skirt costs about 0.5 ms there, mostly the base, which `drawsBase: false` drops.
-Measured with and without the skirt frame by frame; nothing is measured on an iPad or an iPhone. See
+On an M4 a 2000 x 2000 field costs about **0.2 ms of GPU more with a skirt** at the default settings,
+a few percent of the frame, seen from outside the block: the renderer leaves out the triangles that face
+away from the camera, which are hidden anyway. Where it cannot tell they are hidden (a section plane is
+active, the camera is inside the block or close enough to cut it, the block is translucent) it draws them,
+and the skirt costs 0.25 to 0.8 ms there, mostly the base. A block with no base (`drawsBase: false`) is
+open underneath and is always drawn whole, at 0.2 to 0.3 ms. Measured with and without the skirt frame by
+frame; nothing is measured on an iPad or an iPhone. See
 [Cost of the skirt](../../reference/Heightfield.md#cost-of-the-skirt).
 
 ---
@@ -339,13 +340,14 @@ surface pick (`PickResult.heightfield` with the cell under it).
   upload (11 bits of mantissa; it falls back to float32 on Intel Macs).
 - **If the GPU cannot hold a field** the renderer logs once (`os.Logger`, subsystem
   `OCCTSwiftViewport`, category `Heightfield`) and does not draw it.
-- **Cost.** On an M4 in a release build a 2000 x 2000 field costs about 2.6 ms of GPU at the default
-  target; 2 px is a 9x cliff. On an iPad Pro (M2) at 2732 x 2048 the same field costs about 20 ms at
+- **Cost.** On an M4 in a release build a 2000 x 2000 field costs about 4.3 ms of GPU at the default
+  target; 2 px is a cliff, about four times that. The iPad and iPhone figures that follow were measured
+  before #297 and not re-measured. On an iPad Pro (M2) at 2732 x 2048 the same field cost about 20 ms at
   the default target with 4x MSAA, which misses a 60 fps budget; with 6 px, or with MSAA off at
-  4 px, it is about 6 ms. The default stays at 4 px on every platform, so choose the setting for
-  your device. On an iPhone 15 Pro (2556 x 1179) the default costs about 4 ms early in a run and 6
-  to 13 ms once the phone has warmed, so the surface alone holds 60 fps; with shadows, SSAO and
-  silhouettes on it is about 11 ms early and about 22 ms warm. 5 px has not been measured anywhere.
+  4 px, it was about 6 ms. The default stays at 4 px on every platform, so choose the setting for
+  your device. On an iPhone 15 Pro (2556 x 1179) the default cost about 4 ms early in a run and 6
+  to 13 ms once the phone had warmed, so the surface alone held 60 fps; with shadows, SSAO and
+  silhouettes on it was about 11 ms early and about 22 ms warm. 5 px has not been measured anywhere.
   Measure in a **release** build, since a debug build's GPU timings are not representative. The
   reference has the [iPad table](../../reference/Heightfield.md#cost-on-an-ipad) and the
   [iPhone table](../../reference/Heightfield.md#cost-on-an-iphone).
