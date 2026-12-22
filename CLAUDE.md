@@ -34,9 +34,9 @@ swift package clean && swift build
 cd Examples/MetalDemo && swift run OCCTSwiftMetalDemo
 ```
 
-The Xcode project (`OCCTSwiftViewport.xcodeproj`) is generated from `project.yml` via [XcodeGen](https://github.com/yonaskolb/XcodeGen). It has two schemes: `OCCTSwiftMetalDemo_iOS` and `OCCTSwiftMetalDemo_macOS`. Regenerate after structural changes with `xcodegen`.
+The Xcode project (`OCCTSwiftViewport.xcodeproj`) is generated from `project.yml` via [XcodeGen](https://github.com/yonaskolb/XcodeGen). Its schemes are `OCCTSwiftMetalDemo_iOS` and `OCCTSwiftMetalDemo_macOS`, plus `DirectMeshVerify_iOS` and `DirectMeshVerify_macOS` from the included `Examples/DirectMeshVerify/target.yml`. Regenerate after structural changes with `xcodegen`.
 
-**Note:** the library and its tests depend on no OCCTSwift package (`Package.swift`). Only the demo does: `Examples/MetalDemo/Package.swift` and `project.yml` take OCCTSwift and OCCTSwiftInteraction by URL. For OCCT and OCCTSwift signatures, follow `okf/policies/context-first.md`.
+**Note:** the library and its tests depend on no OCCTSwift package (`Package.swift`). Two examples do: `Examples/MetalDemo/Package.swift` and `project.yml` take OCCTSwift and OCCTSwiftInteraction by URL, and `Examples/CookbookRender/Package.swift` takes OCCTSwift and OCCTSwiftTools from sibling checkouts, so a public API change must still compile in both. For OCCT and OCCTSwift signatures, follow `okf/policies/context-first.md`.
 
 ## Architecture
 
@@ -106,7 +106,7 @@ Three rotation styles: **arcball** (Ken Shoemake virtual sphere), **turntable** 
 
 ## Key Conventions
 
-- **Public API re-export:** `Sources/OCCTSwiftViewport/OCCTSwiftViewport.swift` uses underscore-prefixed typealiases (`public typealias _CameraState = CameraState`) to aggregate the public types. Consumers import the module and use `_TypeName` directly.
+- **Public API re-export:** `Sources/OCCTSwiftViewport/OCCTSwiftViewport.swift` uses underscore-prefixed typealiases (`public typealias _CameraState = CameraState`) to re-export most of the public types (a few, such as `GridStyle` and `HeightfieldSkirt`, have no alias). Consumers import the module and use `_TypeName` directly.
 - **Primitives for testing:** `ViewportBody` has factory methods (`.box()`, `.cylinder()`, `.sphere()`) in `Primitives.swift`. Their `up:` parameter defaults to `.y` for source compatibility; pass `.z` for the Z-up viewport world
 - **Platform branching:** `#if os(iOS)` / `#elseif os(macOS)` within shared files (not separate files per platform). macOS uses a custom `ScrollCaptureMTKView` subclass for scroll/mouse events.
 - **Resources:** never touch `Bundle.module`. Its generated accessor ends in `fatalError` when the resource bundle is missing, which the failable renderer inits cannot catch. `ModuleResourceBundle.locate()` (`Renderer/ModuleResourceBundle.swift`) searches the directories the accessor does and returns `nil`, so a missing bundle reaches `RendererSharedSetup.loadLibrary`'s `nil` path (#276). `BundleLookupTests` runs `Tests/BundleLookupProbe`, a non-product executable, copied away from the bundle to prove it.
