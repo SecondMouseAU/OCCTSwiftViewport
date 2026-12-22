@@ -127,9 +127,10 @@ field.replace(
 ```
 
 `replace` runs on the caller's thread under a lock and is safe from any thread. On an M4 in a release
-build, 200 regions of 130 x 120 cells (3.1 million cells) take 16 to 20 ms, 80 to 100 microseconds each,
-which is the practical CPU limit of the update path. It was 2.6 to 4.2 ms before #298, which added a
-test of each cell for [emptiness](#empty-cells) (see [Cost](#cost)).
+build, 200 regions of 130 x 120 cells (3.1 million cells) take 0.9 to 1.8 ms, 5 to 9 microseconds each.
+That is for rows in which every new height is finite, which `replace` copies whole after one scan
+for their range. A row that holds an [empty](#empty-cells) height, or that replaces one, is tested
+cell by cell, and 200 regions made only of such rows take 15 to 16 ms (see [Cost](#cost)).
 
 ### `heightRange` and `recomputeHeightRange()`
 
@@ -905,9 +906,12 @@ it was slower**, by 0.6 to 1.4 ms at 4 px (0.2 to 1.1 ms with a skirt), so dropp
 less than it did.
 
 CPU encode of a whole frame, plan included, read 0.4 to 0.6 ms on this shared Mac (it was about 0.13 ms
-when first measured; how much of that is load was not tested). `replace` x 200 takes 16 to 20 ms on the
-caller's thread, against 2.6 to 4.2 ms when first measured: the difference is the test of each cell for
-emptiness that #298 added, since the same benchmark with the loop as it was before reads 2.4 to 4.9 ms.
+when first measured; how much of that is load was not tested). `replace` x 200 takes 0.9 ms (sliding regions) to 1.8 ms (disjoint ones) on the
+caller's thread. It was 2.6 to 4.2 ms when first measured, and 15 to 16 ms between #298, which added
+a test of each cell for emptiness, and #331, which keeps that test to the rows that need it: a row
+whose new heights are all finite, in a field with no empty cell or over old heights that are all
+finite too, is scanned once for its range and copied whole. The same run with that path switched
+off read 15 to 16 ms, so a region made of rows with empty cells still costs that much.
 
 The benchmark is `HeightfieldPerformanceTests`, off by default:
 `VIEWPORT_HEIGHTFIELD_PERF=1 swift test -c release -Xswiftc -enable-testing --filter HeightfieldPerformanceTests`.
