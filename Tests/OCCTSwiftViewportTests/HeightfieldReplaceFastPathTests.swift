@@ -112,6 +112,28 @@ struct HeightfieldReplaceFastPathTests {
         #expect(range?.hi == .greatestFiniteMagnitude)
     }
 
+    @Test("A row copied whole takes its attributes and ids with it, clipped as the heights are")
+    func attributesAndIDsFollow() throws {
+        let field = try Heightfield(
+            width: 40, height: 4, heights: [Float](repeating: 1, count: 160),
+            ids: [UInt32](repeating: 0, count: 160))
+        let region = HeightfieldRegion(x: 30, y: 1, width: 20, height: 2)
+        field.replace(
+            region: region, heights: (0..<40).map { Float($0) },
+            attributes: (0..<40).map { UInt8($0) }, ids: (0..<40).map { UInt32($0 + 100) })
+        for row in 0..<2 {
+            for column in 0..<10 {
+                let cell = try #require(field.sample(x: 30 + column, y: 1 + row))
+                let index = row * 20 + column
+                #expect(cell.height == Float(index))
+                #expect(cell.attribute == UInt8(index))
+                #expect(cell.id == UInt32(index + 100))
+            }
+        }
+        #expect(try #require(field.sample(x: 29, y: 1)).height == 1)
+        #expect(field.heightRange == 0...29)
+    }
+
     @Test(
         "Random edits leave the heights, range, empty count, bounds and presence log of the per-cell rule",
         arguments: [false, true])
@@ -145,7 +167,9 @@ struct HeightfieldReplaceFastPathTests {
                 Float.random(in: -20...30, using: &generator)
             }
             // A third of the edits are all finite, a third empty a few cells, a third a whole row.
-            switch step % 3 {
+            // A field that starts whole stays whole for its first 150 edits, so the path that
+            // never reads the old heights is run many times, not once.
+            switch !startsWithEmptyCells && step < 150 ? 0 : step % 3 {
             case 1:
                 for _ in 0..<3 {
                     values[Int.random(in: 0..<values.count, using: &generator)] =

@@ -130,7 +130,7 @@ field.replace(
 build, 200 regions of 130 x 120 cells (3.1 million cells) take 0.9 to 1.8 ms, 5 to 9 microseconds each.
 That is for rows in which every new height is finite, which `replace` copies whole after one scan
 for their range. A row that holds an [empty](#empty-cells) height, or that replaces one, is tested
-cell by cell, and 200 regions made only of such rows take 15 to 16 ms (see [Cost](#cost)).
+cell by cell, which is several times slower (see [Cost](#cost)).
 
 ### `heightRange` and `recomputeHeightRange()`
 
@@ -911,7 +911,8 @@ caller's thread. It was 2.6 to 4.2 ms when first measured, and 15 to 16 ms betwe
 a test of each cell for emptiness, and #331, which keeps that test to the rows that need it: a row
 whose new heights are all finite, in a field with no empty cell or over old heights that are all
 finite too, is scanned once for its range and copied whole. The same run with that path switched
-off read 15 to 16 ms, so a region made of rows with empty cells still costs that much.
+off, so with every row tested cell by cell, read 15 to 16 ms. A region made of rows with empty cells
+was not timed; it takes the per-cell loop after the scan.
 
 The benchmark is `HeightfieldPerformanceTests`, off by default:
 `VIEWPORT_HEIGHTFIELD_PERF=1 swift test -c release -Xswiftc -enable-testing --filter HeightfieldPerformanceTests`.
