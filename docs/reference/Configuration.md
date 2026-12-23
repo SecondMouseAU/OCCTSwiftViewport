@@ -1033,7 +1033,7 @@ The defaults are the values the shader used to hard-code, so a configuration tha
 ## EdgeLineConfiguration
 
 ```swift
-public struct EdgeLineConfiguration: Sendable
+public struct EdgeLineConfiguration: Sendable, Equatable
 ```
 
 Controls how body edges are drawn: polyline `edges`, analytic `arcs` (sampled each frame, with the dash pattern running continuously round the arc) and the edges of `RenderLayer.overlay` bodies. With `useQuadExpansion` on (the default), each edge segment is expanded into a screen-aligned quad, which is what makes widths other than 1 px and dash patterns possible. Width is constant in screen space regardless of camera distance. Both `ViewportRenderer` (via `ViewportController.edgeLineConfiguration`, which starts from `ViewportConfiguration.edgeLineConfiguration` and can change while the viewport runs) and `OffscreenRenderer` (via `OffscreenRenderOptions.edgeLineConfiguration`, which `init(matching:)` copies from the controller's live value) honour it.

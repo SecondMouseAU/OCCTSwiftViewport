@@ -74,7 +74,7 @@ public struct EdgeLineDashPattern: Sendable, Hashable {
 }
 
 /// Configuration for edge/wireframe line rendering.
-public struct EdgeLineConfiguration: Sendable {
+public struct EdgeLineConfiguration: Sendable, Equatable {
     /// Line width in pixels (1.0 = default thin line).
     public var width: Float
     /// Dash pattern for edges.
