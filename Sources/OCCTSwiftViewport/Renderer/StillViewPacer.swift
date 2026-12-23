@@ -57,6 +57,18 @@ final class StillViewPacer {
     }
     /// Whether a paused view checks on a timer; a test turns it off to make every check itself.
     var checksOnTimer = true
+    /// Whether a frame drawn in `view` could be seen; a test's own for a view in no window.
+    var canShow: @MainActor (MTKView) -> Bool = StillViewPacer.isOnScreen
+
+    /// Whether `view` is in a window, and on iOS and visionOS in a scene in the foreground.
+    static func isOnScreen(_ view: MTKView) -> Bool {
+        #if os(macOS)
+            return view.window != nil
+        #else
+            guard let state = view.window?.windowScene?.activationState else { return false }
+            return state == .foregroundActive || state == .foregroundInactive
+        #endif
+    }
 
     init() {
         lastActivity = ProcessInfo.processInfo.systemUptime
@@ -90,7 +102,8 @@ final class StillViewPacer {
 
     /// A refresh of `view` found nothing to draw.
     func viewWasStill(_ view: MTKView) {
-        guard view === self.view, !isAsleep, now() - lastActivity >= Self.stillPeriod
+        guard view === self.view, !isAsleep, now() - lastActivity >= Self.stillPeriod,
+            canShow(view)
         else { return }
         fallAsleep(view)
     }
@@ -113,21 +126,25 @@ final class StillViewPacer {
     /// Asks a paused view whether a frame is due, and wakes it if one is.
     func check() {
         guard isAsleep else { return }
-        guard let view, let renderer else {
+        // Out of its window or in the background a view is left to its own timer, which the
+        // system stops there, as it was before this existed: nothing is drawn or checked.
+        guard let view, let renderer, canShow(view) else {
             wakeUp(drawing: false)
             return
         }
         checksWhileAsleep += 1
-        if !settingsMayHaveChanged { checksWithoutSettings += 1 }
-        // Read before the question is asked, so a change made during it wakes the view.
-        let heard = isListening ? nil : Heard(controller?.redrawSignal, renderer.inPlaceContents)
         // Every setting compared is a published property, and a paused view's settings are the
         // ones drawn, so they are read again only once the controller has published a change.
-        if renderer.frameIsDue(in: view, comparingSettings: settingsMayHaveChanged) {
+        // Cleared before the question is asked, so a change published during it is kept.
+        let comparingSettings = settingsMayHaveChanged
+        settingsMayHaveChanged = false
+        if !comparingSettings { checksWithoutSettings += 1 }
+        // Read before the question is asked, so a change made during it wakes the view.
+        let heard = isListening ? nil : Heard(controller?.redrawSignal, renderer.inPlaceContents)
+        if renderer.frameIsDue(in: view, comparingSettings: comparingSettings) {
             wakeUp(drawing: true)
-        } else {
-            settingsMayHaveChanged = false
-            if let heard { listen(from: heard) }
+        } else if let heard {
+            listen(from: heard)
         }
     }
 

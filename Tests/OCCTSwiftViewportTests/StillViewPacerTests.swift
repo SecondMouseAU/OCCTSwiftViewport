@@ -21,6 +21,10 @@ import simd
 
 @testable import OCCTSwiftViewport
 
+#if os(macOS)
+    import AppKit
+#endif
+
 /// Seconds a test moves by hand.
 @MainActor
 final class HandClock {
@@ -53,6 +57,8 @@ extension DrawingViewport {
         renderer.pausesWhenStill(view)
         pacer.now = { clock.seconds }
         pacer.checksOnTimer = checksOnTimer
+        // The fixture's view is in no window, where the pacer would leave it alone.
+        pacer.canShow = { _ in true }
         return clock
     }
 
@@ -147,6 +153,44 @@ struct StillViewPacerTests {
         #expect(!viewport.refresh())
         #expect(!viewport.view.isPaused)
     }
+
+    @Test("A view in no window is not paused, and a paused one that leaves it runs undrawn")
+    func offScreen() async throws {
+        let unseen = try DrawingViewport.settled()
+        let clock = unseen.pausingWhenStill()
+        unseen.pacer.canShow = StillViewPacer.isOnScreen
+        clock.seconds += 10
+        #expect(!unseen.refresh())
+        #expect(!unseen.pacer.isAsleep, "a view in no window was paused")
+
+        // Paused, then gone from its window: a change wakes it, and it draws nothing there.
+        let viewport = try await DrawingViewport.asleep(checksOnTimer: true)
+        viewport.pacer.canShow = { _ in false }
+        let checks = viewport.pacer.checksWhileAsleep
+        let drew = await viewport.drewAfterWake { viewport.controller.showGrid.toggle() }
+        #expect(!drew)
+        #expect(!viewport.pacer.isAsleep)
+        #expect(!viewport.view.isPaused)
+        #expect(viewport.pacer.checksWhileAsleep == checks)
+        // Its own refresh, when it has one again, draws the change.
+        viewport.pacer.canShow = { _ in true }
+        #expect(viewport.refresh())
+    }
+
+    #if os(macOS)
+        @Test("On screen means in a window")
+        func onScreen() throws {
+            let viewport = try DrawingViewport.settled()
+            #expect(!StillViewPacer.isOnScreen(viewport.view))
+            let window = NSWindow(
+                contentRect: viewport.view.frame, styleMask: [.borderless], backing: .buffered,
+                defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView?.addSubview(viewport.view)
+            #expect(StillViewPacer.isOnScreen(viewport.view))
+            viewport.view.removeFromSuperview()
+        }
+    #endif
 
     @Test("A view that draws at every refresh is never paused")
     func optedOutNeverSleeps() throws {
@@ -401,11 +445,17 @@ struct StillViewPacerTests {
         let update = MetalViewRepresentable(
             renderer: viewport.renderer, backgroundColor: SIMD4(0.9, 0.9, 0.9, 1),
             preferredFramesPerSecond: viewport.view.preferredFramesPerSecond)
+        // The view's colour as the representable sets it, so that only the body changes below.
+        update.apply(to: viewport.view)
+        await mainQueueTurn()
+        try await viewport.fallAsleepAgain()
+        #expect(await !viewport.drewAfterWake { update.apply(to: viewport.view) })
         let drew = await viewport.drewAfterWake {
             viewport.box.bodies[0].color = SIMD4(0.1, 0.9, 0.2, 1)
             update.apply(to: viewport.view)
         }
         #expect(drew)
+        #expect(!viewport.pacer.isAsleep)
     }
 
     #if os(macOS)
@@ -420,6 +470,7 @@ struct StillViewPacerTests {
             renderer.pausesWhenStill(view)
             viewport.pacer.now = { clock.seconds }
             viewport.pacer.checksOnTimer = false
+            viewport.pacer.canShow = { _ in true }
             func fallAsleep() async throws {
                 for _ in 0..<700 where viewport.refresh(view) {}
                 clock.seconds += 1

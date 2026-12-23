@@ -556,7 +556,7 @@ A view that draws nothing still cost a comparison at every refresh, up to 120 a 
 | A published property of the controller: a setting, the camera (a gesture, an animation, inertia), the selection, Low Power Mode | The controller's `objectWillChange`. The comparison is made once the value is stored, on the next turn of the main queue |
 | `setNeedsRedraw()`, the renderer's environment map loads, `invalidateBuffers()`, a frame the GPU failed to draw, the notifications (the app or a window coming back, a change of screen or thermal state), the view's return to a window | The redraw signal, from any thread |
 | The view's size and scale | The view's layout (`setFrameSize` and `viewDidChangeBackingProperties` on macOS, `layoutSubviews` on iOS and visionOS) |
-| The background colour, an appearance change, bodies held in SwiftUI state (`@State`, `@Published`, `@Observable`) | The SwiftUI update of the view |
+| The background colour, an appearance change, bodies held in SwiftUI state (`@State`, `@Published`, `@Observable`) | The SwiftUI update of the view, and each evaluation of `MetalViewportView`'s body |
 | A heightfield edit (`replace`, `skirt`, `ramp`, `rampColorSpace`, `recomputeHeightRange()`) | The heightfield, from any thread |
 | A frame drawn off screen on the view's renderer | The renderer |
 | Bodies behind a `Binding` that tells SwiftUI nothing | Nothing announces this: a paused view is checked by a timer, every 250 ms at most |
@@ -565,7 +565,7 @@ Being asked is not being drawn. The comparison decides, exactly as it does at a 
 
 When a frame is due the view draws it there and then, without waiting for its refresh timer, and that timer runs again until the view has been still for another half second. So the first frame after a gesture or an announced change is encoded no later than a running view would encode it. A change that announces nothing is on screen within 250 ms, plus the time to draw it, when it is the first after a still period; the ones that follow within half a second of a frame are seen at the next refresh, as before. A host that changes bodies behind such a `Binding` and wants the first frame at once calls `setNeedsRedraw()`, or holds the bodies in SwiftUI state.
 
-A picture that is still converging (TAA, the load governor) keeps the view running, and so does `drawsOnlyOnChanges = false`.
+A picture that is still converging (TAA, the load governor) keeps the view running, and so does `drawsOnlyOnChanges = false`. A view in no window, or on iOS and visionOS in a scene that is not in the foreground, is not paused, and a paused view that is asked there runs again without drawing or checking: it is left to its own timer, which the system stops, as before issue #343.
 
 The cost: a paused view makes 4 to 5 comparisons a second in place of `preferredFramesPerSecond`, and they are cheaper ones. The figures are in [Pause when idle](Power.md#pause-when-idle); they come from a view in no window, and a paused view on screen has not been measured.
 
