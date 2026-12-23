@@ -1583,7 +1583,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
         let displayMode = controller.displayMode
         // The frame's scene uniforms, built once (#336): every pass draws from a copy of this
-        // value and sets what differs for it, `modelMatrix` per body. Reading the controller's
+        // value and sets what differs for it, as `modelMatrix` per body. Reading the controller's
         // settings again for each body in each pass took close to half of this function's CPU
         // time with 1,000 bodies.
         let frameUniforms = Uniforms(

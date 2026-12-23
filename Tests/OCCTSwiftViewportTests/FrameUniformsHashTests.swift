@@ -118,9 +118,53 @@ struct FrameUniformsHashTests {
         return body
     }
 
-    /// Opaque, translucent, scaled, direct-mesh, point and heightfield bodies.
+    /// A ring of analytic arcs with no mesh.
+    private static func arcRing() -> ViewportBody {
+        var body = ViewportBody(
+            id: "arcs", vertexData: [], indices: [], edges: [], color: SIMD4(0.9, 0.2, 0.6, 1))
+        body.arcs = [
+            ViewportArc(center: .zero, radius: 0.7, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0)),
+            ViewportArc(
+                center: SIMD3(0, 0, 0.4), radius: 0.5, xAxis: SIMD3(1, 0, 0),
+                yAxis: SIMD3(0, 0, 1), startAngle: 0.3, endAngle: 2.4),
+        ]
+        return body
+    }
+
+    /// A mesh and a heightfield on the overlay layer, drawn last and on top.
+    private static func overlays() throws -> [ViewportBody] {
+        var marker = placed(
+            .box(id: "marker", width: 0.4, height: 0.4, depth: 0.4, color: SIMD4(1, 0.9, 0.1, 1)),
+            at: SIMD3(0.4, -0.6, 0.9))
+        marker.renderLayer = .overlay
+        marker.arcs = [
+            ViewportArc(center: .zero, radius: 0.45, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, 1))
+        ]
+        let side = 24
+        let heights = (0..<side * side).map { 0.2 + 0.1 * sin(Float($0 % side) * 0.4) }
+        var patch = ViewportBody(
+            id: "patch", vertexData: [], indices: [], edges: [],
+            color: SIMD4(0.8, 0.3, 0.8, 1),
+            heightfield: try Heightfield(width: side, height: side, heights: heights))
+        var m = matrix_identity_float4x4
+        m.columns.0.x = 0.04
+        m.columns.1.y = 0.04
+        m.columns.3 = SIMD4<Float>(-2.6, 0.8, 0.2, 1)
+        patch.transform = m
+        patch.renderLayer = .overlay
+        return [marker, patch]
+    }
+
+    /// Opaque, translucent, scaled, direct-mesh, point, arc, heightfield and overlay bodies.
     private static func bodies() throws -> [ViewportBody] {
-        [
+        var scaled = placed(
+            .cylinder(id: "scaled", radius: 0.4, height: 1.2, up: .z),
+            at: SIMD3(1.6, 0, 0), scale: SIMD3(1.5, 0.6, 1))
+        scaled.arcs = [
+            ViewportArc(
+                center: SIMD3(0, 0, 0.6), radius: 0.4, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
+        ]
+        return [
             placed(
                 .box(
                     id: "box", width: 1.2, height: 0.8, depth: 1, color: SIMD4(0.85, 0.45, 0.2, 1)),
@@ -128,16 +172,15 @@ struct FrameUniformsHashTests {
             placed(
                 .sphere(id: "sphere", radius: 0.6, color: SIMD4(0.25, 0.55, 0.9, 1), up: .z),
                 at: SIMD3(0, 0.2, 0.3)),
-            placed(
-                .cylinder(id: "scaled", radius: 0.4, height: 1.2, up: .z),
-                at: SIMD3(1.6, 0, 0), scale: SIMD3(1.5, 0.6, 1)),
+            scaled,
             placed(
                 .box(id: "glass", width: 1, height: 1, depth: 1, color: SIMD4(0.2, 0.8, 0.4, 0.5)),
                 at: SIMD3(-0.6, -1.6, 0.2)),
             placed(directSphere(), at: SIMD3(1.2, -1.6, 0)),
             placed(pointCloud(), at: SIMD3(0, 1.8, -0.5)),
+            placed(arcRing(), at: SIMD3(-1.8, 1.6, 0.3)),
             try terrain(),
-        ]
+        ] + (try overlays())
     }
 
     private static var camera: CameraState {
