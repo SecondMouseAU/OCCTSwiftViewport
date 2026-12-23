@@ -655,7 +655,11 @@ final class HeightfieldRenderCache {
                 continue
             }
             active.insert(body.id)
-            guard body.isVisible else { continue }
+            guard body.isVisible else {
+                // A hidden field gets no updates, so nothing else would free these.
+                states[body.id]?.releaseKeptStaging()
+                continue
+            }
             let index = objectIndex
             objectIndex += 1
             if shared == nil { shared = HeightfieldShared(device: device, library: library) }
@@ -728,9 +732,9 @@ final class HeightfieldRenderCache {
 ///
 /// Keeps the height texture (level 0 plus the min pyramid), the attribute texture and the colour
 /// ramp, and brings them up to date from the field's change log: only the 64 x 64 tiles touched by
-/// edits since the version this renderer last drew are copied (through a pooled staging buffer,
-/// blitted at the head of the frame's command buffer, so the CPU never writes a texture the GPU
-/// may still be reading) and the pyramid is rebuilt over those tiles.
+/// edits since the version this renderer last drew are copied (through a staging buffer from
+/// `HeightfieldStaging`, blitted at the head of the frame's command buffer, so the CPU never writes
+/// a texture the GPU may still be reading) and the pyramid is rebuilt over those tiles.
 @MainActor
 final class HeightfieldGPU {
     let field: Heightfield
@@ -742,13 +746,20 @@ final class HeightfieldGPU {
     let attributes: MTLTexture
     private let levelViews: [MTLTexture]
     private(set) var rampBuffer: MTLBuffer
-    private let staging: FrameBufferPool
+    private let staging: HeightfieldStaging
     private var seenVersion: UInt64 = 0
     private var seenRampVersion: UInt64 = 0
     private var rampSpace: AuthoredColorSpace = .sRGB
     /// The tiles with empty cells as of `seenVersion`; `nil` while the field has none.
     private(set) var holes: HeightfieldHoles?
     var maxHolePatches = HeightfieldLayout.maxHolePatches
+
+    /// Bytes of staging buffers this state holds while no command buffer reads them; for tests.
+    var retainedStagingBytes: Int { staging.retainedBytes }
+    /// Frees the staging buffers kept for a run of large uploads.
+    func releaseKeptStaging() { staging.endRun() }
+    /// Staging buffers allocated outside the pool since creation; for tests.
+    var largeStagingAllocations: Int { staging.largeAllocations }
 
     /// Bytes copied into staging buffers, tiles uploaded, and full uploads, since creation.
     private(set) var uploadedBytes = 0
@@ -847,7 +858,7 @@ final class HeightfieldGPU {
         self.attributes = attributes
         self.rampBuffer = ramp
         self.levelViews = views
-        self.staging = FrameBufferPool(device: device)
+        self.staging = HeightfieldStaging(device: device)
     }
 
     // MARK: Updates
@@ -859,6 +870,7 @@ final class HeightfieldGPU {
         defer {
             lastUpdateSeconds = Double(DispatchTime.now().uptimeNanoseconds - started) * 1e-9
         }
+        staging.beginUpdate()
         var dirty: [SIMD2<Int>] = []
         var staged: Staged?
         // One lock for the edit list, the copy into the staging buffer and the holed tiles, so all
