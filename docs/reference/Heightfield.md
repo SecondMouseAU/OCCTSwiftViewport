@@ -407,9 +407,18 @@ pick** has no single ray: it reports the cell of the drawn surface under each pi
 - **Skirt.** Optional side walls and a base, drawn from the same height texture by entry points of their
   own after the sheet's tiles; see [The skirt](#the-skirt). A field with none draws nothing of it.
 - **Updates.** Edits are logged. Each renderer, once per frame, coalesces the log into dirty tiles,
-  copies those runs from the CPU mirror into a pooled staging buffer and blits them into the private
+  copies those runs from the CPU mirror into a staging buffer and blits them into the private
   textures at the head of the frame's command buffer. The CPU never writes a texture the GPU may be
   reading, whatever the frames in flight, and an edit made before a frame is in that frame.
+- **Staging memory.** An upload of up to 1 MB (51 tiles of `.float32` heights) is staged in a buffer
+  from a pool the field keeps, which holds at most 2 MB between frames. A larger upload gets a buffer
+  of its own that is freed when its command buffer completes (#340). The first draw is the main
+  case: it stages the whole field, 5 bytes a cell (76 MB for 4000 x 4000), which a field used to
+  hold for life. A host that stages over 1 MB in consecutive frames (one that replaces the whole
+  field every frame, say) would then allocate every frame, so from the second such frame the buffer
+  is kept and reused, and it is freed at the second frame drawn after the last large upload. A view
+  that [draws only on changes](Views.md#drawing-only-on-changes) and goes idle straight after such
+  a run holds the buffer until it next draws.
 
 ## The skirt
 
@@ -836,8 +845,14 @@ and the sheet would not meet: the failure the design avoids.
 - Memory per cell, for a 2000 x 2000 field: the CPU mirror holds 4 bytes of height, 1 byte of
   attribute and 4 bytes of id (if tracked), 20 MB at 2000 x 2000 without ids; the GPU holds the height
   texture (4 bytes, or 2 with `.float16`, per padded texel) plus about a third more for the pyramid
-  and 1 byte of attribute: about 25 MB. A 16,321-cell side is over 1 GB of each; size the field to
-  the device.
+  and 1 byte of attribute: about 25 MB. Measured as the Metal memory a field adds once its first
+  frame has completed (`MTLDevice.currentAllocatedSize`, `.float32`, M4): 7.5 MB at 1000 x 1000,
+  27.8 MB at 2000 x 2000 and 101.8 MB at 4000 x 4000. While that first frame is in flight the field
+  also holds the staging buffer of its upload, 5 bytes a cell (4.8, 19.1 and 76.3 MB), which is
+  freed when the frame's command buffer is (see "Staging memory" under
+  [How it is drawn](#how-it-is-drawn)); before #340 it was kept for the life of the field, and the
+  same three fields added 12.3, 46.9 and 178.1 MB. A 16,321-cell side is over 1 GB of each; size
+  the field to the device.
 - The per-frame CPU plan (level of detail, culling, seams) is linear in the tile count: about
   0.12 ms for the 1,014 tiles of a 2000 x 2000 field in a release build on an M4. A field near the
   maximum side has 65,000 tiles; extrapolating, its plan would take several milliseconds a frame.
