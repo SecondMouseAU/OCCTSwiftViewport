@@ -287,7 +287,7 @@ Creates a controller positioned at a named standard view.
 
 ### `@Published var cameraState: CameraState` *(read-only)*
 
-The current camera state. Subscribe via Combine or use SwiftUI's `@ObservedObject` / `@StateObject` to react to changes.
+The current camera state. Subscribe via Combine, or read it in a small SwiftUI subview that observes the controller with `@ObservedObject`: it changes on every camera step, so a large view that observes it is re-evaluated at that rate (see [Holding the controller](Views.md#holding-the-controller)).
 
 As for [`isAnimating`](#published-var-isanimating-bool-read-only), observers run before the new value is stored. An `animateTo`, standard view, `focusOn` or `reset` that one of them calls runs to its target, on the last tick of another animation too (issue #327). A direct change made from an observer (a snap, `zoom`, `pan`) does not last: the value being published is stored over it.
 

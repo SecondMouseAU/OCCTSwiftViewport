@@ -196,7 +196,7 @@ import OCCTSwift
 import OCCTSwiftViewport
 
 struct CADView: View {
-    @StateObject private var controller = ViewportController(
+    @State private var controller = ViewportController(
         configuration: .cad
     )
     @State private var bodies: [ViewportBody] = []

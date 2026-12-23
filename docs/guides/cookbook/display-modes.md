@@ -37,6 +37,10 @@ make picking independent of the mode with
 `PickingConfiguration.followsDisplayMode` (see
 [Picking](../../reference/Picking.md#display-mode-and-pick-content)).
 
+Read `controller.displayMode` in a view that observes the controller with
+`@ObservedObject`, not in the root view that holds it
+([Holding the controller](../../reference/Views.md#holding-the-controller)):
+
 ```swift
 // Show the mode name in a label
 Text(controller.displayMode.displayName)
@@ -144,7 +148,8 @@ renderer, and its quality features (IBL, shadows, SSAO, TAA) are switched by
 
 ### From SwiftUI
 
-Bind a `Picker` directly to `controller.displayMode`:
+Bind a `Picker` directly to `controller.displayMode`, in a view that observes the
+controller with `@ObservedObject`:
 
 ```swift
 Picker("Display Mode", selection: $controller.displayMode) {

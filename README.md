@@ -95,7 +95,7 @@ import SwiftUI
 import OCCTSwiftViewport
 
 struct ContentView: View {
-    @StateObject private var controller = ViewportController()
+    @State private var controller = ViewportController()
     @State private var bodies: [ViewportBody] = [
         .box(id: "box", up: .z)  // 1×1×1 grey box; `up: .z` matches the Z-up viewport
     ]
@@ -105,6 +105,10 @@ struct ContentView: View {
     }
 }
 ```
+
+The controller is held with `@State`, not `@StateObject`, so the camera moving does not re-evaluate
+this view; a subview that shows a controller value observes it with `@ObservedObject`. See
+[Holding the controller](docs/reference/Views.md#holding-the-controller).
 
 ## Using with OCCTSwift
 

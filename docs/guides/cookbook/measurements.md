@@ -74,7 +74,7 @@ import SwiftUI
 import OCCTSwiftViewport
 
 struct ContentView: View {
-    @StateObject private var controller = ViewportController()
+    @State private var controller = ViewportController()
     @State private var bodies: [ViewportBody] = []
 
     var body: some View {
@@ -85,7 +85,8 @@ struct ContentView: View {
     }
 }
 
-// Simple toolbar that switches measurement modes
+// Simple toolbar that switches measurement modes. It reads `measurementMode`, so it
+// observes the controller; `ContentView` only passes the controller on and holds it with @State.
 @MainActor
 struct MeasureToolbar: View {
     @ObservedObject var controller: ViewportController
@@ -107,6 +108,8 @@ struct MeasureToolbar: View {
     }
 }
 ```
+
+Why the root holds the controller with `@State` and the toolbar observes it: [Holding the controller](../../reference/Views.md#holding-the-controller).
 
 ---
 
