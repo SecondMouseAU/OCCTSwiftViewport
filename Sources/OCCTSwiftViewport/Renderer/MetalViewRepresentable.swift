@@ -14,6 +14,12 @@ import SwiftUI
             super.didMoveToWindow()
             if window != nil { (delegate as? ViewportRenderer)?.viewEnteredWindow() }
         }
+
+        /// A new size or scale is laid out here; a paused view is asked about it (#343).
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            (delegate as? ViewportRenderer)?.viewMayHaveChanged()
+        }
     }
 
     /// UIKit (iOS / visionOS) wrapper for MTKView. visionOS runs this in a window /
@@ -34,6 +40,7 @@ import SwiftUI
             view.clearColor = mtlClearColor(from: backgroundColor)
             view.preferredFramesPerSecond = preferredFramesPerSecond
             view.isMultipleTouchEnabled = true
+            renderer.pausesWhenStill(view)
             return view
         }
 
@@ -47,6 +54,9 @@ import SwiftUI
             if view.preferredFramesPerSecond != preferredFramesPerSecond {
                 view.preferredFramesPerSecond = preferredFramesPerSecond
             }
+            // SwiftUI updates the view when the bodies, the background or the appearance
+            // change: a paused view is asked whether a frame is due (#343).
+            renderer.viewMayHaveChanged()
         }
     }
 
@@ -97,6 +107,18 @@ import SwiftUI
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if window != nil { (delegate as? ViewportRenderer)?.viewEnteredWindow() }
+        }
+
+        /// A paused view is asked about its new size (#343).
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            (delegate as? ViewportRenderer)?.viewMayHaveChanged()
+        }
+
+        /// A paused view is asked about its new scale (#343).
+        override func viewDidChangeBackingProperties() {
+            super.viewDidChangeBackingProperties()
+            (delegate as? ViewportRenderer)?.viewMayHaveChanged()
         }
 
         override func keyDown(with event: NSEvent) {
@@ -261,6 +283,7 @@ import SwiftUI
             view.onKeyCombination = onKeyCombination
             view.takesKeyFocusOnClick = takesKeyFocusOnClick
             install(on: view)
+            renderer.pausesWhenStill(view)
             return view
         }
 
@@ -281,6 +304,9 @@ import SwiftUI
             if view.preferredFramesPerSecond != preferredFramesPerSecond {
                 view.preferredFramesPerSecond = preferredFramesPerSecond
             }
+            // SwiftUI updates the view when the bodies, the background or the appearance
+            // change: a paused view is asked whether a frame is due (#343).
+            renderer.viewMayHaveChanged()
         }
 
         private func install(on view: ScrollCaptureMTKView) {

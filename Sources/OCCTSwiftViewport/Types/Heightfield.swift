@@ -197,6 +197,8 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
     }
 
     private let state: OSAllocatedUnfairLock<State>
+    /// Called after every edit, so that a paused view draws it at once (#343).
+    let changeWakers: ChangeWakers? = ChangeWakers()
 
     /// Creates a field with every cell at `initialHeight`, attribute 0 and id 0.
     ///
@@ -345,6 +347,7 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 s.skirt = newValue
                 s.version &+= 1
             }
+            changeWakers?.wakeAll()
         }
     }
 
@@ -397,6 +400,7 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 s.rampVersion &+= 1
                 s.version &+= 1
             }
+            changeWakers?.wakeAll()
         }
     }
 
@@ -409,6 +413,7 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 s.rampVersion &+= 1
                 s.version &+= 1
             }
+            changeWakers?.wakeAll()
         }
     }
 
@@ -511,6 +516,7 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 s.log.removeFirst(Self.logCapacity)
             }
         }
+        changeWakers?.wakeAll()
     }
 
     /// The least and greatest of `count` heights, or `nil` if any of them is not finite.
@@ -568,6 +574,7 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
             s.minHeight = lo
             s.maxHeight = hi
         }
+        changeWakers?.wakeAll()
     }
 
     // MARK: - Ray casting

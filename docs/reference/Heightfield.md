@@ -113,7 +113,8 @@ the region is a programmer error and traps.
 
 The call copies the rows into the CPU mirror and logs the rectangle. A live view draws it at its
 next refresh with nothing else to call
-([Drawing only on changes](Views.md#drawing-only-on-changes)). The GPU upload happens at the next
+([Drawing only on changes](Views.md#drawing-only-on-changes)); a view that had stopped its timer
+is woken by the edit and draws it at once ([A still view](Views.md#a-still-view)). The GPU upload happens at the next
 draw, **per tile**, however many edits piled up: 200 overlapping edits of one region upload each
 touched tile once. A renderer that skipped frames, or fell more than 4,096 edits behind, uploads
 what it needs (or, past the log, the whole field once) and still matches.
