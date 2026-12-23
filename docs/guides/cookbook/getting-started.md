@@ -82,7 +82,8 @@ import OCCTSwiftViewport
 struct ContentView: View {
     // ViewportController holds all mutable viewport state.
     // The .cad preset enables turntable rotation, the ViewCube, axes, and grid.
-    @StateObject private var controller = ViewportController(configuration: .cad)
+    // @State, not @StateObject: the camera moving does not re-evaluate this view.
+    @State private var controller = ViewportController(configuration: .cad)
 
     // Bodies live in @State so SwiftUI owns the binding lifetime.
     @State private var bodies: [ViewportBody] = [
@@ -100,6 +101,13 @@ struct ContentView: View {
 
 Run it — you get a shaded blue box with orbit, pan, pinch-to-zoom, and a ViewCube
 in the corner. On macOS, drag to orbit, ⌥-drag to pan, and scroll to zoom.
+
+The controller is an `ObservableObject` that publishes on every camera step. Held
+with `@StateObject`, it would make SwiftUI run this view's `body` on each of them;
+held with `@State` it does not, and the viewport still updates because
+`MetalViewportView` observes the controller itself. The reference explains the
+pattern and its consequences once:
+[Holding the controller](../../reference/Views.md#holding-the-controller).
 
 ---
 
@@ -220,7 +228,7 @@ state mutations:
 
 ```swift
 struct MultiBodyDemo: View {
-    @StateObject private var controller = ViewportController(configuration: .cad)
+    @State private var controller = ViewportController(configuration: .cad)
     @State private var bodies: [ViewportBody] = []
 
     var body: some View {
@@ -268,11 +276,13 @@ body without re-uploading its vertex data.
 ## Reacting to selection
 
 Tapping geometry sets `ViewportController.pickResult` and updates
-`selectedBodyIDs`. Observe them in the usual SwiftUI ways:
+`selectedBodyIDs`. Show a value in a small subview that observes the controller,
+so that only that subview is re-evaluated when the controller changes
+([why](../../reference/Views.md#holding-the-controller)):
 
 ```swift
 struct SelectionDemo: View {
-    @StateObject private var controller = ViewportController(configuration: .cad)
+    @State private var controller = ViewportController(configuration: .cad)
     @State private var bodies: [ViewportBody] = [
         .sphere(id: "s1", color: SIMD4<Float>(0.9, 0.3, 0.3, 1.0)),
         .box(id: "b1",    color: SIMD4<Float>(0.3, 0.6, 0.9, 1.0)),
@@ -284,10 +294,7 @@ struct SelectionDemo: View {
                 .ignoresSafeArea()
 
             // Show the selected body ID under the viewport.
-            if let id = controller.selectedBodyIDs.first {
-                Text("Selected: \(id)")
-                    .padding()
-            }
+            SelectionLabel(controller: controller)
         }
         // Or react programmatically via the onPick callback:
         .onAppear {
@@ -298,10 +305,25 @@ struct SelectionDemo: View {
         }
     }
 }
+
+// Reads a published value, so it observes the controller.
+struct SelectionLabel: View {
+    @ObservedObject var controller: ViewportController
+
+    var body: some View {
+        if let id = controller.selectedBodyIDs.first {
+            Text("Selected: \(id)")
+                .padding()
+        }
+    }
+}
 ```
 
-`pickResult` is `@Published`, so a `.onChange(of: controller.pickResult)` modifier
-or a Combine subscription works too.
+`pickResult` is `@Published`, so `.onReceive(controller.$pickResult) { result in ... }`
+or any other Combine subscription works too. `.onChange(of: controller.pickResult)`
+works only in a view that observes the controller, such as `SelectionLabel`: in
+`SelectionDemo`, which holds it with `@State`, the action would never run
+([Holding the controller](../../reference/Views.md#holding-the-controller)).
 
 ---
 

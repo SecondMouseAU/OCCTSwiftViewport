@@ -104,7 +104,7 @@ import OCCTSwiftViewport
 import SwiftUI
 
 struct SectionView: View {
-    @StateObject private var controller = ViewportController()
+    @State private var controller = ViewportController()
 
     // Height of the cut plane in world units
     @State private var cutHeight: Float = 0.0
@@ -131,6 +131,10 @@ struct SectionView: View {
 }
 ```
 
+The view only writes to the controller, so it holds it with `@State` and is not
+re-evaluated as the camera moves
+([Holding the controller](../../reference/Views.md#holding-the-controller)).
+
 ---
 
 ## Animating the plane offset
@@ -143,7 +147,7 @@ import SwiftUI
 import Combine
 
 struct AnimatedSectionView: View {
-    @StateObject private var controller = ViewportController()
+    @State private var controller = ViewportController()
 
     @State private var timer: AnyCancellable?
     @State private var cutHeight: Float = -5.0

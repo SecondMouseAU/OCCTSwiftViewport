@@ -21,10 +21,17 @@ import simd
 ///
 /// ## Example
 ///
+/// Hold the controller with `@State`, not `@StateObject`. The controller publishes on every
+/// camera step, and a view that observes it has its `body` run each time; `@State` keeps the
+/// controller alive without observing it. A subview that shows one of its values declares
+/// `@ObservedObject var controller: ViewportController`, and `.onReceive(controller.$pickResult)`
+/// reacts to one value. `.onChange(of: controller.pickResult)` never fires in a view that holds
+/// the controller with `@State`. See "Holding the controller" in `docs/reference/Views.md`.
+///
 /// ```swift
 /// struct MyView: View {
-///     @StateObject private var controller = ViewportController()
-///     @State private var bodies: [ViewportBody] = [.box()]
+///     @State private var controller = ViewportController()
+///     @State private var bodies: [ViewportBody] = [.box(id: "box")]
 ///
 ///     var body: some View {
 ///         MetalViewportView(controller: controller, bodies: $bodies)

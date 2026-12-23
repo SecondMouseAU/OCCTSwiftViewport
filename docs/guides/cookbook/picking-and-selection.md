@@ -166,14 +166,14 @@ See [Offscreen Rendering](offscreen-rendering.md#picking-headlessly).
 
 ## Reading a pick result
 
-After a tap, the renderer reads the pick texture and populates `ViewportController.pickResult` (a `@Published` property). On macOS that happens on the release of a click; a drag that orbits, pans or zooms picks nothing, so the selection stays ([details](../../reference/Picking.md#when-a-tap-or-click-picks)). Subscribe with Combine or read it directly in SwiftUI:
+After a tap, the renderer reads the pick texture and populates `ViewportController.pickResult` (a `@Published` property). On macOS that happens on the release of a click; a drag that orbits, pans or zooms picks nothing, so the selection stays ([details](../../reference/Picking.md#when-a-tap-or-click-picks)). Subscribe to its publisher in SwiftUI with `onReceive`, or with Combine:
 
 ```swift
-// SwiftUI: react inside .onChange
-MetalViewportView(controller: controller, bodies: bodies)
-    .onChange(of: controller.pickResult) { _, result in
+// SwiftUI: react to each published pick
+MetalViewportView(controller: controller, bodies: $bodies)
+    .onReceive(controller.$pickResult) { result in
         guard let result else {
-            // tap landed on background
+            // tap landed on background (or the view has just appeared)
             return
         }
         print("hit body:", result.bodyID)
@@ -181,6 +181,8 @@ MetalViewportView(controller: controller, bodies: bodies)
         print("primitive index:", result.triangleIndex)
     }
 ```
+
+`onReceive` works whichever way the view holds the controller. `.onChange(of: controller.pickResult)` works only in a view that observes the controller (`@ObservedObject` or `@StateObject`); in a view that holds it with `@State`, as the examples here do, its action never runs. See [Holding the controller](../../reference/Views.md#holding-the-controller).
 
 `PickResult` fields:
 

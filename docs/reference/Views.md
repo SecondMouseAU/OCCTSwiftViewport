@@ -57,7 +57,7 @@ Creates the viewport, binding it to an external `[ViewportBody]` array. The bind
 
 ```swift
 struct ContentView: View {
-    @StateObject private var controller = ViewportController(configuration: .cad)
+    @State private var controller = ViewportController(configuration: .cad)
     @State private var bodies: [ViewportBody] = [
         .box(id: "box", color: SIMD4<Float>(0.5, 0.7, 1.0, 1.0))
     ]
@@ -68,6 +68,8 @@ struct ContentView: View {
 }
 ```
 
+The controller is held with `@State`, not `@StateObject`: see [Holding the controller](#holding-the-controller).
+
 ---
 
 ## ViewportController
@@ -77,7 +79,59 @@ struct ContentView: View {
 public final class ViewportController: ObservableObject
 ```
 
-Central hub for all viewport state. Create one with `@StateObject` and pass it to `MetalViewportView`. Every `@Published` property causes SwiftUI to re-render observers on the main actor; no `.receive(on:)` is needed.
+Central hub for all viewport state. Create one, hold it with `@State` and pass it to `MetalViewportView` (see [Holding the controller](#holding-the-controller)). Every `@Published` property causes SwiftUI to re-render the views that observe the controller, on the main actor; no `.receive(on:)` is needed.
+
+---
+
+### Holding the controller
+
+Hold the controller with `@State` in the view that creates it, and read its values in small subviews that observe it:
+
+```swift
+struct ContentView: View {
+    @State private var controller = ViewportController(configuration: .cad)
+    @State private var bodies: [ViewportBody] = [.box(id: "box", up: .z)]
+
+    var body: some View {
+        MetalViewportView(controller: controller, bodies: $bodies)
+            .overlay(alignment: .top) { SelectionLabel(controller: controller) }
+    }
+}
+
+/// Shows a controller value, so it observes the controller.
+struct SelectionLabel: View {
+    @ObservedObject var controller: ViewportController
+
+    var body: some View {
+        Text(controller.selectedBodyIDs.first ?? "Nothing selected")
+    }
+}
+```
+
+**Why not `@StateObject`.** `ViewportController` is an `ObservableObject`, and an `ObservableObject` announces a change of any of its published properties to every view that observes it, whichever property the view reads. The controller publishes `cameraState` on every camera step: each drag or scroll event of an orbit, pan or zoom, and each tick of inertia or of a camera animation, which is 120 a second by default ([`preferredFramesPerSecond`](Camera.md#cameracontroller)). A view that holds the controller with `@StateObject`, `@ObservedObject` or `@EnvironmentObject` therefore has its `body` run on each of those steps. In the root view that is the host's whole interface. Measured on the main thread for one camera step, without drawing (issue #338): a root view with 300 simple rows that do not change took 0.7 ms when it observed the controller and 0.5 ms when it did not; a root view that builds a long `List` took 4.0 to 8.9 ms against 0.2 to 0.5 ms. A frame at 120 fps is 8.3 ms.
+
+`@State` keeps the one controller alive for the life of the view, as `@StateObject` does, but does not subscribe to it: SwiftUI updates a view that stores an `ObservableObject` in `@State` only when the reference itself is replaced ([State](https://developer.apple.com/documentation/swiftui/state)). `MetalViewportView`, `NavigationCubeView`, `ViewCubeView`, `OrientationGnomon` and `ScaleBarView` observe the controller themselves, so the viewport and its overlays update exactly as before.
+
+What changes for the view that holds the controller:
+
+- **Showing a value** (`selectedBodyIDs`, `displayMode`, `measurementMode`, `cameraState`): read it in a subview that declares `@ObservedObject var controller: ViewportController`, as `SelectionLabel` does above. That subview's `body` still runs on every camera step, so keep it to the few views that show the value.
+- **A control bound to a property** (`$controller.displayMode`, `$controller.xrayOpacity`): put it in such a subview too, and take the binding from its `@ObservedObject`.
+- **Reacting to one value**: subscribe to that property's publisher with `onReceive`. Other properties, the camera included, do not run the action:
+
+  ```swift
+  MetalViewportView(controller: controller, bodies: $bodies)
+      .onReceive(controller.$pickResult) { result in
+          selectedName = result?.bodyID   // a @State of the root view
+      }
+  ```
+
+  The action runs once with the current value when the view appears, then with the new value at every assignment, including an assignment of an equal value. [`onPick`](#onpick) is the callback alternative for picks.
+- **`.onChange(of: controller.pickResult)` in that view stops working.** `onChange` compares the value from one run of `body` to the next, and the `body` of a view that holds the controller with `@State` does not run when the controller changes, so the action never fires. Use `onReceive` as above, or move the `onChange` into a subview that observes the controller.
+- **Calling the controller** (`controller.goToStandardView(.top)`, `controller.clipPlanes = [...]`) from a button action, `onAppear` or any other closure needs no observation and works unchanged.
+
+`@State` builds its initial value every time SwiftUI creates the view's struct and keeps only the first, so hold the controller in a view that is created once, such as the root view of a scene. A view that a parent creates again and again should receive the controller as a plain `let controller: ViewportController` from the view that holds it; a plain reference does not observe either.
+
+`@StateObject` still works, and suits a view whose `body` is small and shows controller values itself.
 
 ---
 

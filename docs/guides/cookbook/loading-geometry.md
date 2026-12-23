@@ -19,7 +19,7 @@ Bodies are passed to the view through a `Binding<[ViewportBody]>`:
 
 ```swift
 struct ContentView: View {
-    @StateObject private var controller = ViewportController()
+    @State private var controller = ViewportController()
     @State private var bodies: [ViewportBody] = []
 
     var body: some View {
@@ -29,7 +29,7 @@ struct ContentView: View {
 }
 ```
 
-Appending, replacing, or removing elements from `bodies` is all that is needed to update the scene.
+Appending, replacing, or removing elements from `bodies` is all that is needed to update the scene. The controller is held with `@State`, not `@StateObject`; [Holding the controller](../../reference/Views.md#holding-the-controller) says why.
 
 ---
 

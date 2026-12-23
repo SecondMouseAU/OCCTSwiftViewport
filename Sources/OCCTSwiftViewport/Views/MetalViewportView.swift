@@ -27,9 +27,13 @@ extension ViewCubePosition {
 ///
 /// ## Example
 ///
+/// The view observes the controller itself, so the host holds it with `@State`, not
+/// `@StateObject`, and is not re-evaluated on every camera step (see "Holding the controller" in
+/// `docs/reference/Views.md`).
+///
 /// ```swift
 /// struct ContentView: View {
-///     @StateObject private var controller = ViewportController(configuration: .cad)
+///     @State private var controller = ViewportController(configuration: .cad)
 ///     @State private var bodies: [ViewportBody] = [
 ///         .box(id: "box", color: SIMD4<Float>(0.5, 0.7, 1.0, 1.0))
 ///     ]

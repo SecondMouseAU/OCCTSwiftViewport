@@ -23,7 +23,8 @@ import SwiftUI
 import OCCTSwiftViewport
 
 struct ContentView: View {
-    @StateObject private var controller = ViewportController()
+    // @State, not @StateObject: the camera moving does not re-evaluate this view.
+    @State private var controller = ViewportController()
 
     // Bodies live in @State so SwiftUI owns the binding the view renders.
     @State private var bodies: [ViewportBody] = [
@@ -36,6 +37,9 @@ struct ContentView: View {
     }
 }
 ```
+
+Why `@State`, and how a view shows or reacts to a controller value:
+[Holding the controller](reference/Views.md#holding-the-controller).
 
 ## Cookbook
 

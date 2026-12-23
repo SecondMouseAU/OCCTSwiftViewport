@@ -164,7 +164,7 @@ if wpp > 0 {
 
 ```swift
 struct MyViewport: View {
-    @StateObject private var controller = ViewportController(
+    @State private var controller = ViewportController(
         configuration: ViewportConfiguration(
             showOrientationGnomon: false,  // we'll place them manually
             showScaleBar: false
@@ -196,6 +196,8 @@ struct MyViewport: View {
 ```
 
 > **Tip:** call `.allowsHitTesting(false)` on HUD overlays so taps and drags pass through to the viewport underneath.
+
+`OrientationGnomon` and `ScaleBarView` observe the controller themselves, so `MyViewport` holds it with `@State` and is not re-evaluated as the camera moves ([Holding the controller](../../reference/Views.md#holding-the-controller)).
 
 ---
 
