@@ -141,6 +141,12 @@ enum ControllerChange: String, CaseIterable, Sendable {
         }
     }
 
+    /// What `apply` needs in place first, so that it changes this property and no other.
+    @MainActor
+    func prepare(_ viewport: DrawingViewport) {
+        if self == .pendingMeasurementPoints { viewport.controller.measurementMode = .distance }
+    }
+
     @MainActor
     func apply(_ viewport: DrawingViewport) async {
         let controller = viewport.controller
@@ -172,7 +178,11 @@ enum ControllerChange: String, CaseIterable, Sendable {
         case .edgeIntensity: controller.edgeIntensity = 0.2
         case .edgeLineConfiguration: controller.edgeLineConfiguration.width = 3
         case .clipPlanes: controller.clipPlanes = [ClipPlane(normal: SIMD3(1, 0, 0), distance: 0)]
-        case .measurements, .pendingMeasurementPoints: controller.clearMeasurements()
+        case .measurements:
+            controller.measurements = [
+                .distance(DistanceMeasurement(start: .zero, end: SIMD3(1, 0, 0)))
+            ]
+        case .pendingMeasurementPoints: controller.addMeasurementPoint(SIMD3(1, 2, 3))
         case .measurementMode: controller.measurementMode = .distance
         case .enableDepthOfField: controller.enableDepthOfField.toggle()
         case .dofAperture: controller.dofAperture = 1
@@ -324,7 +334,13 @@ struct DrawOnChangeTests {
         arguments: ControllerChange.allCases)
     func controllerChange(change: ControllerChange) async throws {
         let viewport = try DrawingViewport.settled()
+        change.prepare(viewport)
+        viewport.settle()
+        // The change is of this property alone, so the frame is drawn for it and no other.
+        let before = SettingsPictureState(viewport.controller)
         await change.apply(viewport)
+        let changed = SettingsPictureState(viewport.controller).fields(differingFrom: before)
+        #expect(changed == (change.asksForAFrame ? [change.rawValue] : []), "\(change)")
         #expect(viewport.tick() == change.asksForAFrame, "\(change)")
         viewport.controller.cameraController.cancelAnimation()
         if change != .drawsOnlyOnChanges {

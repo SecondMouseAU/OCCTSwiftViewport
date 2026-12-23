@@ -15,7 +15,7 @@ These five types provide annotation data structures for distance, angle, and rad
 
 ## ViewportMeasurement
 
-`ViewportMeasurement` is an enum that wraps the three concrete measurement types. It conforms to `Identifiable` and `Sendable`, enabling safe integration with SwiftUI state and Combine pipelines.
+`ViewportMeasurement` is an enum that wraps the three concrete measurement types. It conforms to `Identifiable`, `Sendable` and `Equatable`, enabling safe integration with SwiftUI state and Combine pipelines.
 
 ### Cases
 
@@ -24,7 +24,7 @@ These five types provide annotation data structures for distance, angle, and rad
 A point-to-point distance measurement.
 
 ```swift
-public enum ViewportMeasurement: Identifiable, Sendable {
+public enum ViewportMeasurement: Identifiable, Sendable, Equatable {
     case distance(DistanceMeasurement)
 }
 ```
@@ -36,7 +36,7 @@ public enum ViewportMeasurement: Identifiable, Sendable {
 An angle measurement between three points.
 
 ```swift
-public enum ViewportMeasurement: Identifiable, Sendable {
+public enum ViewportMeasurement: Identifiable, Sendable, Equatable {
     case angle(AngleMeasurement)
 }
 ```
@@ -48,7 +48,7 @@ public enum ViewportMeasurement: Identifiable, Sendable {
 A radius or diameter measurement.
 
 ```swift
-public enum ViewportMeasurement: Identifiable, Sendable {
+public enum ViewportMeasurement: Identifiable, Sendable, Equatable {
     case radius(RadiusMeasurement)
 }
 ```
@@ -76,7 +76,7 @@ Extracts and returns the `id` field from the wrapped value (e.g., `DistanceMeasu
 
 ## DistanceMeasurement
 
-`DistanceMeasurement` records the start and end points of a point-to-point distance measurement. It conforms to `Identifiable` and `Sendable`.
+`DistanceMeasurement` records the start and end points of a point-to-point distance measurement. It conforms to `Identifiable`, `Sendable` and `Equatable`.
 
 ### `init(id:start:end:label:)`
 
@@ -205,7 +205,7 @@ Computed as `(start + end) * 0.5`. Useful for positioning the measurement label 
 
 ## AngleMeasurement
 
-`AngleMeasurement` records three points that form an angle, with the vertex at the middle point. It conforms to `Identifiable` and `Sendable`.
+`AngleMeasurement` records three points that form an angle, with the vertex at the middle point. It conforms to `Identifiable`, `Sendable` and `Equatable`.
 
 ### `init(id:pointA:vertex:pointB:label:)`
 
@@ -318,7 +318,7 @@ Computed using `ProjectionUtility.angle(_:vertex:_)`, which calculates the angle
 
 ## RadiusMeasurement
 
-`RadiusMeasurement` records the center and an edge point of a circular arc or circle, optionally displaying as diameter. It conforms to `Identifiable` and `Sendable`.
+`RadiusMeasurement` records the center and an edge point of a circular arc or circle, optionally displaying as diameter. It conforms to `Identifiable`, `Sendable` and `Equatable`.
 
 ### `init(id:center:edgePoint:showDiameter:label:)`
 

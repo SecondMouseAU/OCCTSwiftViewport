@@ -216,7 +216,7 @@ if let key = mode.keyboardShortcut {
 
 ## LightingConfiguration
 
-`public struct LightingConfiguration: Sendable`
+`public struct LightingConfiguration: Sendable, Equatable`
 
 Full scene-lighting rig. Assign to `ViewportController.lightingConfiguration` (or pass to `ViewportRenderer`) to reconfigure shading in the next render frame. All properties have defaults and the struct is `Sendable`, so configurations can be prepared on any actor and sent to the main actor.
 
@@ -454,7 +454,7 @@ controller.lightingConfiguration = .flat
 
 ## LightSettings
 
-`public struct LightSettings: Sendable`
+`public struct LightSettings: Sendable, Equatable`
 
 Settings for a single light source in a `LightingConfiguration`. Three `LightSettings` values (key, fill, back) make up every configuration.
 

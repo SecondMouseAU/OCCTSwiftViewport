@@ -1348,8 +1348,9 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             view === drawnView && view.window === drawnWindow
             && view.bounds.size == drawnBoundsSize
             && drawnPicture?.matches(
-                revision: controller.redrawSignal.revision, bodies: bodiesBinding.wrappedValue,
-                size: view.drawableSize, contentScale: contentScale,
+                revision: controller.redrawSignal.revision, settings: controller,
+                bodies: bodiesBinding.wrappedValue, size: view.drawableSize,
+                contentScale: contentScale,
                 clearColor: view.clearColor) == true
         let presentation = controller.redrawSignal.presentation
         // Nothing to draw while the view shows this picture and the next frame would be the
@@ -1403,8 +1404,9 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     func pictureState(size: CGSize, contentScale: Float, clearColor: MTLClearColor) -> PictureState
     {
         PictureState(
-            revision: controller?.redrawSignal.revision ?? 0, bodies: bodiesBinding.wrappedValue,
-            size: size, contentScale: contentScale, clearColor: clearColor)
+            revision: controller?.redrawSignal.revision ?? 0, settings: controller,
+            bodies: bodiesBinding.wrappedValue, size: size, contentScale: contentScale,
+            clearColor: clearColor)
     }
 
     /// Encodes one complete frame (every pass `draw(in:)` runs) into `targets`.

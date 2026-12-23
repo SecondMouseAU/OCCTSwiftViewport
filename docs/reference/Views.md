@@ -528,7 +528,7 @@ A live view draws a frame only when something that affects the picture has chang
 
 What asks for a frame:
 
-- A change to a published property of the controller, the camera, `isAnimating` and Low Power Mode included, except the pick results (`pickResult`, `widgetPickResult`, `lastPickNDC`), which nothing draws. Setting a property to the value it already holds counts.
+- A new value of a published property of the controller, the camera, `isAnimating` and Low Power Mode included, except the pick results (`pickResult`, `widgetPickResult`, `lastPickNDC`), which nothing draws. The properties are compared by value at every refresh, so setting one to the value it already holds draws nothing and keeps the TAA history (issue #337): a host can write `hoveredBodyID` on every mouse move, or call `animateTo(cameraState, duration: 0)`, at no cost in frames. A value changed and put back between two refreshes draws nothing either. `lightingConfiguration.environmentMapData` over 4096 bytes is compared by its storage, not its bytes, so a new buffer with the same bytes draws one frame. A setting that holds a NaN never equals itself, so the view draws at every refresh while it does.
 - The bodies behind the `bodies` binding, compared at every refresh, so a `Binding` that changes without telling SwiftUI is seen. Geometry arrays are compared by the body's generation, the other fields by value.
 - A heightfield edit (`replace`, `skirt`, `ramp`, `rampColorSpace`, `recomputeHeightRange()`), from any thread.
 - The view's size, drawable size, background colour (which is how an appearance change arrives) and window, and its return to a window.
@@ -543,7 +543,7 @@ Some pictures take several frames, and the view goes on drawing until they are d
 
 `performPick` and `performRegionPick` read the pick texture of the last frame drawn, which is the picture on screen, so they answer on an idle view.
 
-The bodies are compared at each refresh, which costs CPU time that grows with the number of bodies. On an M4 MacBook Air an idle view cost 2.5 to 4 ms of CPU a second at 60 refreshes with three bodies and 7 to 16 ms with 2000, against 45 to 98 ms for drawing the three-body scene at every refresh. A getter that builds new bodies on every read gives them new generations each time, so such a view draws every refresh and TAA never accumulates; it already uploaded every buffer again each frame.
+The bodies are compared at each refresh, which costs CPU time that grows with the number of bodies. On an M4 MacBook Air an idle view cost 2.5 to 4 ms of CPU a second at 60 refreshes with three bodies and 7 to 16 ms with 2000, against 45 to 98 ms for drawing the three-body scene at every refresh. A getter that builds new bodies on every read gives them new generations each time, so such a view draws every refresh and TAA never accumulates; it already uploaded every buffer again each frame. The controller's settings are compared at each refresh as well (issue #337): about fifty values whatever the scene, a cost that is not in the figures above and has not been measured.
 
 A host that drives a `ViewportRenderer` from its own `MTKView` gets the same behaviour from every call of `draw(in:)`, its `draw()` and `setNeedsDisplay` calls included: a call with nothing new draws nothing. Set `drawsOnlyOnChanges = false` for every call to draw, which a wrapper that adds its own passes to the same drawable after `draw(in:)` needs: a skipped call leaves that drawable without the viewport in it.
 
@@ -561,7 +561,7 @@ Starts at `configuration.drawsOnlyOnChanges` (`true`). With `false` the view dra
 public func setNeedsRedraw()
 ```
 
-Asks the live view for one frame (and restarts TAA), for a change the library cannot see. Published properties, the bodies behind the binding and heightfield edits are seen without it.
+Asks the live view for one frame (and restarts TAA), for a change the library cannot see. Published properties, the bodies behind the binding and heightfield edits are seen without it. Writing a published property its current value asks for nothing, so use this to draw the same settings again.
 
 ```swift
 controller.setNeedsRedraw()   // something outside the viewport's inputs changed

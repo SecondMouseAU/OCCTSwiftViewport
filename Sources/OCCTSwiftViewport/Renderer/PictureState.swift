@@ -14,13 +14,12 @@ import simd
 
 /// Counts what comparing a picture's inputs cannot show.
 ///
-/// Any thread may raise it. A change of the picture draws a frame and restarts TAA:
-/// `ViewportController` raises it for each of its published changes, so that a new published
-/// property is covered without being listed anywhere, and takes the raise back for the few the
-/// renderer does not draw. The renderer raises it for what it is told to load or rebuild and for
-/// a frame the GPU failed to draw, and `ViewportController.setNeedsRedraw()` for what the host
-/// knows and the library does not. A request to present only draws a frame: the screen may have
-/// lost the picture, which is as it was.
+/// Any thread may raise it. A change of the picture draws a frame and restarts TAA. The
+/// renderer raises it for what it is told to load or rebuild and for a frame the GPU failed to
+/// draw, and `ViewportController.setNeedsRedraw()` for what the host knows and the library does
+/// not. The controller's published settings are not counted here: they are compared by value
+/// (`SettingsPictureState`), so writing one its current value is no change (#337). A request to
+/// present only draws a frame: the screen may have lost the picture, which is as it was.
 final class RedrawSignal: Sendable {
     private struct Counts {
         var changes: UInt64 = 0
@@ -38,11 +37,6 @@ final class RedrawSignal: Sendable {
 
     func raise() {
         counts.withLock { $0.changes &+= 1 }
-    }
-
-    /// Takes back the raise of a change that is not drawn.
-    func excuse() {
-        counts.withLock { $0.changes &-= 1 }
     }
 
     /// The same picture is due on screen again.
@@ -112,12 +106,155 @@ struct BodyPictureState: Equatable {
     }
 }
 
+/// A lighting configuration, compared cheaply enough to ask at every refresh.
+///
+/// The environment map's bytes are stood for by `ConfiguredSource.same`, which compares a large
+/// buffer by its storage, as the renderer does when it decides whether to load the map again.
+struct LightingPictureState: Equatable {
+    /// The configuration without `environmentMapData`.
+    var settings: LightingConfiguration
+    var environmentMapData: Data?
+
+    init(_ lighting: LightingConfiguration) {
+        environmentMapData = lighting.environmentMapData
+        settings = lighting
+        settings.environmentMapData = nil
+    }
+
+    static func == (lhs: LightingPictureState, rhs: LightingPictureState) -> Bool {
+        lhs.settings == rhs.settings
+            && EnvironmentMapManager.ConfiguredSource.same(
+                lhs.environmentMapData.map { .data($0) }, rhs.environmentMapData.map { .data($0) })
+    }
+}
+
+/// The controller's published settings, by value (#337).
+///
+/// Each field is the published property of the same name. Every one is here but the pick
+/// results (`pickResult`, `widgetPickResult`, `lastPickNDC`), which nothing draws, so a new
+/// published property needs a field and a line in `init`; `SameValueRedrawTests` fails without
+/// them.
+struct SettingsPictureState: Equatable {
+    var cameraState: CameraState
+    var displayMode: DisplayMode
+    var xrayOpacity: Float
+    var showViewCube: Bool
+    var showAxes: Bool
+    var showGrid: Bool
+    var showOrientationGnomon: Bool
+    var showScaleBar: Bool
+    var isAnimating: Bool
+    var lightingConfiguration: LightingPictureState
+    var selectionTint: SelectionTintStyle
+    var hoverTint: SelectionTintStyle
+    var selectionOutline: SelectionOutlineStyle
+    var hoverOutline: SelectionOutlineStyle
+    var backgroundColor: SIMD4<Float>
+    var darkModeBackgroundColor: SIMD4<Float>?
+    var selectedBodyIDs: Set<String>
+    var hoveredBodyID: String?
+    var edgeIntensity: Float
+    var edgeLineConfiguration: EdgeLineConfiguration
+    var clipPlanes: [ClipPlane]
+    var measurements: [ViewportMeasurement]
+    var measurementMode: MeasurementMode
+    var pendingMeasurementPoints: [SIMD3<Float>]
+    var enableDepthOfField: Bool
+    var dofAperture: Float
+    var dofFocalDistance: Float
+    var dofMaxBlurRadius: Float
+    var enableSilhouettes: Bool
+    var silhouetteThickness: Float
+    var silhouetteIntensity: Float
+    var debugDisableCurvature: Bool
+    var debugDisableTessellation: Bool
+    var enableTAA: Bool
+    var taaBlendFactor: Float
+    var enableProgressiveAccumulation: Bool
+    var pickableKinds: Set<PrimitiveKind>
+    var pickFollowsDisplayMode: Bool
+    var pickRadius: Int
+    var gridSize: Float
+    var gridBaseSpacing: Float
+    var gridSubdivisions: Int
+    var gridStyle: GridStyle
+    var axisLength: Float?
+    var axisRadius: Float?
+    var axisStyle: AxisStyle
+    var renderingQuality: RenderingQuality
+    var tessellationMaxFactor: Int
+    var adaptiveTessellation: Bool
+    var uniformTessellationFactor: UniformTessellationFactor
+    var lowPowerModeResponse: LowPowerModeResponse?
+    var isLowPowerModeEnabled: Bool
+    var drawsOnlyOnChanges: Bool
+
+    @MainActor
+    init(_ controller: ViewportController) {
+        cameraState = controller.cameraState
+        displayMode = controller.displayMode
+        xrayOpacity = controller.xrayOpacity
+        showViewCube = controller.showViewCube
+        showAxes = controller.showAxes
+        showGrid = controller.showGrid
+        showOrientationGnomon = controller.showOrientationGnomon
+        showScaleBar = controller.showScaleBar
+        isAnimating = controller.isAnimating
+        lightingConfiguration = LightingPictureState(controller.lightingConfiguration)
+        selectionTint = controller.selectionTint
+        hoverTint = controller.hoverTint
+        selectionOutline = controller.selectionOutline
+        hoverOutline = controller.hoverOutline
+        backgroundColor = controller.backgroundColor
+        darkModeBackgroundColor = controller.darkModeBackgroundColor
+        selectedBodyIDs = controller.selectedBodyIDs
+        hoveredBodyID = controller.hoveredBodyID
+        edgeIntensity = controller.edgeIntensity
+        edgeLineConfiguration = controller.edgeLineConfiguration
+        clipPlanes = controller.clipPlanes
+        measurements = controller.measurements
+        measurementMode = controller.measurementMode
+        pendingMeasurementPoints = controller.pendingMeasurementPoints
+        enableDepthOfField = controller.enableDepthOfField
+        dofAperture = controller.dofAperture
+        dofFocalDistance = controller.dofFocalDistance
+        dofMaxBlurRadius = controller.dofMaxBlurRadius
+        enableSilhouettes = controller.enableSilhouettes
+        silhouetteThickness = controller.silhouetteThickness
+        silhouetteIntensity = controller.silhouetteIntensity
+        debugDisableCurvature = controller.debugDisableCurvature
+        debugDisableTessellation = controller.debugDisableTessellation
+        enableTAA = controller.enableTAA
+        taaBlendFactor = controller.taaBlendFactor
+        enableProgressiveAccumulation = controller.enableProgressiveAccumulation
+        pickableKinds = controller.pickableKinds
+        pickFollowsDisplayMode = controller.pickFollowsDisplayMode
+        pickRadius = controller.pickRadius
+        gridSize = controller.gridSize
+        gridBaseSpacing = controller.gridBaseSpacing
+        gridSubdivisions = controller.gridSubdivisions
+        gridStyle = controller.gridStyle
+        axisLength = controller.axisLength
+        axisRadius = controller.axisRadius
+        axisStyle = controller.axisStyle
+        renderingQuality = controller.renderingQuality
+        tessellationMaxFactor = controller.tessellationMaxFactor
+        adaptiveTessellation = controller.adaptiveTessellation
+        uniformTessellationFactor = controller.uniformTessellationFactor
+        lowPowerModeResponse = controller.lowPowerModeResponse
+        isLowPowerModeEnabled = controller.isLowPowerModeEnabled
+        drawsOnlyOnChanges = controller.drawsOnlyOnChanges
+    }
+}
+
 /// Everything a live frame is drawn from, as far as it can differ from one frame to the next.
 ///
 /// Two equal values draw the same picture, up to the TAA jitter.
 struct PictureState: Equatable {
-    /// `RedrawSignal.revision`: the controller's settings, and what was announced.
+    /// `RedrawSignal.revision`: what was announced.
     var revision: UInt64
+    /// The controller's published settings, or `nil` with no controller.
+    var settings: SettingsPictureState?
     /// The bodies, in draw order: a `Binding` can change them without announcing it.
     var bodies: [BodyPictureState]
     /// The drawable's size in pixels.
@@ -127,11 +264,13 @@ struct PictureState: Equatable {
     /// The colour the frame is cleared to.
     var clearColor: SIMD4<Double>
 
+    @MainActor
     init(
-        revision: UInt64, bodies: [ViewportBody], size: CGSize, contentScale: Float,
-        clearColor: MTLClearColor
+        revision: UInt64, settings controller: ViewportController?, bodies: [ViewportBody],
+        size: CGSize, contentScale: Float, clearColor: MTLClearColor
     ) {
         self.revision = revision
+        settings = controller.map(SettingsPictureState.init)
         self.bodies = bodies.map(BodyPictureState.init)
         self.size = size
         self.contentScale = contentScale
@@ -141,14 +280,16 @@ struct PictureState: Equatable {
 
     /// Whether this is still what a frame would be drawn from: the same answer as comparing with
     /// a new value, without building one, since an idle view asks at every refresh.
+    @MainActor
     func matches(
-        revision: UInt64, bodies current: [ViewportBody], size: CGSize, contentScale: Float,
-        clearColor: MTLClearColor
+        revision: UInt64, settings controller: ViewportController?, bodies current: [ViewportBody],
+        size: CGSize, contentScale: Float, clearColor: MTLClearColor
     ) -> Bool {
         guard revision == self.revision, size == self.size, contentScale == self.contentScale,
             self.clearColor
                 == SIMD4(clearColor.red, clearColor.green, clearColor.blue, clearColor.alpha),
-            current.count == bodies.count
+            current.count == bodies.count,
+            controller.map(SettingsPictureState.init) == settings
         else { return false }
         return current.withUnsafeBufferPointer { current in
             bodies.indices.allSatisfy { BodyPictureState(current[$0]) == bodies[$0] }

@@ -568,8 +568,8 @@ public final class ViewportController: ObservableObject {
     /// Cancellables for Combine subscriptions.
     private var cancellables = Set<AnyCancellable>()
 
-    /// What the live renderer cannot learn by comparing values: this controller's published
-    /// changes, and what the renderer and the host say changed (`PictureState`).
+    /// What the live renderer cannot learn by comparing values: what the renderer and the host
+    /// say changed (`PictureState`).
     let redrawSignal = RedrawSignal()
 
     /// Dynamic pivot strategy for automatic orbit center adjustment.
@@ -698,26 +698,9 @@ public final class ViewportController: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // Every published change is a reason to draw again and to restart TAA (#303, #305),
-        // except the pick results: nothing draws them, and a host that picks on hover publishes
-        // them with every move. Taking those back, rather than listing what is drawn, covers a
-        // new property without a line here.
-        // The closures are `@Sendable` so that a host publishing off the main thread does not
-        // trap in them: the signal takes a raise from any thread.
-        objectWillChange
-            .sink { @Sendable [redrawSignal] _ in
-                redrawSignal.raise()
-            }
-            .store(in: &cancellables)
-        $pickResult.dropFirst()
-            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
-            .store(in: &cancellables)
-        $widgetPickResult.dropFirst()
-            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
-            .store(in: &cancellables)
-        $lastPickNDC.dropFirst()
-            .sink { @Sendable [redrawSignal] _ in redrawSignal.excuse() }
-            .store(in: &cancellables)
+        // No published change is announced to the renderer: it compares the settings by value at
+        // each refresh (`SettingsPictureState`), so a write of the current value draws nothing
+        // (#337).
 
         // Notifications after which the screen may no longer show the last frame (#303). They
         // change no picture, so TAA keeps its history; what a new screen or thermal state does
