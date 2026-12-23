@@ -322,7 +322,8 @@ struct SelectionLabel: View {
 `pickResult` is `@Published`, so `.onReceive(controller.$pickResult) { result in ... }`
 or any other Combine subscription works too. `.onChange(of: controller.pickResult)`
 works only in a view that observes the controller, such as `SelectionLabel`: in
-`SelectionDemo`, which holds it with `@State`, the action would never run
+`SelectionDemo`, which holds it with `@State`, the action would not run when the
+pick happens, only the next time something else updates the view
 ([Holding the controller](../../reference/Views.md#holding-the-controller)).
 
 ---

@@ -126,7 +126,7 @@ What changes for the view that holds the controller:
   ```
 
   The action runs once with the current value when the view appears, then with the new value at every assignment, including an assignment of an equal value. [`onPick`](#onpick) is the callback alternative for picks.
-- **`.onChange(of: controller.pickResult)` in that view stops working.** `onChange` compares the value from one run of `body` to the next, and the `body` of a view that holds the controller with `@State` does not run when the controller changes, so the action never fires. Use `onReceive` as above, or move the `onChange` into a subview that observes the controller.
+- **`.onChange(of: controller.pickResult)` in that view stops working.** `onChange` compares the value from one run of `body` to the next, and the `body` of a view that holds the controller with `@State` does not run when the controller changes, so the action does not run when the pick happens. It runs late, the next time something else (a change of `bodies`, say) makes `body` run, and not at all for a pick that was replaced before then. Use `onReceive` as above, or move the `onChange` into a subview that observes the controller.
 - **Calling the controller** (`controller.goToStandardView(.top)`, `controller.clipPlanes = [...]`) from a button action, `onAppear` or any other closure needs no observation and works unchanged.
 
 `@State` builds its initial value every time SwiftUI creates the view's struct and keeps only the first, so hold the controller in a view that is created once, such as the root view of a scene. A view that a parent creates again and again should receive the controller as a plain `let controller: ViewportController` from the view that holds it; a plain reference does not observe either.

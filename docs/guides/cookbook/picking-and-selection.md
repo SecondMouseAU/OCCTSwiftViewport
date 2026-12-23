@@ -182,7 +182,7 @@ MetalViewportView(controller: controller, bodies: $bodies)
     }
 ```
 
-`onReceive` works whichever way the view holds the controller. `.onChange(of: controller.pickResult)` works only in a view that observes the controller (`@ObservedObject` or `@StateObject`); in a view that holds it with `@State`, as the examples here do, its action never runs. See [Holding the controller](../../reference/Views.md#holding-the-controller).
+`onReceive` works whichever way the view holds the controller. `.onChange(of: controller.pickResult)` works only in a view that observes the controller (`@ObservedObject` or `@StateObject`); in a view that holds it with `@State`, as the examples here do, its action does not run when the pick happens, only the next time something else updates the view. See [Holding the controller](../../reference/Views.md#holding-the-controller).
 
 `PickResult` fields:
 
