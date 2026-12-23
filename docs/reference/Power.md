@@ -83,11 +83,11 @@ picture at the default 120 fps took 61 to 99% of the GPU and 55 to 825 ms of CPU
 changes no pixel and helps whether or not Low Power Mode is on.
 
 The measurement paused the `MTKView` from outside. The library now does the equivalent by default
-(issue #303, [Drawing only on changes](Views.md#drawing-only-on-changes)): the view's timer keeps
-running and a refresh with nothing new encodes no frame. Of the two shapes, asking for a redraw
-with `setNeedsDisplay` on each change would save the timer's own cost as well, but it draws only
-what is announced, and a hand-made `Binding` or a heightfield edit announces nothing. Comparing at
-each refresh sees both.
+(issue #303, [Drawing only on changes](Views.md#drawing-only-on-changes)): a refresh with nothing
+new encodes no frame, and since issue #343 a still view's timer stops too. Of the two shapes,
+asking for a redraw with `setNeedsDisplay` on each change would save the timer's own cost as well,
+but it draws only what is announced, and a hand-made `Binding` announces nothing. Comparing sees it
+at each refresh while the timer runs, and within 250 ms once it has stopped.
 
 The cost of comparing, on a 13-inch M4 MacBook Air (`Mac16,12`), release build, one process, 60
 calls to `draw()` a second from a timer (the screen was locked, so not from the display link), CPU
@@ -99,6 +99,30 @@ time of the whole process:
 | Nothing changed, 3 bodies | 2.5 to 4.4 | 0 |
 | Nothing changed, 2000 bodies | 7 to 16 | 0 |
 | No calls at all | 0.1 | 0 |
+
+Since issue #343 a `MetalViewportView` that has drawn nothing for half a second pauses its
+`MTKView`, so the "nothing changed" rows are what a view costs only in that half second. Paused, it
+compares when a change is announced and otherwise 4 to 5 times a second, for the one kind of change
+that announces nothing ([A still view](Views.md#a-still-view)).
+
+Measured for that change on the same Mac, release build, one process, the view in no window (so
+`draw(in:)` was called from a timer, as above), 10 seconds each, CPU time of the whole process.
+The machine was heavily loaded by other work (load average over 300), which the first table's runs
+were not, and the settings comparison of issue #337 is in these figures and not in those, so the
+two tables are not comparable row for row:
+
+| | ms of CPU a second, 3 bodies | 2000 bodies |
+|---|---|---|
+| Nothing changed, 60 calls a second | 7.3 | 19.5 |
+| Nothing changed, 120 calls a second | 12.9 | 39.2 |
+| Paused (5 checks a second) | 0.97 | 3.0 |
+| No calls at all | 0.03 | |
+
+One comparison took 97 to 225 microseconds with three bodies when repeated in a loop, all but 4 to
+7 of them spent reading the controller's settings, which a paused view's checks leave unread until
+the controller publishes a change. A check after 200 ms of sleep cost about 190 microseconds all
+the same, against 28 for a timer that does nothing: on that machine most of a check was the cost of
+waking. None of this was measured with the view on screen, on an idle Mac, or on a device.
 
 The 2000-body figure varied between runs of the same build. These are not comparable with the device
 figures on this page, which come from the harness below, and nothing here has been measured on an

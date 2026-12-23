@@ -31,6 +31,29 @@ protocol InPlaceBodyContent: AnyObject, Sendable {
     /// Changes whenever what the content draws changes. The live renderer reads it to know that a
     /// frame is due, since an edit through the handle publishes nothing (`PictureState`).
     var version: UInt64 { get }
+
+    /// What the content calls after every change of `version` or `boundsVersion`, so that a
+    /// paused view looks again at once (#343).
+    ///
+    /// `nil`, the default, leaves a paused view to find the change at its next timed check.
+    var changeWakers: ChangeWakers? { get }
+}
+
+extension InPlaceBodyContent {
+    var changeWakers: ChangeWakers? { nil }
+
+    /// Calls `waker` once at the next change, or at once when either version has already moved
+    /// on from the ones given.
+    func wakeOnChange(
+        of owner: AnyObject, version: UInt64, boundsVersion: UInt64,
+        _ waker: @escaping @Sendable () -> Void
+    ) {
+        guard let changeWakers else { return }
+        changeWakers.set(for: owner, waker)
+        if self.version != version || self.boundsVersion != boundsVersion {
+            changeWakers.remove(for: owner)?()
+        }
+    }
 }
 
 /// Render-time layering for a body.

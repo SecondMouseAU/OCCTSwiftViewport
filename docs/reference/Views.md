@@ -524,12 +524,12 @@ Debug toggle: disables GPU tessellation and mesh shaders and falls back to stand
 
 ### Drawing only on changes
 
-A live view draws a frame only when something that affects the picture has changed, or while a picture is still converging (issue #303). The view's timer still runs at `preferredFramesPerSecond`: at each refresh the renderer compares what a frame would be drawn from with what the last one was, and returns without taking a drawable or encoding a command buffer when nothing differs. The picture on screen is the last frame drawn.
+A live view draws a frame only when something that affects the picture has changed, or while a picture is still converging (issue #303). While the view's timer runs, at `preferredFramesPerSecond`, the renderer compares at each refresh what a frame would be drawn from with what the last one was, and returns without taking a drawable or encoding a command buffer when nothing differs. The picture on screen is the last frame drawn. A view that has drawn nothing for half a second stops its timer as well, and is asked only when something changes (issue #343, [A still view](#a-still-view)).
 
 What asks for a frame:
 
-- A new value of a published property of the controller, the camera, `isAnimating` and Low Power Mode included, except the pick results (`pickResult`, `widgetPickResult`, `lastPickNDC`), which nothing draws. The properties are compared by value at every refresh, so setting one to the value it already holds draws nothing and keeps the TAA history (issue #337): a host can write `hoveredBodyID` on every mouse move, or call `animateTo(cameraState, duration: 0)`, at no cost in frames. A value changed and put back between two refreshes draws nothing either. `lightingConfiguration.environmentMapData` over 4096 bytes is compared by its storage, not its bytes, so a new buffer with the same bytes draws one frame. A setting that holds a NaN never equals itself, so the view draws at every refresh while it does.
-- The bodies behind the `bodies` binding, compared at every refresh, so a `Binding` that changes without telling SwiftUI is seen. Geometry arrays are compared by the body's generation, the other fields by value.
+- A new value of a published property of the controller, the camera, `isAnimating` and Low Power Mode included, except the pick results (`pickResult`, `widgetPickResult`, `lastPickNDC`), which nothing draws. The properties are compared by value, so setting one to the value it already holds draws nothing and keeps the TAA history (issue #337): a host can write `hoveredBodyID` on every mouse move, or call `animateTo(cameraState, duration: 0)`, at no cost in frames. A value changed and put back between two refreshes draws nothing either. `lightingConfiguration.environmentMapData` over 4096 bytes is compared by its storage, not its bytes, so a new buffer with the same bytes draws one frame. A setting that holds a NaN never equals itself, so the view draws at every refresh while it does.
+- The bodies behind the `bodies` binding, compared at every refresh and at every check of a [paused view](#a-still-view), so a `Binding` that changes without telling SwiftUI is seen. Geometry arrays are compared by the body's generation, the other fields by value.
 - A heightfield edit (`replace`, `skirt`, `ramp`, `rampColorSpace`, `recomputeHeightRange()`), from any thread.
 - The view's size, drawable size, background colour (which is how an appearance change arrives) and window, and its return to a window.
 - The app or a window coming back, a change of screen, and a change of thermal state. These draw the same picture again, so TAA keeps its history.
@@ -543,9 +543,31 @@ Some pictures take several frames, and the view goes on drawing until they are d
 
 `performPick` and `performRegionPick` read the pick texture of the last frame drawn, which is the picture on screen, so they answer on an idle view.
 
-The bodies are compared at each refresh, which costs CPU time that grows with the number of bodies. On an M4 MacBook Air an idle view cost 2.5 to 4 ms of CPU a second at 60 refreshes with three bodies and 7 to 16 ms with 2000, against 45 to 98 ms for drawing the three-body scene at every refresh. A getter that builds new bodies on every read gives them new generations each time, so such a view draws every refresh and TAA never accumulates; it already uploaded every buffer again each frame. The controller's settings are compared at each refresh as well (issue #337): about fifty values whatever the scene, a cost that is not in the figures above and has not been measured.
+The bodies are compared at each refresh of a running view, which costs CPU time that grows with the number of bodies. On an M4 MacBook Air, before issue #343 paused it, an idle view cost 2.5 to 4 ms of CPU a second at 60 refreshes with three bodies and 7 to 16 ms with 2000, against 45 to 98 ms for drawing the three-body scene at every refresh. A getter that builds new bodies on every read gives them new generations each time, so such a view draws every refresh and TAA never accumulates; it already uploaded every buffer again each frame. The controller's settings are compared at each refresh as well (issue #337): about fifty values whatever the scene, a cost that is not in the figures above. Measured since, on a heavily loaded machine, it was most of a three-body comparison: see [Pause when idle](Power.md#pause-when-idle).
 
-A host that drives a `ViewportRenderer` from its own `MTKView` gets the same behaviour from every call of `draw(in:)`, its `draw()` and `setNeedsDisplay` calls included: a call with nothing new draws nothing. Set `drawsOnlyOnChanges = false` for every call to draw, which a wrapper that adds its own passes to the same drawable after `draw(in:)` needs: a skipped call leaves that drawable without the viewport in it.
+A host that drives a `ViewportRenderer` from its own `MTKView` gets the same behaviour from every call of `draw(in:)`, its `draw()` and `setNeedsDisplay` calls included: a call with nothing new draws nothing. The library never pauses such a view: its timer is the host's to stop. Set `drawsOnlyOnChanges = false` for every call to draw, which a wrapper that adds its own passes to the same drawable after `draw(in:)` needs: a skipped call leaves that drawable without the viewport in it.
+
+#### A still view
+
+A view that draws nothing still cost a comparison at every refresh, up to 120 a second. So the `MTKView` of a `MetalViewportView` that has drawn no frame for half a second is paused (`isPaused`), which stops its timer, and the same comparison is then made only when one of these asks for it (issue #343):
+
+| What changed | What asks a paused view |
+|---|---|
+| A published property of the controller: a setting, the camera (a gesture, an animation, inertia), the selection, Low Power Mode | The controller's `objectWillChange`. The comparison is made once the value is stored, on the next turn of the main queue |
+| `setNeedsRedraw()`, the renderer's environment map loads, `invalidateBuffers()`, a frame the GPU failed to draw, the notifications (the app or a window coming back, a change of screen or thermal state), the view's return to a window | The redraw signal, from any thread |
+| The view's size and scale | The view's layout (`setFrameSize` and `viewDidChangeBackingProperties` on macOS, `layoutSubviews` on iOS and visionOS) |
+| The background colour, an appearance change, bodies held in SwiftUI state (`@State`, `@Published`, `@Observable`) | The SwiftUI update of the view, and each evaluation of `MetalViewportView`'s body |
+| A heightfield edit (`replace`, `skirt`, `ramp`, `rampColorSpace`, `recomputeHeightRange()`) | The heightfield, from any thread |
+| A frame drawn off screen on the view's renderer | The renderer |
+| Bodies behind a `Binding` that tells SwiftUI nothing | Nothing announces this: a paused view is checked by a timer, every 250 ms at most |
+
+Being asked is not being drawn. The comparison decides, exactly as it does at a refresh, so a setting written its current value, or a pick result, costs one comparison, draws nothing and leaves the view paused. Several published changes made in one turn of the main queue cost one comparison between them. The timer's comparison reads the controller's settings only if the controller has published a change since they last matched, since every setting compared is a published property and reading them is most of the cost.
+
+When a frame is due the view draws it there and then, without waiting for its refresh timer, and that timer runs again until the view has been still for another half second. So the first frame after a gesture or an announced change is encoded no later than a running view would encode it. A change that announces nothing is on screen within 250 ms, plus the time to draw it, when it is the first after a still period; the ones that follow within half a second of a frame are seen at the next refresh, as before. A host that changes bodies behind such a `Binding` and wants the first frame at once calls `setNeedsRedraw()`, or holds the bodies in SwiftUI state.
+
+A picture that is still converging (TAA, the load governor) keeps the view running, and so does `drawsOnlyOnChanges = false`. A view in no window, or on iOS and visionOS in a scene that is not in the foreground, is not paused, and a paused view that is asked there runs again without drawing or checking: it is left to its own timer, which the system stops, as before issue #343.
+
+The cost: a paused view makes 4 to 5 comparisons a second in place of `preferredFramesPerSecond`, and they are cheaper ones. The figures are in [Pause when idle](Power.md#pause-when-idle); they come from a view in no window, and a paused view on screen has not been measured.
 
 #### `drawsOnlyOnChanges`
 

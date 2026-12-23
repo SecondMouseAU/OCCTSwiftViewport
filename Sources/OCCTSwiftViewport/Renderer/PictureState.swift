@@ -27,6 +27,7 @@ final class RedrawSignal: Sendable {
         var framesReported = 0
     }
     private let counts = OSAllocatedUnfairLock(initialState: Counts())
+    private let wakers = ChangeWakers()
 
     /// Changes of the picture: compared for equality only.
     var revision: UInt64 { counts.withLock { $0.changes } }
@@ -37,11 +38,13 @@ final class RedrawSignal: Sendable {
 
     func raise() {
         counts.withLock { $0.changes &+= 1 }
+        wakers.wakeAll()
     }
 
     /// The same picture is due on screen again.
     func present() {
         counts.withLock { $0.presents &+= 1 }
+        wakers.wakeAll()
     }
 
     /// A frame the GPU failed to draw leaves the view as it was, so it asks for another, and
@@ -51,6 +54,26 @@ final class RedrawSignal: Sendable {
             $0.framesReported += 1
             if status == .error { $0.changes &+= 1 }
         }
+        if status == .error { wakers.wakeAll() }
+    }
+
+    /// Calls `waker` once, on the thread that next raises or presents, for a view that has
+    /// stopped asking at each refresh (#343).
+    ///
+    /// It is called at once when either count has already moved on from the ones given, so a
+    /// change made between reading them and asking is not missed.
+    func wakeOnChange(
+        of owner: AnyObject, revision: UInt64, presentation: UInt64,
+        _ waker: @escaping @Sendable () -> Void
+    ) {
+        wakers.set(for: owner, waker)
+        let isCurrent = counts.withLock { $0.changes == revision && $0.presents == presentation }
+        if !isCurrent { wakers.remove(for: owner)?() }
+    }
+
+    /// Forgets what `owner` asked to be woken with.
+    func cancelWake(of owner: AnyObject) {
+        wakers.remove(for: owner)
     }
 }
 
@@ -280,16 +303,21 @@ struct PictureState: Equatable {
 
     /// Whether this is still what a frame would be drawn from: the same answer as comparing with
     /// a new value, without building one, since an idle view asks at every refresh.
+    ///
+    /// With `comparingSettings` false the settings are taken to be the ones held, which is for
+    /// a caller that knows the controller has published no change since they last matched
+    /// (#343): reading them is most of the cost of asking.
     @MainActor
     func matches(
         revision: UInt64, settings controller: ViewportController?, bodies current: [ViewportBody],
-        size: CGSize, contentScale: Float, clearColor: MTLClearColor
+        size: CGSize, contentScale: Float, clearColor: MTLClearColor,
+        comparingSettings: Bool = true
     ) -> Bool {
         guard revision == self.revision, size == self.size, contentScale == self.contentScale,
             self.clearColor
                 == SIMD4(clearColor.red, clearColor.green, clearColor.blue, clearColor.alpha),
             current.count == bodies.count,
-            controller.map(SettingsPictureState.init) == settings
+            !comparingSettings || controller.map(SettingsPictureState.init) == settings
         else { return false }
         return current.withUnsafeBufferPointer { current in
             bodies.indices.allSatisfy { BodyPictureState(current[$0]) == bodies[$0] }

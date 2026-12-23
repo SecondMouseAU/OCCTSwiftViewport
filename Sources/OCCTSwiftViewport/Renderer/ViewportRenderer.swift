@@ -561,6 +561,8 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
     /// Times `draw(in:)` was called and times it encoded and committed a frame; for tests.
     private(set) var liveDrawCalls = 0
     private(set) var liveFramesDrawn = 0
+    /// Pauses the view of a `MetalViewportView` while its picture is still (#343).
+    let stillness = StillViewPacer()
 
     // Environment map IBL
     private var environmentMapManager: EnvironmentMapManager?
@@ -1338,9 +1340,35 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         controller?.redrawSignal.present()
     }
 
-    private func drawOnMainActor(in view: MTKView) {
-        guard let controller = controller else { return }
-        liveDrawCalls += 1
+    /// Lets the renderer pause `view`, the one a `MetalViewportView` made, while it is still.
+    func pausesWhenStill(_ view: MTKView) {
+        stillness.attach(view: view, renderer: self, controller: controller)
+    }
+
+    /// The view or what it is asked to show may have changed, in a way no count records: its
+    /// size, its scale, its clear colour, a SwiftUI update of the bodies.
+    func viewMayHaveChanged() {
+        stillness.requestCheck()
+    }
+
+    /// The shared contents of the bodies, which change without the binding being written.
+    var inPlaceContents: [any InPlaceBodyContent] {
+        bodiesBinding.wrappedValue.compactMap(\.inPlaceContent)
+    }
+
+    /// What one refresh of a view finds.
+    private struct Refresh {
+        var contentScale: Float
+        /// Whether the view shows the picture a frame would be drawn from now.
+        var isShown: Bool
+        var presentation: UInt64
+        /// Whether a frame is to be drawn (#303).
+        var isDue: Bool
+    }
+
+    private func refresh(
+        of view: MTKView, controller: ViewportController, comparingSettings: Bool = true
+    ) -> Refresh {
         let contentScale =
             view.bounds.width > 0
             ? max(Float(view.drawableSize.width / view.bounds.width), 1) : pickContentScale
@@ -1351,15 +1379,40 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 revision: controller.redrawSignal.revision, settings: controller,
                 bodies: bodiesBinding.wrappedValue, size: view.drawableSize,
                 contentScale: contentScale,
-                clearColor: view.clearColor) == true
+                clearColor: view.clearColor, comparingSettings: comparingSettings) == true
         let presentation = controller.redrawSignal.presentation
         // Nothing to draw while the view shows this picture and the next frame would be the
-        // same (#303). Asked before the drawable is taken, so an idle view takes none.
-        if controller.drawsOnlyOnChanges, isShown, presentation == drawnPresentation,
-            !isStillSettling
-        {
+        // same.
+        let isDue =
+            !(controller.drawsOnlyOnChanges && isShown && presentation == drawnPresentation
+            && !isStillSettling)
+        return Refresh(
+            contentScale: contentScale, isShown: isShown, presentation: presentation, isDue: isDue)
+    }
+
+    /// Whether a refresh of `view` would draw a frame now: what a paused view is asked (#343).
+    ///
+    /// Pass `comparingSettings` false only when the controller has published no change since
+    /// the settings last matched.
+    func frameIsDue(in view: MTKView, comparingSettings: Bool = true) -> Bool {
+        guard let controller else { return false }
+        return refresh(of: view, controller: controller, comparingSettings: comparingSettings)
+            .isDue
+    }
+
+    private func drawOnMainActor(in view: MTKView) {
+        guard let controller = controller else { return }
+        liveDrawCalls += 1
+        let refresh = refresh(of: view, controller: controller)
+        let (contentScale, isShown, presentation) = (
+            refresh.contentScale, refresh.isShown, refresh.presentation
+        )
+        // Asked before the drawable is taken, so an idle view takes none (#303).
+        guard refresh.isDue else {
+            stillness.viewWasStill(view)
             return
         }
+        stillness.viewDrew()
 
         guard let drawable = view.currentDrawable,
             let renderPassDescriptor = view.currentRenderPassDescriptor
@@ -3065,6 +3118,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             // A frame drawn off screen on this renderer takes over its pick texture and TAA
             // history, so the view draws again at its next refresh.
             drawnPicture = nil
+            stillness.requestCheck()
         }
         commandBuffer.commit()
         framePickPass = pickPass

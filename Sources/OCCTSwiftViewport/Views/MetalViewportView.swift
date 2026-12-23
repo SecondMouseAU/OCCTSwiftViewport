@@ -266,6 +266,10 @@ public struct MetalViewportView: View {
     private var metalView: some View {
         Group {
             if let renderer = renderer {
+                // This body is evaluated again when bodies held in SwiftUI state change, so a
+                // paused view is asked from here: an update of the representable is not sure
+                // to follow, since on iOS nothing it holds changes with the bodies (#343).
+                let _ = renderer.viewMayHaveChanged()
                 #if os(macOS)
                     macOSMetalView(renderer: renderer)
                 #else
