@@ -452,6 +452,20 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 let dst = (clipped.y + row) * fieldWidth + clipped.x
                 heights.withUnsafeBufferPointer { h in
                     s.heights.withUnsafeMutableBufferPointer { m in
+                        // The common row: every new height is finite, and so is every old one
+                        // (known without a look when the field has no empty cell). Nothing
+                        // changes presence, so the row is one scan for its range and one copy,
+                        // which is what keeps this loop as fast as it was before #298 (#331).
+                        let from = h.baseAddress! + src
+                        let to = m.baseAddress! + dst
+                        if let range = Self.finiteRange(from, count: clipped.width),
+                            !hadEmpty || Self.finiteRange(to, count: clipped.width) != nil
+                        {
+                            to.update(from: from, count: clipped.width)
+                            lo = min(lo, range.lo)
+                            hi = max(hi, range.hi)
+                            return
+                        }
                         for i in 0..<clipped.width {
                             let v = h[src + i]
                             let isFinite = v.isFinite
@@ -497,6 +511,45 @@ public final class Heightfield: InPlaceBodyContent, @unchecked Sendable {
                 s.log.removeFirst(Self.logCapacity)
             }
         }
+    }
+
+    /// The least and greatest of `count` heights, or `nil` if any of them is not finite.
+    ///
+    /// Sixteen at a time with no branch per value, so `replace` can clear a whole row of the
+    /// per-cell test for emptiness. A value times zero is zero only when the value is finite, and
+    /// a NaN stays in a sum, so one sum per row says whether every value was.
+    static func finiteRange(
+        _ values: UnsafePointer<Float>, count: Int
+    ) -> (lo: Float, hi: Float)? {
+        var lo = Float.infinity
+        var hi = -Float.infinity
+        var notFinite: Float = 0
+        var i = 0
+        if count >= 16 {
+            var los = simd_float16(repeating: .infinity)
+            var his = simd_float16(repeating: -.infinity)
+            var sums = simd_float16()
+            let raw = UnsafeRawPointer(values)
+            while i + 16 <= count {
+                let v = raw.loadUnaligned(
+                    fromByteOffset: i * MemoryLayout<Float>.stride, as: simd_float16.self)
+                los = simd_min(los, v)
+                his = simd_max(his, v)
+                sums += v * 0
+                i += 16
+            }
+            lo = simd_reduce_min(los)
+            hi = simd_reduce_max(his)
+            notFinite = simd_reduce_add(sums)
+        }
+        while i < count {
+            let v = values[i]
+            lo = min(lo, v)
+            hi = max(hi, v)
+            notFinite += v * 0
+            i += 1
+        }
+        return notFinite == 0 ? (lo, hi) : nil
     }
 
     /// Recomputes ``heightRange`` from the current heights, so it is exact again.
