@@ -225,20 +225,24 @@ struct NormalSmoothingRewriteTests {
         }
     }
 
-    @Test("Areas whose weighted sum overflows give a finite unit normal")
-    func overflowingSumStaysFinite() {
-        // Each triangle's area is about 2e38, so the sum of two weighted normals is infinite.
+    @Test("A weighted sum too long to measure falls back to the face normal")
+    func overflowingSumFallsBackToFaceNormal() {
+        // A fan of four triangles in the z = 0 plane, each of area 8e18. The centre's sum is
+        // 3.2e19 long, and the square of that is past the largest `Float`. Each rim vertex has
+        // two corners, and its sum of 1.6e19 can still be measured.
         var mesh = Mesh()
-        let side: Float = 2e19
-        let up = SIMD3<Float>(0, 0, 1)
-        let corners = [
-            SIMD3<Float>(0, 0, 0), SIMD3(side, 0, 0), SIMD3(0, side, 0), SIMD3(side, side, 0),
+        let side: Float = 4e9
+        let tilted = simd_normalize(SIMD3<Float>(0.3, 0.4, 0.866))
+        let rim = [
+            SIMD3<Float>(side, 0, 0), SIMD3(0, side, 0), SIMD3(-side, 0, 0), SIMD3(0, -side, 0),
         ]
-        for p in corners { mesh.add(p, up) }
-        mesh.indices = [0, 1, 2, 1, 3, 2]
+        mesh.add(.zero, tilted)
+        for p in rim { mesh.add(p, tilted) }
+        mesh.indices = [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1]
         let data = smoothed(mesh)
-        for vertex in 0..<4 {
-            #expect(normal(data, vertex) == up)
+        #expect(normal(data, 0) == SIMD3(0, 0, 1))
+        for vertex in 1...4 {
+            #expect(simd_length(normal(data, vertex) - tilted) < 1e-5)
         }
     }
 
