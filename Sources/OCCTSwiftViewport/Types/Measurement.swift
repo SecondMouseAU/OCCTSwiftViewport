@@ -7,7 +7,7 @@ import Foundation
 import simd
 
 /// A measurement annotation displayed as an overlay on the viewport.
-public enum ViewportMeasurement: Identifiable, Sendable {
+public enum ViewportMeasurement: Identifiable, Sendable, Equatable {
     /// Point-to-point distance measurement.
     case distance(DistanceMeasurement)
     /// Angle measurement between three points.
@@ -25,7 +25,7 @@ public enum ViewportMeasurement: Identifiable, Sendable {
 }
 
 /// A point-to-point distance measurement.
-public struct DistanceMeasurement: Identifiable, Sendable {
+public struct DistanceMeasurement: Identifiable, Sendable, Equatable {
     public let id: String
     /// Start point in world coordinates.
     public var start: SIMD3<Float>
@@ -55,7 +55,7 @@ public struct DistanceMeasurement: Identifiable, Sendable {
 }
 
 /// An angle measurement between three points (vertex at the middle point).
-public struct AngleMeasurement: Identifiable, Sendable {
+public struct AngleMeasurement: Identifiable, Sendable, Equatable {
     public let id: String
     /// First arm endpoint.
     public var pointA: SIMD3<Float>
@@ -84,7 +84,7 @@ public struct AngleMeasurement: Identifiable, Sendable {
 }
 
 /// A radius or diameter measurement.
-public struct RadiusMeasurement: Identifiable, Sendable {
+public struct RadiusMeasurement: Identifiable, Sendable, Equatable {
     public let id: String
     /// Center point of the circle/arc.
     public var center: SIMD3<Float>

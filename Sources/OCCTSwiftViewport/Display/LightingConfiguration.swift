@@ -10,7 +10,7 @@ import simd
 ///
 /// Defines light positions, intensities, and colors for consistent
 /// CAD visualization lighting.
-public struct LightingConfiguration: Sendable {
+public struct LightingConfiguration: Sendable, Equatable {
 
     // MARK: - Properties
 
@@ -442,7 +442,7 @@ public enum LightType: Sendable, Equatable {
 // MARK: - Light Settings
 
 /// Settings for a single light source.
-public struct LightSettings: Sendable {
+public struct LightSettings: Sendable, Equatable {
     /// Normalized direction the light points, for directional lights.
     ///
     /// Ignored for `.point` lights, which take their direction from the light position

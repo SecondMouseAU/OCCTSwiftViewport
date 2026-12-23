@@ -533,6 +533,8 @@ public var autoSmoothNormals: Bool  // default: false
 
 When `true`, crease-aware normal smoothing is applied to each body's mesh when its GPU buffers are first built. Flat-shaded meshes (per-face normals from some tessellators) cannot be rounded by Phong tessellation alone; this averages normals across shared vertices while preserving hard edges. Computed once per body and cached; the smoothed data feeds the standard, tessellated (`.enhanced`) and mesh-shader (`.maximum`) paths alike, since all three read the same vertex buffer. Direct-mesh bodies are not smoothed (their producer supplies the normals). Enabled by the `.cadHighQuality` preset.
 
+The smoothing is `NormalSmoothing.smoothNormals(vertexData:indices:creaseAngle:)`, which a host can also call itself. It welds vertices whose positions agree to about 1e-5, groups the triangles at each position by crease angle, and gives each group the area-weighted average of its input normals. A triangle without area takes no part, so it cannot put a zero normal on a vertex, and a vertex used only by such triangles keeps the normal it had. The result is the same on every call: where triangles on both sides of a crease share one vertex index, the vertex takes the side whose triangle comes first in the index buffer. It runs on the calling thread, which for `autoSmoothNormals` is the main thread inside the frame that first draws the body, and its cost is linear in the triangle count, except that a position shared by n triangles (the centre of a fan, the apex of a cone) costs n squared: 10 to 12 ms of CPU time for 100,000 triangles and 120 to 145 ms for a million, measured on an M4 Mac while every core was busy with other work, where the version up to 1.3.8 took 12 to 14 times as long (#339). It has not been timed on a quiet machine.
+
 ---
 
 #### `normalSmoothingCreaseAngle`
@@ -1033,7 +1035,7 @@ The defaults are the values the shader used to hard-code, so a configuration tha
 ## EdgeLineConfiguration
 
 ```swift
-public struct EdgeLineConfiguration: Sendable
+public struct EdgeLineConfiguration: Sendable, Equatable
 ```
 
 Controls how body edges are drawn: polyline `edges`, analytic `arcs` (sampled each frame, with the dash pattern running continuously round the arc) and the edges of `RenderLayer.overlay` bodies. With `useQuadExpansion` on (the default), each edge segment is expanded into a screen-aligned quad, which is what makes widths other than 1 px and dash patterns possible. Width is constant in screen space regardless of camera distance. Both `ViewportRenderer` (via `ViewportController.edgeLineConfiguration`, which starts from `ViewportConfiguration.edgeLineConfiguration` and can change while the viewport runs) and `OffscreenRenderer` (via `OffscreenRenderOptions.edgeLineConfiguration`, which `init(matching:)` copies from the controller's live value) honour it.

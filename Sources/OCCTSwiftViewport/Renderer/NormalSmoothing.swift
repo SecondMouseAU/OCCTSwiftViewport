@@ -15,12 +15,18 @@ public enum NormalSmoothing {
 
     /// Smooths vertex normals in-place within an interleaved vertex buffer.
     ///
+    /// A triangle without area, or with an index past the end of `vertexData`, takes no part, and
+    /// a vertex that only such triangles use keeps its normal. Every normal written has unit
+    /// length. The result depends only on the arguments: where triangles on both sides of a
+    /// crease share one vertex index, that vertex takes the normal of the side holding the
+    /// earliest triangle at its position.
+    ///
     /// - Parameters:
     ///   - vertexData: Interleaved `[px, py, pz, nx, ny, nz, ...]` with stride 6.
     ///     Normals are modified in-place.
     ///   - indices: Triangle index buffer (3 indices per triangle).
     ///   - creaseAngle: Maximum angle (radians) between face normals before
-    ///     treating the edge as a hard crease. Default 0.524 (~30°).
+    ///     treating the edge as a hard crease. Default 0.524 (about 30 degrees).
     public static func smoothNormals(
         vertexData: inout [Float],
         indices: [UInt32],
@@ -28,143 +34,155 @@ public enum NormalSmoothing {
     ) {
         let vertexCount = vertexData.count / 6
         let triangleCount = indices.count / 3
-        guard vertexCount > 0, triangleCount > 0 else { return }
+        // Vertices and corners are held as `Int32`, which halves the memory the tables touch.
+        guard vertexCount > 0, triangleCount > 0, vertexCount <= Int(Int32.max),
+            triangleCount <= Int(Int32.max) / 3
+        else { return }
 
-        let cosCrease = cos(creaseAngle)
-
-        // Snapshot the INPUT per-vertex normals before any in-place write. The fix for #81 is to
-        // average THESE within each crease group (preserving OCCT's accurate analytic B-rep
-        // normals) rather than recomputing from face normals. The face-normal average is
-        // directionally biased on highly anisotropic meshes (long thin triangles along a sweep,
-        // e.g. helical thread flanks) and shows up as fine "brushed" striations. Face normals are
-        // still used below for crease *detection* (hard-edge preservation).
-        let originalNormals: [SIMD3<Float>] = (0..<vertexCount).map { normal(vertexData, $0) }
-
-        // --- Step 1: Compute face normals + triangle areas (areas weight the average) ---
-        var faceNormals = [SIMD3<Float>](repeating: .zero, count: triangleCount)
-        var faceAreas = [Float](repeating: 0, count: triangleCount)
-        for t in 0..<triangleCount {
-            let i0 = Int(indices[t * 3])
-            let i1 = Int(indices[t * 3 + 1])
-            let i2 = Int(indices[t * 3 + 2])
-            let p0 = position(vertexData, i0)
-            let p1 = position(vertexData, i1)
-            let p2 = position(vertexData, i2)
-            let cross = simd_cross(p1 - p0, p2 - p0)
-            let len = simd_length(cross)
-            faceNormals[t] = len > 1e-12 ? cross / len : .zero
-            faceAreas[t] = len * 0.5
+        // The input normals are read from a copy, because the average of a crease group is taken
+        // over the normals the caller supplied (#81), not over ones this call has already written.
+        var positions = [SIMD3<Float>](repeating: .zero, count: vertexCount)
+        var normals = positions
+        for vertex in 0..<vertexCount {
+            let base = vertex * 6
+            positions[vertex] = SIMD3(vertexData[base], vertexData[base + 1], vertexData[base + 2])
+            normals[vertex] = SIMD3(
+                vertexData[base + 3], vertexData[base + 4], vertexData[base + 5])
         }
 
-        // --- Step 2: Build spatial hash of vertex positions ---
-        // Maps quantized position → list of (vertexIndex, triangleIndex) pairs
-        var positionMap: [SIMD3<Int32>: [(vertexIdx: Int, triIdx: Int)]] = [:]
-        positionMap.reserveCapacity(vertexCount)
+        let faces = faceNormalsAndAreas(positions: positions, indices: indices)
+        let weld = weldedPositions(positions)
+        let adjacency = cornersByPosition(weld: weld, indices: indices, faceAreas: faces.areas)
+        var groups = CreaseGroups(
+            faceNormals: faces.normals, faceAreas: faces.areas, cosCrease: cos(creaseAngle))
 
-        for t in 0..<triangleCount {
-            for c in 0..<3 {
-                let vIdx = Int(indices[t * 3 + c])
-                let key = quantize(position(vertexData, vIdx))
-                positionMap[key, default: []].append((vertexIdx: vIdx, triIdx: t))
-            }
-        }
-
-        // --- Step 3: Average normals within crease groups ---
-        // Track which vertices have been processed to avoid redundant work
-        var processed = [Bool](repeating: false, count: vertexCount)
-
-        for (_, entries) in positionMap {
-            // Deduplicate vertex indices at this position
-            var uniqueVertices: [Int] = []
-            var seen = Set<Int>()
-            for entry in entries {
-                if seen.insert(entry.vertexIdx).inserted {
-                    uniqueVertices.append(entry.vertexIdx)
-                }
-            }
-
-            // Collect all triangle indices touching this position
-            var triSet = Set<Int>()
-            for entry in entries {
-                triSet.insert(entry.triIdx)
-            }
-            let adjacentTris = Array(triSet)
-
-            if adjacentTris.count <= 1 {
-                // Only one triangle, so nothing to average
-                for vIdx in uniqueVertices { processed[vIdx] = true }
-                continue
-            }
-
-            // Group triangles by crease connectivity
-            let groups = groupByCrease(
-                triangles: adjacentTris,
-                faceNormals: faceNormals,
-                cosThreshold: cosCrease
-            )
-
-            // For each crease group, assign the area-weighted average of the ORIGINAL per-vertex
-            // normals of this position's vertices in the group (#81). For a smooth B-rep mesh those
-            // input normals are ~equal, so the average reproduces them (striations gone); for a flat
-            // mesh each vertex normal == its own face normal, so this reduces to the previous
-            // area-weighted face-normal average (backward-compatible).
-            for group in groups {
-                let groupSet = Set(group)
-
-                var sum = SIMD3<Float>.zero
-                for entry in entries where groupSet.contains(entry.triIdx) {
-                    sum += faceAreas[entry.triIdx] * originalNormals[entry.vertexIdx]
-                }
-                let averaged =
-                    simd_length(sum) > 1e-12 ? simd_normalize(sum) : faceNormals[group[0]]
-
-                // Assign to all vertices at this position that belong to triangles in this group
-                for entry in entries where groupSet.contains(entry.triIdx) {
-                    let vIdx = entry.vertexIdx
-                    if !processed[vIdx] {
-                        setNormal(&vertexData, vIdx, averaged)
-                        processed[vIdx] = true
-                    }
+        var written = [Bool](repeating: false, count: vertexCount)
+        for position in 0..<vertexCount {
+            let first = Int(adjacency.starts[position])
+            let end = Int(adjacency.starts[position + 1])
+            guard end - first > 1 else { continue }
+            groups.assign(corners: adjacency.corners[first..<end])
+            guard groups.triangleCount > 1 else { continue }
+            for group in 0..<groups.count {
+                let averaged = groups.normal(of: group, indices: indices, vertexNormals: normals)
+                for slot in 0..<(end - first) where groups.groupOfCorner[slot] == group {
+                    let vertex = Int(indices[Int(adjacency.corners[first + slot])])
+                    guard !written[vertex] else { continue }
+                    written[vertex] = true
+                    vertexData[vertex * 6 + 3] = averaged.x
+                    vertexData[vertex * 6 + 4] = averaged.y
+                    vertexData[vertex * 6 + 5] = averaged.z
                 }
             }
         }
-
-        // Any unprocessed vertices keep their original normals
     }
 
     // MARK: - Private Helpers
 
-    /// Extracts position from interleaved vertex data.
-    private static func position(_ data: [Float], _ idx: Int) -> SIMD3<Float> {
-        let base = idx * 6
-        return SIMD3<Float>(data[base], data[base + 1], data[base + 2])
+    /// A triangle takes part when the cross product of two of its sides is longer than this.
+    private static let minimumCrossLength: Float = 1e-12
+
+    /// Unit face normals and areas; a triangle that takes no part has area 0.
+    private static func faceNormalsAndAreas(
+        positions: [SIMD3<Float>],
+        indices: [UInt32]
+    ) -> (normals: [SIMD3<Float>], areas: [Float]) {
+        let triangleCount = indices.count / 3
+        var normals = [SIMD3<Float>](repeating: .zero, count: triangleCount)
+        var areas = [Float](repeating: 0, count: triangleCount)
+        for triangle in 0..<triangleCount {
+            let i0 = Int(indices[triangle * 3])
+            let i1 = Int(indices[triangle * 3 + 1])
+            let i2 = Int(indices[triangle * 3 + 2])
+            guard i0 < positions.count, i1 < positions.count, i2 < positions.count else { continue }
+            let p0 = positions[i0]
+            let cross = simd_cross(positions[i1] - p0, positions[i2] - p0)
+            let length = simd_length(cross)
+            // False for NaN too, so a triangle with a non-finite corner is left out.
+            guard length > minimumCrossLength, length.isFinite else { continue }
+            normals[triangle] = cross / length
+            areas[triangle] = length * 0.5
+        }
+        return (normals, areas)
     }
 
-    /// Extracts the per-vertex normal from interleaved vertex data.
-    private static func normal(_ data: [Float], _ idx: Int) -> SIMD3<Float> {
-        let base = idx * 6 + 3
-        return SIMD3<Float>(data[base], data[base + 1], data[base + 2])
+    /// For each vertex, the first vertex at the same quantized position (itself if it is the first).
+    private static func weldedPositions(_ positions: [SIMD3<Float>]) -> [Int32] {
+        let vertexCount = positions.count
+        // Open addressing with linear probing, at most half full.
+        var capacity = 16
+        while capacity < vertexCount * 2 { capacity <<= 1 }
+        let mask = capacity - 1
+        var table = [Int32](repeating: -1, count: capacity)
+        var keys = [SIMD3<Int32>](repeating: .zero, count: vertexCount)
+        var weld = [Int32](repeating: 0, count: vertexCount)
+        for vertex in 0..<vertexCount {
+            let key = quantize(positions[vertex])
+            keys[vertex] = key
+            var slot = hash(key) & mask
+            while true {
+                let occupant = table[slot]
+                if occupant < 0 {
+                    table[slot] = Int32(vertex)
+                    weld[vertex] = Int32(vertex)
+                    break
+                }
+                if keys[Int(occupant)] == key {
+                    weld[vertex] = occupant
+                    break
+                }
+                slot = (slot + 1) & mask
+            }
+        }
+        return weld
     }
 
-    /// Writes a normal into interleaved vertex data.
-    private static func setNormal(_ data: inout [Float], _ idx: Int, _ n: SIMD3<Float>) {
-        let base = idx * 6 + 3
-        data[base] = n.x
-        data[base + 1] = n.y
-        data[base + 2] = n.z
-    }
-
-    /// Quantizes a position to a grid for spatial hashing (tolerance ~1e-5).
+    /// The corners (index into `indices`) of the triangles with area, sorted by welded position.
     ///
-    /// Non-finite coordinates map to 0 and coordinates beyond the Int32 range are
-    /// clamped, so an out-of-range or `NaN`/`±inf` tessellation vertex can never trap
-    /// the trapping `Int32(_: Float)` initializer. This only affects the welding key:
-    /// welding matters only for near-coincident vertices, so a clamped extreme simply
-    /// fails to weld with anything, which is correct.
+    /// The corners of position `p` are `corners[starts[p]..<starts[p + 1]]`, in ascending order.
+    private static func cornersByPosition(
+        weld: [Int32],
+        indices: [UInt32],
+        faceAreas: [Float]
+    ) -> (starts: [Int32], corners: [Int32]) {
+        // A counting sort: count the corners at each position, turn the counts into offsets, then
+        // place each corner.
+        var starts = [Int32](repeating: 0, count: weld.count + 1)
+        var cornerCount = 0
+        for triangle in 0..<faceAreas.count where faceAreas[triangle] > 0 {
+            for corner in (triangle * 3)..<(triangle * 3 + 3) {
+                starts[Int(weld[Int(indices[corner])]) + 1] += 1
+            }
+            cornerCount += 3
+        }
+        for position in 0..<weld.count { starts[position + 1] += starts[position] }
+        var next = starts
+        var corners = [Int32](repeating: 0, count: cornerCount)
+        for triangle in 0..<faceAreas.count where faceAreas[triangle] > 0 {
+            for corner in (triangle * 3)..<(triangle * 3 + 3) {
+                let position = Int(weld[Int(indices[corner])])
+                corners[Int(next[position])] = Int32(corner)
+                next[position] += 1
+            }
+        }
+        return (starts, corners)
+    }
+
+    private static func hash(_ key: SIMD3<Int32>) -> Int {
+        var h = UInt64(truncatingIfNeeded: key.x) &* 0x9E37_79B9_7F4A_7C15
+        h = (h ^ (h >> 32)) &+ UInt64(truncatingIfNeeded: key.y) &* 0xC2B2_AE3D_27D4_EB4F
+        h = (h ^ (h >> 29)) &+ UInt64(truncatingIfNeeded: key.z) &* 0x1656_67B1_9E37_79F9
+        return Int(truncatingIfNeeded: (h ^ (h >> 31)) & 0x7FFF_FFFF_FFFF_FFFF)
+    }
+
+    /// Quantizes a position to a grid for spatial hashing (tolerance about 1e-5).
+    ///
+    /// A non-finite coordinate maps to 0 and one beyond the `Int32` range is clamped, so neither
+    /// can trap the `Int32(_: Float)` initializer.
     private static func quantize(_ p: SIMD3<Float>) -> SIMD3<Int32> {
         let scale: Float = 1e5
         // Inside the Int32 range and exactly representable as Float. Clamping to
-        // Float(Int32.max) would itself trap, since that rounds up to 2³¹.
+        // Float(Int32.max) would itself trap, since that rounds up to 2^31.
         let limit: Float = 2_000_000_000
         func q(_ v: Float) -> Int32 {
             let s = (v * scale).rounded()
@@ -173,47 +191,81 @@ public enum NormalSmoothing {
         }
         return SIMD3<Int32>(q(p.x), q(p.y), q(p.z))
     }
+}
 
-    /// Groups triangle indices by crease-angle connectivity.
-    ///
-    /// Two triangles are in the same group if their face normals' dot product
-    /// exceeds the cosine threshold (i.e., angle between normals < crease angle).
-    /// Uses flood-fill: triangles within crease angle of any group member are added.
-    private static func groupByCrease(
-        triangles: [Int],
-        faceNormals: [SIMD3<Float>],
-        cosThreshold: Float
-    ) -> [[Int]] {
-        var assigned = [Bool](repeating: false, count: triangles.count)
-        var groups: [[Int]] = []
+/// The crease groups of the corners at one position, in arrays reused from position to position.
+///
+/// Two corners are in one group when a chain of corners joins them in which each face normal is
+/// within the crease angle of the next. Groups are numbered by their lowest corner.
+private struct CreaseGroups {
+    let faceNormals: [SIMD3<Float>]
+    let faceAreas: [Float]
+    let cosCrease: Float
 
-        for i in 0..<triangles.count {
-            guard !assigned[i] else { continue }
+    /// The group of each corner passed to `assign(corners:)`, by its place in that slice.
+    private(set) var groupOfCorner: [Int] = []
+    private(set) var count = 0
+    /// How many triangles the corners belong to.
+    private(set) var triangleCount = 0
+    private var corners: [Int32] = []
+    private var pending: [Int] = []
 
-            // Flood-fill from this triangle
-            var group = [triangles[i]]
-            assigned[i] = true
-            var queue = [i]
+    init(faceNormals: [SIMD3<Float>], faceAreas: [Float], cosCrease: Float) {
+        self.faceNormals = faceNormals
+        self.faceAreas = faceAreas
+        self.cosCrease = cosCrease
+    }
 
-            while !queue.isEmpty {
-                let current = queue.removeFirst()
-                let currentNormal = faceNormals[triangles[current]]
+    /// Groups `corners`, which must be in ascending order.
+    mutating func assign(corners slice: ArraySlice<Int32>) {
+        corners.removeAll(keepingCapacity: true)
+        corners.append(contentsOf: slice)
+        groupOfCorner.removeAll(keepingCapacity: true)
+        groupOfCorner.append(contentsOf: repeatElement(-1, count: corners.count))
+        count = 0
+        triangleCount = 0
+        var previousTriangle: Int32 = -1
+        for corner in corners where corner / 3 != previousTriangle {
+            previousTriangle = corner / 3
+            triangleCount += 1
+        }
+        guard triangleCount > 1 else { return }
 
-                for j in 0..<triangles.count {
-                    guard !assigned[j] else { continue }
-                    let candidateNormal = faceNormals[triangles[j]]
-                    let dot = simd_dot(currentNormal, candidateNormal)
-                    if dot >= cosThreshold {
-                        assigned[j] = true
-                        group.append(triangles[j])
-                        queue.append(j)
+        for seed in 0..<corners.count where groupOfCorner[seed] < 0 {
+            groupOfCorner[seed] = count
+            pending.append(seed)
+            while let current = pending.popLast() {
+                let triangle = Int(corners[current]) / 3
+                let normal = faceNormals[triangle]
+                for other in (seed + 1)..<corners.count where groupOfCorner[other] < 0 {
+                    let otherTriangle = Int(corners[other]) / 3
+                    if otherTriangle == triangle
+                        || simd_dot(normal, faceNormals[otherTriangle]) >= cosCrease
+                    {
+                        groupOfCorner[other] = count
+                        pending.append(other)
                     }
                 }
             }
-
-            groups.append(group)
+            count += 1
         }
+    }
 
-        return groups
+    /// The area-weighted average of the input normals of a group's corners, or the face normal of
+    /// its lowest corner when they cancel or overflow.
+    func normal(of group: Int, indices: [UInt32], vertexNormals: [SIMD3<Float>]) -> SIMD3<Float> {
+        var sum = SIMD3<Float>.zero
+        var fallback = SIMD3<Float>.zero
+        var hasFallback = false
+        for slot in 0..<corners.count where groupOfCorner[slot] == group {
+            let corner = Int(corners[slot])
+            if !hasFallback {
+                fallback = faceNormals[corner / 3]
+                hasFallback = true
+            }
+            sum += faceAreas[corner / 3] * vertexNormals[Int(indices[corner])]
+        }
+        let length = simd_length(sum)
+        return length > 1e-12 && length.isFinite ? simd_normalize(sum) : fallback
     }
 }
