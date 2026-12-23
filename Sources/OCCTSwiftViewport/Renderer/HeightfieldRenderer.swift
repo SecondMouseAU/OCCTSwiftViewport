@@ -655,7 +655,11 @@ final class HeightfieldRenderCache {
                 continue
             }
             active.insert(body.id)
-            guard body.isVisible else { continue }
+            guard body.isVisible else {
+                // A hidden field gets no updates, so nothing else would free these.
+                states[body.id]?.releaseKeptStaging()
+                continue
+            }
             let index = objectIndex
             objectIndex += 1
             if shared == nil { shared = HeightfieldShared(device: device, library: library) }
@@ -752,6 +756,8 @@ final class HeightfieldGPU {
 
     /// Bytes of staging buffers this state holds while no command buffer reads them; for tests.
     var retainedStagingBytes: Int { staging.retainedBytes }
+    /// Frees the staging buffers kept for a run of large uploads.
+    func releaseKeptStaging() { staging.endRun() }
     /// Staging buffers allocated outside the pool since creation; for tests.
     var largeStagingAllocations: Int { staging.largeAllocations }
 

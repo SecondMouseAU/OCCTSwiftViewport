@@ -104,7 +104,6 @@ struct HeightfieldStagingTests {
         let updated = HeightfieldScene.pixels(
             try #require(renderer.render(bodies: [body], options: Self.options)))
         #expect(state.fullUploads == 1, "the edit is in the log, so it is not a full upload")
-        #expect(state.retainedStagingBytes <= Self.allowance)
 
         // The reference: a new field and a new renderer that see only the final contents.
         let copy = try HeightfieldUpdates.copy(of: field)
@@ -114,6 +113,17 @@ struct HeightfieldStagingTests {
         #expect(updated.pixels == reference.pixels, "the edited field does not match a fresh one")
         let freshState = try #require(fresh.heightfieldState(forBodyID: "field"))
         #expect(try Self.sameTextures((renderer, state), (fresh, freshState)))
+
+        // Two large uploads within three updates are a run, which the fourth idle update ends.
+        try Self.idle(renderer, body: body)
+        #expect(state.retainedStagingBytes <= Self.allowance)
+    }
+
+    /// Draws `body` unchanged for as many updates as end a run of large uploads.
+    private static func idle(_ renderer: OffscreenRenderer, body: ViewportBody) throws {
+        for _ in 0...HeightfieldStaging.largeRunUpdates {
+            _ = try #require(renderer.render(bodies: [body], options: options))
+        }
     }
 
     @Test("A host that replaces the whole field every frame reuses one buffer, then gives it back")
@@ -147,8 +157,44 @@ struct HeightfieldStagingTests {
         let freshState = try #require(fresh.heightfieldState(forBodyID: "field"))
         #expect(try Self.sameTextures((renderer, state), (fresh, freshState)))
 
-        // Two frames with no large upload end the run.
+        try Self.idle(renderer, body: body)
+        #expect(state.retainedStagingBytes <= Self.allowance)
+    }
+
+    @Test("A pick map between two frames does not end a run of large uploads")
+    func pickMapsBetweenFramesKeepTheRun() throws {
+        guard let renderer = OffscreenRenderer() else {
+            Issue.record("Metal device unavailable; skipping")
+            return
+        }
+        let field = try Self.terrain(holes: false)
+        let body = HeightfieldScene.body(field)
         _ = try #require(renderer.render(bodies: [body], options: Self.options))
+        let state = try #require(renderer.heightfieldState(forBodyID: "field"))
+        for frame in 0..<4 {
+            _ = try #require(renderer.renderPickMap(bodies: [body], options: Self.options))
+            Self.replaceAll(field, seed: 40 + frame, holes: false)
+            _ = try #require(renderer.render(bodies: [body], options: Self.options))
+        }
+        #expect(state.largeStagingAllocations == 2)
+    }
+
+    @Test("Hiding the body frees the buffer a run of large uploads kept")
+    func hidingTheBodyFreesTheKeptBuffer() throws {
+        guard let renderer = OffscreenRenderer() else {
+            Issue.record("Metal device unavailable; skipping")
+            return
+        }
+        let field = try Self.terrain(holes: false)
+        var body = HeightfieldScene.body(field)
+        _ = try #require(renderer.render(bodies: [body], options: Self.options))
+        let state = try #require(renderer.heightfieldState(forBodyID: "field"))
+        for frame in 0..<2 {
+            Self.replaceAll(field, seed: 50 + frame, holes: false)
+            _ = try #require(renderer.render(bodies: [body], options: Self.options))
+        }
+        #expect(state.retainedStagingBytes > 4 * Self.side * Self.side)
+        body.isVisible = false
         _ = try #require(renderer.render(bodies: [body], options: Self.options))
         #expect(state.retainedStagingBytes <= Self.allowance)
     }

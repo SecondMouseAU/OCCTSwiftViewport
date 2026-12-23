@@ -414,11 +414,13 @@ pick** has no single ray: it reports the cell of the drawn surface under each pi
   from a pool the field keeps, which holds at most 2 MB between frames. A larger upload gets a buffer
   of its own that is freed when its command buffer completes (#340). The first draw is the main
   case: it stages the whole field, 5 bytes a cell (76 MB for 4000 x 4000), which a field used to
-  hold for life. A host that stages over 1 MB in consecutive frames (one that replaces the whole
-  field every frame, say) would then allocate every frame, so from the second such frame the buffer
-  is kept and reused, and it is freed at the second frame drawn after the last large upload. A view
-  that [draws only on changes](Views.md#drawing-only-on-changes) and goes idle straight after such
-  a run holds the buffer until it next draws.
+  hold for life. A host that stages over 1 MB frame after frame (one that replaces the whole field
+  every frame, say) would then allocate every frame. So a large upload that comes within three
+  updates of the one before starts a run: its buffer is kept and reused, and freed at the fourth
+  update with no large upload, or when the body is hidden or removed. An update is one `render`,
+  `renderPickMap` or live frame of that renderer, which is why the run allows a gap. A view that
+  [draws only on changes](Views.md#drawing-only-on-changes) and goes idle straight after such a run
+  holds the buffer until it has drawn those four frames.
 
 ## The skirt
 
