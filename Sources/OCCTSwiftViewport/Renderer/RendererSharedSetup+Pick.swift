@@ -305,7 +305,7 @@ struct PickPassFrame {
     var arcLineBuffer: MTLBuffer?
     var arcQuadBuffer: MTLBuffer?
     /// The frame's scene uniforms; the pass sets `modelMatrix` per draw.
-    var makeUniforms: () -> Uniforms
+    var uniforms: Uniforms
 }
 
 // MARK: - Encoding
@@ -328,7 +328,7 @@ extension RendererSharedSetup {
     ) {
         let pipelines = frame.pipelines
         let stamping = frame.stamping
-        let makeUniforms = frame.makeUniforms
+        let frameUniforms = frame.uniforms
         pickEncoder.setDepthStencilState(frame.depthState)
 
         // Faces. By default only when the display mode draws surfaces, so hidden ones
@@ -345,7 +345,7 @@ extension RendererSharedSetup {
                 // A heightfield stamps its cell index. `.wireframe` draws no surface, so by
                 // default only its lattice is stamped, below.
                 guard let pipeline = heightfield.pickPipeline.value else { continue }
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = body.transform
                 var bodyUniforms = BodyUniforms(body: body, objectIndex: faceObjectIndex)
                 heightfield.encodePick(
@@ -355,7 +355,7 @@ extension RendererSharedSetup {
             }
             guard buffers.hasMesh, let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer
             else { continue }
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = body.transform
             var bodyUniforms = BodyUniforms(body: body, objectIndex: faceObjectIndex)
 
@@ -406,7 +406,7 @@ extension RendererSharedSetup {
             let edgeSegments = EdgeSegmentStyle.drawnRange(
                 body.edgeDrawRange, segmentCount: buffers.edgePrimitiveCount)
             guard !edgeSegments.isEmpty else { return }
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = body.transform
             var bodyUniforms = BodyUniforms(body: body, objectIndex: entry.objectIndex)
             if let quadPickPipeline, let quadEdgeVB = buffers.quadEdgeVertexBuffer,
@@ -450,7 +450,7 @@ extension RendererSharedSetup {
         /// Re-draws one of the frame's sampled arcs (from `arcQuadBuffer` or `arcLineBuffer`,
         /// ranges in `arcs`), stamping the ARC index.
         func stampArc(_ d: RendererSharedBuffers.SampledArcDraw) {
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = d.body.transform
             var bodyUniforms = BodyUniforms(body: d.body, objectIndex: d.objectIndex)
             let arcIndex = UInt32(truncatingIfNeeded: d.arcIndex)
@@ -495,7 +495,7 @@ extension RendererSharedSetup {
             guard let pickPointPipeline = pipelines.point,
                 let pointVB = buffers.pointVertexBuffer, buffers.pointVertexCount > 0
             else { return }
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = entry.body.transform
             var bodyUniforms = BodyUniforms(body: entry.body, objectIndex: entry.objectIndex)
             // 8 pt clickable footprint, in drawable pixels.
@@ -534,7 +534,7 @@ extension RendererSharedSetup {
                 guard let heightfield = entry.heightfield,
                     let pipeline = heightfield.latticePickPipeline.value
                 else { continue }
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = entry.body.transform
                 var edgeUniforms = HeightfieldDrawSet.latticeEdgeUniforms(
                     uniforms: uniforms, configuration: edgeConfig,
@@ -578,7 +578,7 @@ extension RendererSharedSetup {
             if let heightfield = entry.heightfield {
                 // An overlay heightfield stamps its surface in every display mode, over the rest.
                 if rules.stampsOverlaySurfaces, let pipeline = heightfield.pickPipeline.value {
-                    var uniforms = makeUniforms()
+                    var uniforms = frameUniforms
                     uniforms.modelMatrix = body.transform
                     var bodyUniforms = BodyUniforms(body: body, objectIndex: entry.objectIndex)
                     heightfield.encodePick(
@@ -590,7 +590,7 @@ extension RendererSharedSetup {
             if body.primitiveKind != .point, rules.stampsOverlaySurfaces, buffers.hasMesh,
                 let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer
             {
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = body.transform
                 var bodyUniforms = BodyUniforms(body: body, objectIndex: entry.objectIndex)
                 encodeFaceStamp(
