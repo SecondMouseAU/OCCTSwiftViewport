@@ -140,12 +140,12 @@ extension HeightfieldDrawSet {
     static func encodeLatticePass(
         encoder: MTLRenderCommandEncoder, entries: [HeightfieldRenderCache.Entry],
         pipeline: MTLRenderPipelineState, edgeConfiguration: EdgeLineConfiguration,
-        viewportSize: SIMD2<Float>, makeUniforms: () -> Uniforms,
+        viewportSize: SIMD2<Float>, frameUniforms: Uniforms,
         depthState: MTLDepthStencilState, restoreDepthState: MTLDepthStencilState,
         objectIndex: (HeightfieldRenderCache.Entry) -> UInt32
     ) {
         for entry in entries where entry.body.renderLayer == .geometry {
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = entry.body.transform
             var edgeUniforms = latticeEdgeUniforms(
                 uniforms: uniforms, configuration: edgeConfiguration, viewportSize: viewportSize)

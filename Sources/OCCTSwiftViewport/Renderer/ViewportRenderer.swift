@@ -1581,35 +1581,37 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             hasEnvMap
         )
 
-        func makeUniforms() -> Uniforms {
-            Uniforms(
-                viewProjection: viewProjection,
-                viewMatrix: viewMatrix,
-                // Parallel view vectors in orthographic (#215).
-                cameraPosition: RendererSharedSetup.shadingEyePosition(
-                    of: cameraState, orthographic: cameraState.isOrthographic),
-                nearPlane: nearPlane,
-                farPlane: farPlane,
-                lighting: lighting,
-                lightViewProjection: lightVP,
-                shadowParams: shadowParams,
-                shadowParams2: shadowParams2,
-                iblParams: iblParams,
-                clipPlanes: clipPlaneVecs,
-                clipPlaneCount: clipPlaneCount,
-                unlit: controller.displayMode == .unlit,
-                flatShading: !controller.displayMode.usesSmoothShading,
-                viewportSize: SIMD2(Float(drawableSize.width), Float(drawableSize.height)),
-                selectionTint: controller.selectionTint,
-                hoverTint: controller.hoverTint
-            )
-        }
+        let displayMode = controller.displayMode
+        // The frame's scene uniforms, built once (#336): every pass draws from a copy of this
+        // value and sets what differs for it, `modelMatrix` per body. Reading the controller's
+        // settings again for each body in each pass took close to half of this function's CPU
+        // time with 1,000 bodies.
+        let frameUniforms = Uniforms(
+            viewProjection: viewProjection,
+            viewMatrix: viewMatrix,
+            // Parallel view vectors in orthographic (#215).
+            cameraPosition: RendererSharedSetup.shadingEyePosition(
+                of: cameraState, orthographic: cameraState.isOrthographic),
+            nearPlane: nearPlane,
+            farPlane: farPlane,
+            lighting: lighting,
+            lightViewProjection: lightVP,
+            shadowParams: shadowParams,
+            shadowParams2: shadowParams2,
+            iblParams: iblParams,
+            clipPlanes: clipPlaneVecs,
+            clipPlaneCount: clipPlaneCount,
+            unlit: displayMode == .unlit,
+            flatShading: !displayMode.usesSmoothShading,
+            viewportSize: SIMD2(Float(drawableSize.width), Float(drawableSize.height)),
+            selectionTint: controller.selectionTint,
+            hoverTint: controller.hoverTint
+        )
         // Quad-expanded edges (body edges, arcs, overlay edges) and their pick footprints.
         let frameEdgeConfig = controller.edgeLineConfiguration
         let edgeViewportSize = SIMD2<Float>(Float(drawableSize.width), Float(drawableSize.height))
 
         let bodies = bodiesBinding.wrappedValue
-        let displayMode = controller.displayMode
         let xrayOpacity = controller.xrayOpacity
 
         // Build index map for picking: objectIndex → bodyID
@@ -1795,7 +1797,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     shadowEncoder.setDepthBias(0.01, slopeScale: 1.5, clamp: 0.02)
                     // shadow_clip_fragment reads the section clip planes from the scene uniforms,
                     // so clipped-away geometry casts no shadow (#162).
-                    var shadowClipUniforms = makeUniforms()
+                    var shadowClipUniforms = frameUniforms
                     shadowEncoder.setFragmentBytes(
                         &shadowClipUniforms, length: MemoryLayout<Uniforms>.size, index: 1)
 
@@ -1927,7 +1929,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             selectionMaskTexture = mask
             RendererSharedSetup.encodeSelectionMaskPass(
                 commandBuffer: commandBuffer, mask: mask, draws: selectionMaskDraws,
-                pipelines: selectionMaskPipelines, uniforms: makeUniforms(),
+                pipelines: selectionMaskPipelines, uniforms: frameUniforms,
                 heightfieldDraws: heightfieldMaskDraws,
                 heightfieldPipeline: heightfieldMaskDraws.isEmpty
                     ? nil : heightfieldCache.selectionMaskPipelineState())
@@ -2030,7 +2032,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 transparentDraws.append((body, buffers, bodyObjectIndex))
             }
 
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = body.transform
 
             let selState: UInt32 =
@@ -2177,7 +2179,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     translucentHeightfields.append(entry)
                     continue
                 }
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = body.transform
                 let selState: UInt32 =
                     selectedIDs.contains(body.id) ? 1 : (hoveredID == body.id ? 2 : 0)
@@ -2212,7 +2214,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 HeightfieldDrawSet.encodeLatticePass(
                     encoder: mainEncoder, entries: heightfieldEntries, pipeline: latticePipeline,
                     edgeConfiguration: frameEdgeConfig, viewportSize: edgeViewportSize,
-                    makeUniforms: makeUniforms, depthState: highlightDepthState,
+                    frameUniforms: frameUniforms, depthState: highlightDepthState,
                     restoreDepthState: depthState, objectIndex: { $0.objectIndex })
             }
         } else if HeightfieldDrawSet.drawsLattice(in: displayMode), let heightfieldPipelines,
@@ -2222,7 +2224,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             HeightfieldDrawSet.encodeLatticePass(
                 encoder: mainEncoder, entries: heightfieldEntries, pipeline: latticePipeline,
                 edgeConfiguration: frameEdgeConfig, viewportSize: edgeViewportSize,
-                makeUniforms: makeUniforms, depthState: highlightDepthState,
+                frameUniforms: frameUniforms, depthState: highlightDepthState,
                 restoreDepthState: depthState, objectIndex: { $0.objectIndex })
         }
 
@@ -2261,7 +2263,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             for surface in sorted {
                 if case .heightfield(let entry) = surface {
                     guard let heightfieldPipelines else { continue }
-                    var uniforms = makeUniforms()
+                    var uniforms = frameUniforms
                     uniforms.modelMatrix = entry.body.transform
                     let selState: UInt32 =
                         selectedIDs.contains(entry.body.id)
@@ -2287,7 +2289,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     continue
                 }
                 let d = (body: meshBody, buffers: meshBuffers, objectIndex: meshIndex)
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = d.body.transform
                 let selState: UInt32 =
                     selectedIDs.contains(d.body.id) ? 1 : (hoveredID == d.body.id ? 2 : 0)
@@ -2354,7 +2356,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
 
         /// Draws one of this frame's sampled arcs; the caller sets the depth-stencil state.
         func encodeArc(_ d: FrameArcDraw) {
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = d.body.transform
             var arcBodyUniforms = BodyUniforms(
                 body: d.body, objectIndex: d.objectIndex, isSelected: 0)
@@ -2448,7 +2450,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     buffers.pointVertexCount > 0
                 else { continue }
 
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = body.transform
                 let useColors = (buffers.pointColorBuffer != nil) ? UInt32(1) : UInt32(0)
                 var params = PointParamsSwift(
@@ -2494,7 +2496,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             guard let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer,
                 buffers.indexCount > 0
             else { continue }
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = body.transform
             mainEncoder.setDepthStencilState(selectionMaskState)
             mainEncoder.setStencilReferenceValue(1)
@@ -2545,7 +2547,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             where entry.body.renderLayer == .geometry
                 && (selectedIDs.contains(entry.body.id) || hoveredID == entry.body.id)
             {
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = entry.body.transform
                 mainEncoder.setDepthStencilState(selectionMaskState)
                 mainEncoder.setStencilReferenceValue(1)
@@ -2591,7 +2593,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
             }
             for (body, buffers, bodyObjectIndex) in overlayDraws where body.primitiveKind != .point
             {
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = body.transform
                 uniforms.shadowParams.z = 0
                 var bodyUniforms = BodyUniforms(
@@ -2704,7 +2706,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     guard let positionBuf = buffers.pointPositionBuffer,
                         buffers.pointVertexCount > 0
                     else { continue }
-                    var uniforms = makeUniforms()
+                    var uniforms = frameUniforms
                     uniforms.modelMatrix = body.transform
                     var params = PointParamsSwift(
                         baseColor: body.color,
@@ -2745,7 +2747,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                 if let brdf = envMgr.brdfLUT { mainEncoder.setFragmentTexture(brdf, index: 4) }
             }
             for entry in overlayHeightfields {
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = entry.body.transform
                 uniforms.shadowParams.z = 0
                 var bodyUniforms = BodyUniforms(
@@ -2770,7 +2772,6 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
         // OffscreenRenderer's pick shares, at most once per frame.
         var pickPass: FramePickPass?
         if controller.configuration.pickingConfiguration.isEnabled {
-            let pickUniforms = makeUniforms()
             pickPass = FramePickPass(
                 bodies: frameVisibleBodies.map {
                     PickPassBody(
@@ -2789,7 +2790,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     edgeConfiguration: frameEdgeConfig, viewportSize: edgeViewportSize,
                     contentScale: pickContentScale, arcs: frameArcDraws,
                     arcLineBuffer: frameArcLineBuffer, arcQuadBuffer: frameArcQuadBuffer,
-                    makeUniforms: { pickUniforms }),
+                    uniforms: frameUniforms),
                 arcLease: arcLease,
                 width: Int(drawableSize.width), height: Int(drawableSize.height))
         }
@@ -2888,7 +2889,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                     let heightfieldDepth = heightfieldCache.depthPipelineState()
                 {
                     for entry in heightfieldEntries where Self.writesSSAODepth(entry.body) {
-                        var uniforms = makeUniforms()
+                        var uniforms = frameUniforms
                         uniforms.modelMatrix = entry.body.transform
                         entry.draw.encodeDepth(
                             encoder: depthEncoder, pipeline: heightfieldDepth, uniforms: &uniforms,
@@ -2910,7 +2911,7 @@ public final class ViewportRenderer: NSObject, MTKViewDelegate, Sendable {
                         buffers.vertexBuffer != nil && buffers.indexBuffer != nil
                         && buffers.indexCount > 0
                     if hasMesh, let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer {
-                        var uniforms = makeUniforms()
+                        var uniforms = frameUniforms
                         // Issue #107: every other draw site in this file sets this explicitly;
                         // this one didn't, so every body depth-rendered at its local origin
                         // instead of its real position, corrupting the SSAO/silhouette pass's

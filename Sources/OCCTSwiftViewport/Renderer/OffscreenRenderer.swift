@@ -934,11 +934,10 @@ public final class OffscreenRenderer: Sendable {
             environmentMapManager.hasEnvironmentMap ? 1.0 : 0.0
         )
 
-        func makeUniforms() -> Uniforms {
-            setup.uniforms(
-                options: options, lightViewProjection: lightVP, shadowParams: shadowParams,
-                shadowParams2: shadowParams2, iblParams: iblParams)
-        }
+        // Built once for the render (#336); a pass sets what differs on a copy.
+        let frameUniforms = setup.uniforms(
+            options: options, lightViewProjection: lightVP, shadowParams: shadowParams,
+            shadowParams2: shadowParams2, iblParams: iblParams)
 
         // SSAO / silhouette composite, gated as the live renderer gates it, less depth of field,
         // which the off-screen path has none of. It reads the main pass's colour from a
@@ -998,7 +997,7 @@ public final class OffscreenRenderer: Sendable {
                     enc.setDepthBias(0.01, slopeScale: 1.5, clamp: 0.02)
                     // shadow_clip_fragment reads the section clip planes from the scene uniforms,
                     // so clipped-away geometry casts no shadow (#162).
-                    var shadowClipUniforms = makeUniforms()
+                    var shadowClipUniforms = frameUniforms
                     enc.setFragmentBytes(
                         &shadowClipUniforms, length: MemoryLayout<Uniforms>.size, index: 1)
 
@@ -1124,7 +1123,7 @@ public final class OffscreenRenderer: Sendable {
             maskPipelines.mesh = refined?.meshSelectionMask
             RendererSharedSetup.encodeSelectionMaskPass(
                 commandBuffer: commandBuffer, mask: mask, draws: selectionMaskDraws,
-                pipelines: maskPipelines, uniforms: makeUniforms(),
+                pipelines: maskPipelines, uniforms: frameUniforms,
                 heightfieldDraws: heightfieldMaskDraws,
                 heightfieldPipeline: heightfieldMaskDraws.isEmpty
                     ? nil : heightfieldCache.selectionMaskPipelineState())
@@ -1160,7 +1159,7 @@ public final class OffscreenRenderer: Sendable {
         }
         mainEncoder.setDepthStencilState(depthState)
 
-        // IBL textures for shaded_fragment (slots 2–4), bound once for the whole pass.
+        // IBL textures for shaded_fragment (slots 2 to 4), bound once for the whole pass.
         if environmentMapManager.hasEnvironmentMap {
             if let spec = environmentMapManager.prefilteredSpecularMap {
                 mainEncoder.setFragmentTexture(spec, index: 2)
@@ -1348,7 +1347,7 @@ public final class OffscreenRenderer: Sendable {
                 let positionBuf = buffers.pointPositionBuffer,
                 buffers.pointVertexCount > 0
             else { return }
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = body.transform
             var params = PointParamsSwift(
                 baseColor: body.color,
@@ -1464,7 +1463,7 @@ public final class OffscreenRenderer: Sendable {
                 transparentBodies.append((body, buffers))
             }
 
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = body.transform
             let selState = selectionState(of: body)
             var bodyUniforms = BodyUniforms(body: body, objectIndex: 0, isSelected: selState)
@@ -1502,7 +1501,7 @@ public final class OffscreenRenderer: Sendable {
                     translucentHeightfields.append(entry)
                     continue
                 }
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = body.transform
                 var bodyUniforms = BodyUniforms(
                     body: body, objectIndex: 0, isSelected: selectionState(of: body))
@@ -1525,7 +1524,7 @@ public final class OffscreenRenderer: Sendable {
                 HeightfieldDrawSet.encodeLatticePass(
                     encoder: mainEncoder, entries: heightfieldEntries, pipeline: latticePipeline,
                     edgeConfiguration: options.edgeLineConfiguration,
-                    viewportSize: SIMD2<Float>(Float(w), Float(h)), makeUniforms: makeUniforms,
+                    viewportSize: SIMD2<Float>(Float(w), Float(h)), frameUniforms: frameUniforms,
                     depthState: highlightDepthState, restoreDepthState: depthState,
                     objectIndex: { _ in 0 })
             }
@@ -1536,7 +1535,7 @@ public final class OffscreenRenderer: Sendable {
             HeightfieldDrawSet.encodeLatticePass(
                 encoder: mainEncoder, entries: heightfieldEntries, pipeline: latticePipeline,
                 edgeConfiguration: options.edgeLineConfiguration,
-                viewportSize: SIMD2<Float>(Float(w), Float(h)), makeUniforms: makeUniforms,
+                viewportSize: SIMD2<Float>(Float(w), Float(h)), frameUniforms: frameUniforms,
                 depthState: highlightDepthState, restoreDepthState: depthState,
                 objectIndex: { _ in 0 })
         }
@@ -1563,7 +1562,7 @@ public final class OffscreenRenderer: Sendable {
             for surface in sorted {
                 if case .heightfield(let entry) = surface {
                     guard let heightfieldPipelines else { continue }
-                    var uniforms = makeUniforms()
+                    var uniforms = frameUniforms
                     uniforms.modelMatrix = entry.body.transform
                     var bodyUniforms = BodyUniforms(
                         body: entry.body, objectIndex: 0, isSelected: selectionState(of: entry.body)
@@ -1585,7 +1584,7 @@ public final class OffscreenRenderer: Sendable {
                 }
                 guard case .mesh(let meshBody, let meshBuffers, _) = surface else { continue }
                 let t = (body: meshBody, buffers: meshBuffers)
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = t.body.transform
                 let selState = selectionState(of: t.body)
                 var bodyUniforms = BodyUniforms(body: t.body, objectIndex: 0, isSelected: selState)
@@ -1662,7 +1661,7 @@ public final class OffscreenRenderer: Sendable {
                 quadCount: Int
             )
         ) {
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = draw.body.transform
             var arcBodyUniforms = BodyUniforms(body: draw.body, objectIndex: 0, isSelected: 0)
             if !draw.hasMesh { arcBodyUniforms.metallic = -1.0 }  // use body colour directly
@@ -1721,7 +1720,7 @@ public final class OffscreenRenderer: Sendable {
                 let pipeline = buffers.normalBuffer != nil
                     ? pipelines.stencilMaskDirectPipeline : pipelines.stencilMaskPipeline
             else { continue }
-            var uniforms = makeUniforms()
+            var uniforms = frameUniforms
             uniforms.modelMatrix = body.transform
             outlinedBodyIDs.insert(body.id)
             mainEncoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
@@ -1758,7 +1757,7 @@ public final class OffscreenRenderer: Sendable {
         {
             for entry in heightfieldEntries
             where entry.body.renderLayer == .geometry && selectionState(of: entry.body) > 0 {
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = entry.body.transform
                 outlinedBodyIDs.insert(entry.body.id)
                 entry.draw.encodeDepth(
@@ -1794,7 +1793,7 @@ public final class OffscreenRenderer: Sendable {
                 let hasMesh =
                     buffers.vertexBuffer != nil && buffers.indexBuffer != nil
                     && buffers.indexCount > 0
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = body.transform
                 uniforms.shadowParams.z = 0
                 var bodyUniforms = BodyUniforms(body: body, objectIndex: 0, isSelected: 0)
@@ -1821,7 +1820,7 @@ public final class OffscreenRenderer: Sendable {
             mainEncoder.setDepthStencilState(overlayDepthState)
             mainEncoder.setFragmentTexture(matcapTexture, index: 0)
             for entry in overlayHeightfields {
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = entry.body.transform
                 uniforms.shadowParams.z = 0
                 var bodyUniforms = BodyUniforms(body: entry.body, objectIndex: 0, isSelected: 0)
@@ -1856,7 +1855,7 @@ public final class OffscreenRenderer: Sendable {
                 orthographic: projMatrix.columns.3.w > 0.5,
                 refined: refined,
                 heightfieldEntries: heightfieldEntries,
-                makeUniforms: makeUniforms
+                frameUniforms: frameUniforms
             )
         }
 
@@ -2043,11 +2042,9 @@ public final class OffscreenRenderer: Sendable {
                     device: device, edgeVertices: sampled.lineVertices),
                 arcQuadBuffer: RendererSharedBuffers.makeEdgeBuffer(
                     device: device, edgeVertices: sampled.quadVertices),
-                makeUniforms: {
-                    setup.uniforms(
-                        options: options,
-                        shadowParams: SIMD4<Float>(0, 0, 0, options.edgeIntensity))
-                }))
+                uniforms: setup.uniforms(
+                    options: options,
+                    shadowParams: SIMD4<Float>(0, 0, 0, options.edgeIntensity))))
         pickEncoder.endEncoding()
 
         // Read the whole texture back, rows padded as the live region pick pads them.
@@ -2172,7 +2169,7 @@ public final class OffscreenRenderer: Sendable {
         orthographic: Bool,
         refined: RefinedPipelines?,
         heightfieldEntries: [HeightfieldRenderCache.Entry],
-        makeUniforms: () -> Uniforms
+        frameUniforms: Uniforms
     ) {
         guard let compositePipeline = ssaoCompositePipeline,
             let depthPipeline = depthOnlyPipeline,
@@ -2193,7 +2190,7 @@ public final class OffscreenRenderer: Sendable {
                 let heightfieldDepth = heightfieldCache.depthPipelineState()
             {
                 for entry in heightfieldEntries where ViewportRenderer.writesSSAODepth(entry.body) {
-                    var uniforms = makeUniforms()
+                    var uniforms = frameUniforms
                     uniforms.modelMatrix = entry.body.transform
                     entry.draw.encodeDepth(
                         encoder: encoder, pipeline: heightfieldDepth, uniforms: &uniforms,
@@ -2205,7 +2202,7 @@ public final class OffscreenRenderer: Sendable {
                     let vb = buffers.vertexBuffer, let ib = buffers.indexBuffer,
                     buffers.indexCount > 0
                 else { continue }
-                var uniforms = makeUniforms()
+                var uniforms = frameUniforms
                 uniforms.modelMatrix = body.transform
                 encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.size, index: 1)
                 if Self.encodeRefinedDraw(

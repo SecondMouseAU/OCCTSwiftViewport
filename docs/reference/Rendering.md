@@ -643,6 +643,16 @@ Notes:
 
 `Tests/OCCTSwiftViewportTests/ViewportRendererHeadlessTests.swift` is the permanent harness built on this: a fixed battery of deterministic scenes, hashed per scene, with a `VIEWPORT_HEADLESS_DUMP_DIR` environment variable that dumps hashes plus raw BGRA buffers so two branches can be compared pixel-for-pixel.
 
+### The frame's uniforms (internal)
+
+`encodeFrame(into:)` builds the scene uniforms (the `Uniforms` struct the shaders read) once per frame, as the value `frameUniforms`, from the camera, the lighting and the controller's settings as they are when the frame starts (#336). Every pass draws from a copy of that value and sets what differs for it, which today is `modelMatrix` for each body. The frame's pick pass keeps the same value (`PickPassFrame.uniforms`), so a pick that is drawn after the frame reads what the frame read. `OffscreenRenderer.render` does the same for one render. Building the value again for each body in each pass, which read the controller's published settings each time, took close to half of `encodeFrame`'s CPU time with 1,000 bodies.
+
+A setting that reaches the shaders through `Uniforms` is therefore read from the controller in one place per renderer: where `frameUniforms` is built in `encodeFrame`, and `OffscreenFrameSetup.uniforms(options:...)` offscreen.
+
+Each body's draw still sends its copy to both shader stages with `setVertexBytes` and `setFragmentBytes`; one uniform buffer per frame, bound once per pass, is not done yet (#336).
+
+`Tests/OCCTSwiftViewportTests/FrameUniformsHashTests.swift` is the check that a change here leaves the picture alone: with `VIEWPORT_FRAME_UNIFORMS_HASHES` naming a file, it writes hashes of the frames and pick maps of a scene of mixed bodies (opaque, translucent, scaled, direct-mesh, point and heightfield, one selected and one hovered) in every display mode, with and without a clip plane, through both renderers. Run it on the commit before the change and on the one with it, and compare the two files with `diff`.
+
 ---
 
 ## Frames that repeat
